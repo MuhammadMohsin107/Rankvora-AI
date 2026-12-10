@@ -17,7 +17,6 @@ export interface OverallScore {
   score: number;
   status: ScoreStatus;
   statusLabel: string;
-  description: string;
   trend: TrendDirection;
   trendValue: number;
   /** False when the audit recorded overallAvailable:false — `score` is then a placeholder and
@@ -27,19 +26,6 @@ export interface OverallScore {
    * everything, or when the store total could not be read. Shown so a score computed from a
    * partial catalogue is never presented as a whole-store result. */
   coverageNote: string | null;
-}
-
-export interface KeyMetric {
-  id: string;
-  label: string;
-  value: number;
-  statusLabel?: string;
-  suffix?: string;
-  /** One line under the value, built from the same audit ("of 1,570 analyzed"). Never a guess. */
-  context?: string;
-  trend?: TrendDirection;
-  trendValue?: number;
-  color: 'critical' | 'warning' | 'success' | 'info' | 'neutral';
 }
 
 export interface SubPillar {
@@ -65,6 +51,8 @@ export interface PillarScore {
   checksTotal: number;
   checksPassed: number;
   subPillars: SubPillar[];
+  /** Outstanding issues in this pillar. */
+  openIssues: number;
 }
 
 export interface PriorityIssue {
@@ -86,48 +74,57 @@ export interface PriorityIssue {
   population: number | null;
   /** The sub-area the finding belongs to ("Image alt text"), shown beside the pillar tag. */
   areaLabel?: string;
+  /** The sub-area's id, as stored — which areas Rankvora AI can write a fix for is keyed by it. */
+  subPillar?: string;
+  /**
+   * NO `impact`, NO `effort` AND NO `scoreLift`. Impact and effort were words each check typed in
+   * by hand, the same for every store, and `scoreLift` is the share of one area's items a finding
+   * touches, not a number of score points. What an issue carries is what the audit determined.
+   */
+  recommendation?: string;
+  /** The first evidence line the audit recorded for this finding in this store, if any. */
+  evidence?: string | null;
 }
 
-/**
- * NO `impact`, NO `effort` AND NO `scoreLift`.
- *
- * `estimatedTime` went first: a minute count mapped from severity and summed into a "~75 min
- * total". Its replacement, `effort`, and the `impact` chip beside it were no better — words each
- * check typed in by hand, the same for every store whatever it found.
- *
- * `scoreLift` went last. It was shown as "+100 potential pts" beside an overall score of 49, but
- * it is not a number of overall points: most checks store the SHARE of one sub-pillar's items the
- * finding touches (39 of 39 crawled pages → 100), and a few type a constant in by hand (40, 20,
- * 67). What an action carries now is only what the audit determined: the severity its rules set,
- * how many items it counted, and the first line of evidence it recorded in this store.
- */
-export interface RecommendedAction {
-  id: string;
-  title: string;
-  description: string;
-  severity: Severity;
+/** One area of a pillar in the latest audit. */
+export interface AreaRow {
+  key: string;
   pillar: PillarKey;
   pillarLabel: string;
-  /** As the audit counted it: "39" + "pages". */
-  affectedCount: number;
-  affectedLabel: string;
-  /** The first evidence line the audit recorded for this finding in this store, if any. */
-  evidence: string | null;
+  label: string;
+  /** null when the area was not measured. */
+  score: number | null;
+  status: ScoreStatus;
+  statusLabel: string;
+  /** Items with an issue, counted the way the area's own page counts them. Null when unmeasured. */
+  withIssues: number | null;
+  openIssues: number;
   route: string;
 }
 
-export interface ScoreTrendPoint {
-  date: string;
-  score: number;
+/** One measured audit. */
+export interface HistoryPoint {
+  id: number;
+  runAt: string;
+  overall: number;
+  /** null: that audit measured nothing in the pillar. */
+  pillars: Partial<Record<PillarKey, number | null>>;
+  /** Areas that audit measured, across the pillars shown. Null when the server did not say. */
+  areasMeasured: number | null;
 }
 
 export interface DashboardData {
   overallScore: OverallScore;
-  keyMetrics: KeyMetric[];
   pillars: PillarScore[];
   priorityIssues: PriorityIssue[];
-  recommendedActions: RecommendedAction[];
-  scoreTrend: ScoreTrendPoint[];
+  areas: AreaRow[];
+  /** Oldest first. */
+  history: HistoryPoint[];
+  /** Products the latest audit read, and how many the store has when Shopify said. */
+  productsScanned: { analyzed: number; available: number | null } | null;
+  /** Items the audit found healthy, of the items it analyzed. */
+  healthyItems: number;
+  analyzedItems: number;
   lastUpdated: string;
   storeName: string;
   storeUrl: string;

@@ -1,11 +1,12 @@
 import { api } from '../../lib/api';
 
 /**
- * ─── The four outcome cards under the pillars ────────────────────────
+ * ─── The outcome cards and work queues on the dashboard ──────────────
  *
- * Organic search clicks, mobile LCP, AI mention rate and drafts awaiting approval. Every figure is
- * read by the backend from Google Search Console, the stored PageSpeed measurement, the recorded
- * assistant answers or a database count (services/dashboard-signals.service.ts) — this file only
+ * Organic search clicks, mobile LCP, AI mention rate, AI referral visits, drafts awaiting approval
+ * and fixes already saved. Every figure is read by the backend from Google Search Console, Google
+ * Analytics, the stored PageSpeed measurement, the recorded assistant answers or the database
+ * (services/dashboard-signals.service.ts) — this file only
  * carries the answer here. There is no sample value, no default and no fallback number: a card is
  * either `ready` with a real reading, or `unavailable` with the one reason and the sentence to show.
  */
@@ -32,6 +33,8 @@ export interface SearchTrafficSignal {
   previousClicks: number;
   /** Percent against the window before, one decimal. Null when that window had no clicks to compare with. */
   changePercent: number | null;
+  /** Clicks per day, oldest first. Empty when the daily read failed. */
+  daily?: Array<{ date: string; clicks: number }>;
 }
 
 export type VitalRating = 'good' | 'needs-improvement' | 'poor';
@@ -58,6 +61,34 @@ export interface AiMentionSignal {
   previousRate: number | null;
   /** Percentage points against the window before. Null unless both windows are settled. */
   changePoints: number | null;
+  /** The rate on each day of the window that had answers, oldest first. */
+  series?: Array<{ date: string; rate: number }>;
+}
+
+export interface AiReferralSignal {
+  days: number;
+  startDate: string;
+  endDate: string;
+  sessions: number;
+  /** How many AI platforms sent at least one visit, of those looked for. */
+  platforms: number;
+  platformsChecked: number;
+}
+
+/** Drafted or saved fixes for one finding. */
+export interface FixGroup {
+  findingId: number;
+  title: string;
+  pillar: string;
+  subPillar: string;
+  count: number;
+  /** When the newest of them was drafted (waiting) or approved (applied). */
+  at: string;
+}
+
+export interface FixActivitySignal {
+  waiting: FixGroup[];
+  applied: FixGroup[];
 }
 
 export interface ApprovalArea {
@@ -76,7 +107,9 @@ export interface DashboardSignals {
   searchTraffic: Signal<SearchTrafficSignal>;
   mobileSpeed: Signal<MobileSpeedSignal>;
   aiMentions: Signal<AiMentionSignal>;
+  aiReferrals?: Signal<AiReferralSignal>;
   approvals: Signal<ApprovalSignal>;
+  fixActivity?: Signal<FixActivitySignal>;
 }
 
 export const fetchDashboardSignals = () => api.get<DashboardSignals>('/dashboard/signals');

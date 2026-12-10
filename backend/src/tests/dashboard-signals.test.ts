@@ -416,7 +416,7 @@ describe('GET /api/dashboard/signals over HTTP', () => {
     });
   });
 
-  it('answers a signed-in merchant with their own four cards, and no one else’s', async () => {
+  it('answers a signed-in merchant with their own cards, and no one else’s', async () => {
     const { store } = await owner();
     const { store: someoneElses } = await owner();
     const audit = await insertReturning(audits, { storeId: store.id, overallScore: 50 });
@@ -436,7 +436,7 @@ describe('GET /api/dashboard/signals over HTTP', () => {
       const response = await realFetch(`${base}/api/dashboard/signals?storeId=${store.id}`, { headers });
       assert.equal(response.status, 200);
       const body = await response.json() as { data: Record<string, { status: string; data?: unknown }> };
-      assert.deepEqual(Object.keys(body.data).sort(), ['aiMentions', 'approvals', 'mobileSpeed', 'searchTraffic']);
+      assert.deepEqual(Object.keys(body.data).sort(), ['aiMentions', 'aiReferrals', 'approvals', 'fixActivity', 'mobileSpeed', 'searchTraffic']);
       assert.deepEqual(body.data.approvals, { status: 'ready', data: { total: 1, areas: [{ pillar: 'seo', subPillar: 'title-tags', count: 1 }] } });
       assert.equal(body.data.mobileSpeed?.status, 'unavailable');
 

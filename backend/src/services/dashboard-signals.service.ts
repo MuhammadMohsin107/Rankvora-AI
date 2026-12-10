@@ -5,19 +5,20 @@ import { lcpRating } from '../audit-engine/checks/speed/cwv.js';
 import { googleConfigured } from '../config/env.js';
 import { describeError } from '../lib/logger.js';
 import { ApiError } from '../middleware/error.js';
+import { getAiReferralPerformance } from './ai-referrals.service.js';
 import { latestAuditCondition } from './finding.service.js';
 import { getPageSpeedStatus, type PageSpeedReport } from './pagespeed.service.js';
 import { getPromptHistory, type PromptHistory } from './prompt-history.service.js';
-import { getSearchConsoleClicks } from './search-console.service.js';
+import { getSearchConsoleClicks, getSearchConsoleDailyClicks } from './search-console.service.js';
 import { getCurrentStoreId } from './store.service.js';
 
 /**
- * ─── The four outcome cards under the pillars on the dashboard ───────
+ * ─── The outcome cards and work queues on the dashboard ──────────────
  *
- * Organic search clicks, mobile LCP, AI mention rate and drafts awaiting approval. The pillar cards
- * above them say how well the store is PREPARED; these say what is actually HAPPENING — what Google
- * sent, how fast real visitors found the page, how often an assistant named the store, and what is
- * waiting on the merchant.
+ * Organic search clicks, mobile LCP, AI mention rate and AI referral visits, plus the fixes waiting
+ * on the merchant and the ones already saved to the store. The pillar cards say how well the store is
+ * PREPARED; these say what is actually HAPPENING — what Google sent, how fast real visitors found the
+ * page, how often an assistant named the store or sent a visit, and what is waiting on the merchant.
  *
  * ─── EVERY FIGURE IS READ, NEVER STAND-IN ────────────────────────────
  * Each signal is either `ready`, carrying numbers that came from Google, from Google's own Chrome
@@ -62,6 +63,8 @@ export interface SearchTrafficSignal {
   previousClicks: number;
   /** Percent change against the window before, one decimal. Null when that window had no clicks to compare with. */
   changePercent: number | null;
+  /** Clicks per day, oldest first. Empty when the daily read failed — the total above still stands. */
+  daily: Array<{ date: string; clicks: number }>;
 }
 
 export interface MobileSpeedSignal {
@@ -86,6 +89,34 @@ export interface AiMentionSignal {
   previousRate: number | null;
   /** Percentage points against the window before. Null unless BOTH windows are settled. */
   changePoints: number | null;
+  /** The rate on each day of this window that had answers, oldest first. */
+  series: Array<{ date: string; rate: number }>;
+}
+
+export interface AiReferralSignal {
+  days: number;
+  startDate: string;
+  endDate: string;
+  sessions: number;
+  /** How many AI platforms sent at least one visit, of those looked for. */
+  platforms: number;
+  platformsChecked: number;
+}
+
+/** Drafted or saved fixes for one finding. */
+export interface FixGroup {
+  findingId: number;
+  title: string;
+  pillar: string;
+  subPillar: string;
+  count: number;
+  /** When the newest of them was drafted (waiting) or approved (applied). */
+  at: string;
+}
+
+export interface FixActivitySignal {
+  waiting: FixGroup[];
+  applied: FixGroup[];
 }
 
 export interface ApprovalArea {
@@ -104,7 +135,9 @@ export interface DashboardSignals {
   searchTraffic: Signal<SearchTrafficSignal>;
   mobileSpeed: Signal<MobileSpeedSignal>;
   aiMentions: Signal<AiMentionSignal>;
+  aiReferrals: Signal<AiReferralSignal>;
   approvals: Signal<ApprovalSignal>;
+  fixActivity: Signal<FixActivitySignal>;
 }
 
 // ─── Pure shaping, tested on its own ─────────────────────────────────
@@ -167,12 +200,14 @@ export function aiMentionSignal(history: PromptHistory, days = SIGNAL_WINDOW_DAY
 
   const current = { samples: 0, mentions: 0 };
   const previous = { samples: 0, mentions: 0 };
+  const series: AiMentionSignal['series'] = [];
   for (const bucket of history.series) {
     const day = Date.parse(`${bucket.date}T00:00:00Z`);
     const into = day >= currentStart && day <= end ? current : day >= previousStart && day < currentStart ? previous : null;
     if (!into) continue;
     into.samples += bucket.samples;
     into.mentions += bucket.mentions;
+    if (into === current && bucket.samples > 0) series.push({ date: bucket.date, rate: bucket.mentions / bucket.samples });
   }
 
   if (current.samples === 0) {
@@ -192,6 +227,7 @@ export function aiMentionSignal(history: PromptHistory, days = SIGNAL_WINDOW_DAY
     minSamples: history.minSamples,
     previousRate,
     changePoints: !provisional && previousRate !== null ? Math.round((rate - previousRate) * 100) : null,
+    series,
   });
 }
 
@@ -201,6 +237,8 @@ async function searchTrafficSignal(storeId: number): Promise<Signal<SearchTraffi
   if (!googleConfigured()) return unavailable('not_configured', 'Google Search Console is not set up on this server.');
   try {
     const result = await getSearchConsoleClicks(storeId, SIGNAL_WINDOW_DAYS);
+    // The sparkline is extra: if the daily read fails, the total is still a real reading.
+    const daily = await getSearchConsoleDailyClicks(storeId, SIGNAL_WINDOW_DAYS).catch(() => []);
     return ready({
       siteUrl: result.siteUrl,
       days: SIGNAL_WINDOW_DAYS,
@@ -209,6 +247,7 @@ async function searchTrafficSignal(storeId: number): Promise<Signal<SearchTraffi
       clicks: result.clicks,
       previousClicks: result.previousClicks,
       changePercent: percentChange(result.clicks, result.previousClicks),
+      daily,
     });
   } catch (error) {
     if (error instanceof ApiError) {
@@ -255,6 +294,73 @@ async function approvalsFor(storeId: number): Promise<Signal<ApprovalSignal>> {
   return ready({ total: areas.reduce((sum, area) => sum + area.count, 0), areas });
 }
 
+/** Visits GA4 credits to an AI assistant. A floor: an assistant that answered without a link sends nothing. */
+async function aiReferralsFor(storeId: number): Promise<Signal<AiReferralSignal>> {
+  if (!googleConfigured()) return unavailable('not_configured', 'Google Analytics is not set up on this server.');
+  try {
+    const result = await getAiReferralPerformance(storeId, SIGNAL_WINDOW_DAYS);
+    return ready({
+      days: SIGNAL_WINDOW_DAYS,
+      startDate: result.startDate,
+      endDate: result.endDate,
+      sessions: result.totals.sessions,
+      platforms: result.platforms.length,
+      platformsChecked: result.platformsChecked,
+    });
+  } catch (error) {
+    if (error instanceof ApiError) {
+      if (error.code === 'GOOGLE_NOT_CONNECTED') return unavailable('not_connected', 'Connect Google Analytics to see visits from AI assistants.');
+      if (error.code === 'GA4_SCOPE_MISSING') return unavailable('not_connected', 'Reconnect Google to grant Analytics access.');
+      if (error.code === 'GA4_PROPERTY_NOT_SELECTED') return unavailable('no_property', 'Choose which Analytics property this store reports on.');
+      return unavailable('error', error.message);
+    }
+    throw error;
+  }
+}
+
+/** How many findings each list of fix activity carries. */
+const WAITING_LIMIT = 5;
+const APPLIED_LIMIT = 4;
+
+/**
+ * The fixes behind "Waiting for you" and "Activity": one row per finding, newest first.
+ *
+ * Waiting drafts are read the way `approvalsFor` counts them (newest audit, finding still open).
+ * Saved ones are read across audits, because saving a fix is followed by a re-audit and the finding
+ * it belonged to is then an older audit's.
+ */
+async function fixActivityFor(storeId: number): Promise<Signal<FixActivitySignal>> {
+  const group = (at: ReturnType<typeof sql<number>>, status: 'proposed' | 'applied', limit: number) => db
+    .select({
+      findingId: findings.id,
+      title: findings.title,
+      pillar: findings.pillar,
+      subPillar: findings.subPillar,
+      count: sql<number>`count(*)`,
+      at,
+    })
+    .from(aiFixProposals)
+    .innerJoin(findings, eq(findings.id, aiFixProposals.findingId))
+    .where(and(
+      eq(aiFixProposals.storeId, storeId),
+      eq(aiFixProposals.status, status),
+      ...(status === 'proposed' ? [latestAuditCondition(storeId), inArray(findings.status, ['open', 'reviewed'])] : []),
+    ))
+    .groupBy(findings.id)
+    .orderBy(desc(at), desc(findings.id))
+    .limit(limit);
+
+  const [waiting, applied] = await Promise.all([
+    group(sql<number>`max(${aiFixProposals.createdAt})`, 'proposed', WAITING_LIMIT),
+    group(sql<number>`max(coalesce(${aiFixProposals.decidedAt}, ${aiFixProposals.createdAt}))`, 'applied', APPLIED_LIMIT),
+  ]);
+
+  // The times come back as the stored milliseconds: an aggregate has no column to read them as dates.
+  const shaped = (rows: typeof waiting): FixGroup[] =>
+    rows.map((row) => ({ ...row, count: Number(row.count), at: new Date(Number(row.at)).toISOString() }));
+  return ready({ waiting: shaped(waiting), applied: shaped(applied) });
+}
+
 /** One signal, isolated: an unexpected failure becomes that card's "could not be read", and is logged. */
 async function isolated<T>(name: string, read: () => Promise<Signal<T>>): Promise<Signal<T>> {
   try {
@@ -267,11 +373,13 @@ async function isolated<T>(name: string, read: () => Promise<Signal<T>>): Promis
 
 export async function getDashboardSignals(userId: number, requestedStoreId?: number): Promise<DashboardSignals> {
   const storeId = await getCurrentStoreId(userId, requestedStoreId);
-  const [searchTraffic, mobileSpeed, aiMentions, approvals] = await Promise.all([
+  const [searchTraffic, mobileSpeed, aiMentions, aiReferrals, approvals, fixActivity] = await Promise.all([
     isolated('search traffic', () => searchTrafficSignal(storeId)),
     isolated('mobile speed', () => mobileSpeedFor(storeId)),
     isolated('ai mentions', () => aiMentionsFor(storeId)),
+    isolated('ai referrals', () => aiReferralsFor(storeId)),
     isolated('approvals', () => approvalsFor(storeId)),
+    isolated('fix activity', () => fixActivityFor(storeId)),
   ]);
-  return { searchTraffic, mobileSpeed, aiMentions, approvals };
+  return { searchTraffic, mobileSpeed, aiMentions, aiReferrals, approvals, fixActivity };
 }

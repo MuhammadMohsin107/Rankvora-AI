@@ -1,17 +1,31 @@
-import { useEffect, useState, useCallback, useRef } from 'react';
-import { Clock, ExternalLink, Globe } from 'lucide-react';
+import { useEffect, useState, useCallback, useRef, type RefObject } from 'react';
 import type { DashboardData } from '../data/dashboard/dashboard.types';
-import { fetchDashboardData, formatLastUpdated } from '../data/dashboard/dashboard.repository';
+import { fetchDashboardData } from '../data/dashboard/dashboard.repository';
+import { downloadDashboardReport } from '../data/dashboard/report';
 import AppPage from '../components/polaris/AppPage';
-import PillarOverview from '../components/dashboard/PillarOverview';
-import PriorityIssues, { type IssuesFocusRequest } from '../components/dashboard/PriorityIssues';
-import RecommendedActions from '../components/dashboard/RecommendedActions';
-import ScoreTrend from '../components/dashboard/ScoreTrend';
-import ScoreOverview from '../components/dashboard/ScoreOverview';
-import SignalCards from '../components/dashboard/SignalCards';
-import DashboardSkeleton from '../components/dashboard/DashboardSkeleton';
-import DashboardError from '../components/dashboard/DashboardError';
+import Banner from '../components/polaris/Banner';
+import AreaTable from '../components/dashboard/AreaTable';
+import AuditHistory from '../components/dashboard/AuditHistory';
+import CriticalAlert from '../components/dashboard/CriticalAlert';
 import DashboardEmpty from '../components/dashboard/DashboardEmpty';
+import DashboardError from '../components/dashboard/DashboardError';
+import DashboardHeader from '../components/dashboard/DashboardHeader';
+import DashboardSkeleton from '../components/dashboard/DashboardSkeleton';
+import HealthHero from '../components/dashboard/HealthHero';
+import IssuesPanel, { type IssueFilter, type IssuesFocus } from '../components/dashboard/IssuesPanel';
+import Outcomes from '../components/dashboard/Outcomes';
+import PillarCards from '../components/dashboard/PillarCards';
+import ScoreTrendChart from '../components/dashboard/ScoreTrendChart';
+import ScoringHelp from '../components/dashboard/ScoringHelp';
+import SeverityBreakdown from '../components/dashboard/SeverityBreakdown';
+import { ActivityPanel, SetupPanel, WaitingPanel } from '../components/dashboard/WorkPanels';
+import {
+  approvalsFrom,
+  scheduleFrom,
+  useDashboardSignals,
+  useFixAvailable,
+  useOnboardingSnapshot,
+} from '../components/dashboard/useDashboardExtras';
 import SetupResumeCard from '../components/onboarding/SetupResumeCard';
 import SetupStatusCard from '../components/onboarding/SetupStatusCard';
 import { ApiError } from '../lib/api';
@@ -26,18 +40,18 @@ export default function Dashboard() {
   // server's own sentence, naming both shops.
   const [staleNotice, setStaleNotice] = useState<string | null>(null);
 
-  // A hero figure (Open issues / Critical / Passed) was clicked: where it sends the page.
-  const [issuesFocus, setIssuesFocus] = useState<IssuesFocusRequest | null>(null);
-  const pillarOverviewRef = useRef<HTMLDivElement>(null);
-  const selectMetric = (id: string) => {
-    // "Passed" has no place in the open-issues list by definition — its breakdown lives in the
-    // pillar cards below, which already show each pillar's own healthy count.
-    if (id === 'passed') {
-      pillarOverviewRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      return;
-    }
-    setIssuesFocus({ filter: id === 'critical' ? 'critical' : 'all', token: Date.now() });
-  };
+  // A figure higher up the page was clicked: which view of the issue list it asked for.
+  const [issuesFocus, setIssuesFocus] = useState<IssuesFocus | null>(null);
+  const showIssues = (filter: IssueFilter) => setIssuesFocus({ filter, token: Date.now() });
+  // On the next tick: a Polaris button finishes its own click handling after ours, and that cancels a
+  // smooth scroll started inside it.
+  const scrollTo = (target: RefObject<HTMLElement | null>) =>
+    window.setTimeout(() => target.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 0);
+  const pillarsRef = useRef<HTMLDivElement>(null);
+  const historyRef = useRef<HTMLElement>(null);
+  const scoringRef = useRef<HTMLElementTagNameMap['s-modal']>(null);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
 
   const loadData = useCallback(async (isRefresh = false) => {
     try {
@@ -76,9 +90,26 @@ export default function Dashboard() {
     loadData();
   }, [loadData]);
 
+  // Read beside the audit, never as part of it: the page does not wait for any of these.
+  const [signals, retrySignals] = useDashboardSignals(state === 'success' && data ? data.lastUpdated : null);
+  const snapshot = useOnboardingSnapshot();
+  const fixAvailable = useFixAvailable();
+
+  const exportReport = async () => {
+    setExporting(true);
+    setExportError(null);
+    try {
+      await downloadDashboardReport();
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : 'Please try again.');
+    } finally {
+      setExporting(false);
+    }
+  };
+
   // Every state sits in the same page frame, so the title bar keeps its "Dashboard" heading while the
-  // data loads, is missing, or fails to load. The main action (Re-analyze) is added only once there is
-  // a dashboard to refresh: before that, the empty state carries its own "Start first analysis".
+  // data loads, is missing, or fails to load. The main action (Re-analyze) is on the score itself once
+  // there is a dashboard to refresh; before that, the empty state carries its own "Start first analysis".
   if (state === 'loading') {
     return <AppPage heading="Dashboard"><DashboardSkeleton /></AppPage>;
   }
@@ -101,101 +132,89 @@ export default function Dashboard() {
     return <AppPage heading="Dashboard"><DashboardError onRetry={() => loadData()} /></AppPage>;
   }
 
-  const storeHost = data.storeUrl.replace(/^https?:\/\//, '').replace(/\/$/, '');
-  const storeLink = /^https?:\/\//.test(data.storeUrl) ? data.storeUrl : null;
-  const storeInitial = data.storeName.trim().charAt(0).toUpperCase();
+  const approvals = approvalsFrom(signals);
 
   return (
-    <AppPage
-      heading="Dashboard"
-      primaryAction={{
-        label: auditRun.running ? `Analyzing… ${auditRun.progress}%` : 'Re-analyze',
-        onClick: refresh,
-        loading: auditRun.running,
-        disabled: auditRun.running,
-        accessibilityLabel: 'Re-analyze this store and refresh the dashboard',
-      }}
-    >
-    <div className="page-shell space-y-3 pt-3">
-      {/* Renders nothing once guided setup is finished — see SetupResumeCard. */}
-      <SetupResumeCard />
-      {/* The reverse: renders only AFTER setup is finished, with what is still to set up and when
-          the next scan is. */}
-      <SetupStatusCard />
-      {/* The page's title and its main action are in the page frame (AppPage). What is left is the
-          store's own facts, on ONE row: every line above the data is a line of data pushed below the
-          fold. */}
-      <div className="flex flex-col gap-2 motion-safe:animate-fade-in lg:flex-row lg:items-center lg:justify-end">
+    <AppPage heading="Dashboard" headingInContent>
+      {/* The cards lay themselves out by the width of this column (@container), not of the window:
+          inside the Shopify admin the sidebar takes part of the window. */}
+      <div className="dashboard-shell @container space-y-3 motion-safe:animate-fade-in">
+        {/* Renders nothing once guided setup is finished — see SetupResumeCard. */}
+        <SetupResumeCard />
 
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-          {/* Store identity: the name and address the backend holds for this store. A store with
-              neither yet (never connected) shows no chip rather than an invented label. */}
-          {(data.storeName || storeHost) && (
-            <div className="inline-flex h-8 min-w-0 max-w-full items-center gap-2 rounded-lg border border-surface-200/80 bg-surface-0 pl-1 pr-2.5 shadow-[0_1px_2px_var(--c-shadow-sm)]">
-              <span className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-md bg-gradient-to-br from-brand-500 to-brand-700 text-[11px] font-semibold text-surface-0" aria-hidden="true">
-                {storeInitial || <Globe size={12} />}
-              </span>
-              {data.storeName && <span className="truncate text-[12px] font-semibold text-surface-900">{data.storeName}</span>}
-              {storeHost && (storeLink ? (
-                <a
-                  href={storeLink}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex min-w-0 items-center gap-0.5 font-mono text-[10.5px] text-surface-500 transition-colors hover:text-brand-700"
-                >
-                  <span className="truncate">{storeHost}</span>
-                  <ExternalLink size={10} className="flex-shrink-0" aria-hidden="true" />
-                </a>
-              ) : (
-                <span className="truncate font-mono text-[10.5px] text-surface-500">{storeHost}</span>
-              ))}
+        <DashboardHeader
+          data={data}
+          onShowScoring={() => scoringRef.current?.showOverlay?.()}
+          onExport={() => void exportReport()}
+          exporting={exporting}
+        />
+        {exportError && (
+          <Banner tone="critical" heading="The report could not be downloaded">
+            <s-text>{exportError}</s-text>
+          </Banner>
+        )}
+
+        {/* The analysis running, finished or failed is shown by the banner above every page
+            (components/audit/AnalysisBanner.tsx), with the way forward when it failed. */}
+        <CriticalAlert issues={data.priorityIssues} onReview={() => showIssues('critical')} />
+
+        <HealthHero
+          data={data}
+          approvals={approvals}
+          schedule={scheduleFrom(snapshot)}
+          running={auditRun.running}
+          progress={auditRun.progress}
+          onReanalyze={refresh}
+          onShowIssues={showIssues}
+          onShowPillars={() => scrollTo(pillarsRef)}
+        />
+
+        <div ref={pillarsRef} className="scroll-mt-3">
+          <PillarCards pillars={data.pillars} history={data.history} />
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 @4xl:grid-cols-3">
+          <ScoreTrendChart history={data.history} className="@4xl:col-span-2" />
+          <SeverityBreakdown issues={data.priorityIssues} pillars={data.pillars} onSelectSeverity={showIssues} />
+        </div>
+
+        <Outcomes state={signals} onRetry={retrySignals} />
+
+        <div className="grid grid-cols-1 gap-3 @4xl:grid-cols-3">
+          {/* From @4xl the issue list is taken OUT of the row's sizing (absolute, filling its cell), so
+              the row is as tall as the column beside it and the list scrolls inside that height. The
+              min-height keeps it usable when that column is short. */}
+          <div className="relative min-w-0 @4xl:col-span-2 @4xl:min-h-[520px]">
+            <div className="h-full @4xl:absolute @4xl:inset-0">
+              <IssuesPanel
+                issues={data.priorityIssues}
+                areas={data.areas}
+                pillarCount={data.pillars.length}
+                fixAvailable={fixAvailable}
+                focusRequest={issuesFocus}
+              />
             </div>
-          )}
-          {data.lastUpdated && (
-            <span className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-surface-200/80 bg-surface-0 px-2.5 text-[11.5px] text-surface-500 shadow-[0_1px_2px_var(--c-shadow-sm)]">
-              <Clock size={12} className="text-surface-400" aria-hidden="true" />
-              Analyzed <span className="font-medium text-surface-900">{formatLastUpdated(data.lastUpdated)}</span>
-            </span>
-          )}
-        </div>
-      </div>
-
-      {/* The analysis running, finished or failed is shown by the banner above every page
-          (components/audit/AnalysisBanner.tsx), with the way forward when it failed. */}
-
-      {/* 12-column content grid */}
-      <div className="grid grid-cols-12 gap-3 motion-safe:animate-slide-up">
-        <div className="col-span-12 xl:col-span-8">
-          <ScoreOverview data={data.overallScore} metrics={data.keyMetrics} trend={data.scoreTrend} pillars={data.pillars} onSelectMetric={selectMetric} />
-        </div>
-        <div className="col-span-12 xl:col-span-4">
-          <ScoreTrend data={data.scoreTrend} />
-        </div>
-
-        <div ref={pillarOverviewRef} className="col-span-12 scroll-mt-3">
-          <PillarOverview pillars={data.pillars} />
-        </div>
-
-        {/* What is happening, under how well the store is prepared: search clicks, mobile speed, AI
-            mentions, drafts waiting. Read on their own, so a slow Google never delays the page. */}
-        <div className="col-span-12">
-          <SignalCards refreshKey={data.lastUpdated} />
-        </div>
-
-        {/* Equal-height pair. From xl up, Priority issues is taken OUT of the row's sizing
-            (absolute, filling its cell), so the row is exactly as tall as Recommended actions and
-            the issue list scrolls inside that height. The min-height keeps the list usable when
-            there are only one or two actions to size the row from. */}
-        <div className="relative col-span-12 xl:col-span-7 xl:min-h-[340px]">
-          <div className="h-full xl:absolute xl:inset-0">
-            <PriorityIssues issues={data.priorityIssues} focusRequest={issuesFocus} />
+          </div>
+          <div className="min-w-0 space-y-3">
+            <WaitingPanel state={signals} total={approvals.total} />
+            <ActivityPanel
+              state={signals}
+              running={auditRun.running}
+              progress={auditRun.progress}
+              stage={auditRun.stage}
+              lastUpdated={data.lastUpdated}
+              onShowHistory={() => scrollTo(historyRef)}
+            />
+            <SetupPanel snapshot={snapshot} />
           </div>
         </div>
-        <div className="col-span-12 xl:col-span-5">
-          <RecommendedActions actions={data.recommendedActions} />
+
+        <div className="grid grid-cols-1 items-start gap-3 @4xl:grid-cols-2">
+          <AreaTable areas={data.areas} />
+          <AuditHistory ref={historyRef} history={data.history} totalAreas={data.areas.length} />
         </div>
       </div>
-    </div>
+      <ScoringHelp ref={scoringRef} />
     </AppPage>
   );
 }

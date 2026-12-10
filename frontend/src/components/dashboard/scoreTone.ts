@@ -15,8 +15,8 @@ export function statusFromScore(score: number): ScoreStatus {
 /** What a score's status looks like as a Polaris badge. An unmeasured pillar is neutral on purpose. */
 export const statusBadgeTone: Record<ScoreStatus, BadgeTone> = {
   excellent: 'success',
-  good: 'info',
-  'needs-work': 'warning',
+  good: 'success',
+  'needs-work': 'attention',
   critical: 'critical',
   'not-measured': 'neutral',
 };
@@ -35,28 +35,28 @@ export interface Tone {
 // Full class strings so Tailwind can see them at build time.
 export const statusTone: Record<ScoreStatus, Tone> = {
   excellent: {
-    badge: 'bg-success-50 text-success-700 ring-1 ring-inset ring-success-100',
-    bar: 'bg-success-500',
-    text: 'text-success-700',
-    hex: 'var(--c-success-600)',
+    badge: 'bg-viz-excellent/10 text-viz-excellent-ink ring-1 ring-inset ring-viz-excellent/25',
+    bar: 'bg-viz-excellent',
+    text: 'text-viz-excellent-ink',
+    hex: 'var(--c-viz-excellent)',
   },
   good: {
-    badge: 'bg-brand-50 text-brand-700 ring-1 ring-inset ring-brand-100',
-    bar: 'bg-brand-500',
-    text: 'text-brand-700',
-    hex: 'var(--c-brand-600)',
+    badge: 'bg-viz-good/10 text-viz-good-ink ring-1 ring-inset ring-viz-good/25',
+    bar: 'bg-viz-good',
+    text: 'text-viz-good-ink',
+    hex: 'var(--c-viz-good)',
   },
   'needs-work': {
-    badge: 'bg-warning-50 text-warning-700 ring-1 ring-inset ring-warning-100',
-    bar: 'bg-warning-500',
-    text: 'text-warning-700',
-    hex: 'var(--c-warning-600)',
+    badge: 'bg-viz-high/10 text-viz-high-ink ring-1 ring-inset ring-viz-high/25',
+    bar: 'bg-viz-high',
+    text: 'text-viz-high-ink',
+    hex: 'var(--c-viz-high)',
   },
   critical: {
-    badge: 'bg-critical-50 text-critical-700 ring-1 ring-inset ring-critical-100',
-    bar: 'bg-critical-500',
-    text: 'text-critical-700',
-    hex: 'var(--c-critical-600)',
+    badge: 'bg-viz-critical/10 text-viz-critical-ink ring-1 ring-inset ring-viz-critical/25',
+    bar: 'bg-viz-critical',
+    text: 'text-viz-critical-ink',
+    hex: 'var(--c-viz-critical)',
   },
   // Neutral on purpose: an unmeasured store is not failing, so it must not borrow the
   // critical/warning palette that would read as a bad result.
@@ -77,7 +77,7 @@ export const statusTone: Record<ScoreStatus, Tone> = {
  * depth on light and as noise on dark"; the old literals were tuned for a white ground only.
  */
 export const cardClass =
-  'rounded-2xl border border-surface-200/80 bg-surface-0 shadow-[0_1px_2px_var(--c-shadow-sm),0_1px_3px_var(--c-shadow-sm)]';
+  'rounded-xl border border-surface-200 bg-surface-0 shadow-[0_1px_2px_var(--c-shadow-sm)]';
 
 /**
  * Hairline for rules INSIDE a card. `surface-100` is the obvious choice and is nearly invisible in
@@ -105,6 +105,8 @@ export interface SeverityTone {
   tile: string;
   /** Solid fill for dots and the row's accent edge. */
   dot: string;
+  /** The same fill as a CSS value, for SVG marks. */
+  color: string;
 }
 
 /** One severity palette for the issue list and the action list, so the two cannot disagree. */
@@ -112,47 +114,37 @@ export const severityTone: Record<Severity, SeverityTone> = {
   critical: {
     label: 'Critical',
     icon: AlertCircle,
-    chip: 'bg-critical-50 text-critical-700 ring-1 ring-inset ring-critical-100',
-    tile: 'bg-critical-50 text-critical-700 ring-1 ring-inset ring-critical-100',
-    dot: 'bg-critical-500',
+    chip: 'bg-viz-critical/10 text-viz-critical-ink ring-1 ring-inset ring-viz-critical/25',
+    tile: 'bg-viz-critical/10 text-viz-critical-ink ring-1 ring-inset ring-viz-critical/20',
+    dot: 'bg-viz-critical',
+    color: 'var(--c-viz-critical)',
   },
   high: {
     label: 'High',
     icon: AlertTriangle,
-    chip: 'bg-warning-50 text-warning-700 ring-1 ring-inset ring-warning-100',
-    tile: 'bg-warning-50 text-warning-700 ring-1 ring-inset ring-warning-100',
-    dot: 'bg-warning-500',
+    chip: 'bg-viz-high/10 text-viz-high-ink ring-1 ring-inset ring-viz-high/25',
+    tile: 'bg-viz-high/10 text-viz-high-ink ring-1 ring-inset ring-viz-high/20',
+    dot: 'bg-viz-high',
+    color: 'var(--c-viz-high)',
   },
   medium: {
     label: 'Medium',
     icon: Target,
-    chip: 'bg-brand-50 text-brand-700 ring-1 ring-inset ring-brand-100',
-    tile: 'bg-brand-50 text-brand-700 ring-1 ring-inset ring-brand-100',
-    dot: 'bg-brand-500',
+    chip: 'bg-viz-medium/15 text-viz-medium-ink ring-1 ring-inset ring-viz-medium/30',
+    tile: 'bg-viz-medium/15 text-viz-medium-ink ring-1 ring-inset ring-viz-medium/25',
+    dot: 'bg-viz-medium',
+    color: 'var(--c-viz-medium)',
   },
   low: {
     label: 'Low',
     icon: Info,
-    chip: 'bg-surface-100 text-surface-600 ring-1 ring-inset ring-surface-200',
-    tile: 'bg-surface-100 text-surface-600 ring-1 ring-inset ring-surface-200',
-    dot: 'bg-surface-400',
+    chip: 'bg-viz-low/10 text-viz-low-ink ring-1 ring-inset ring-viz-low/25',
+    tile: 'bg-viz-low/10 text-viz-low-ink ring-1 ring-inset ring-viz-low/20',
+    dot: 'bg-viz-low',
+    color: 'var(--c-viz-low)',
   },
 };
 
 /** Re-exported from the canonical definition in data/pillarMeta.ts so this module's existing
  * importers keep working while there is only one map to maintain. */
 export { pillarRoutes } from '../../data/pillarMeta';
-
-/**
- * The column class for a row of `count` pillar cards from `xl` up. Tailwind only emits class names
- * it can read whole, so the counts a row can have are spelled out — one card per visible pillar,
- * with no empty column left where a hidden pillar's card would have been.
- */
-const PILLAR_COLUMNS: Record<number, string> = {
-  1: 'xl:grid-cols-1',
-  2: 'xl:grid-cols-2',
-  3: 'xl:grid-cols-3',
-  4: 'xl:grid-cols-4',
-  5: 'xl:grid-cols-5',
-};
-export const pillarColumns = (count: number): string => PILLAR_COLUMNS[count] ?? PILLAR_COLUMNS[5];

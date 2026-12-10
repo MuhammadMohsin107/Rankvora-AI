@@ -80,6 +80,21 @@ export default {
           600: 'var(--c-info-600)',
           700: 'var(--c-info-700)',
         },
+        // Status and severity marks — see the `--c-viz-*` block in index.css.
+        viz: {
+          critical: 'var(--c-viz-critical)',
+          high: 'var(--c-viz-high)',
+          medium: 'var(--c-viz-medium)',
+          low: 'var(--c-viz-low)',
+          good: 'var(--c-viz-good)',
+          excellent: 'var(--c-viz-excellent)',
+          'critical-ink': 'var(--c-viz-critical-ink)',
+          'high-ink': 'var(--c-viz-high-ink)',
+          'medium-ink': 'var(--c-viz-medium-ink)',
+          'low-ink': 'var(--c-viz-low-ink)',
+          'good-ink': 'var(--c-viz-good-ink)',
+          'excellent-ink': 'var(--c-viz-excellent-ink)',
+        },
         sidebar: {
           DEFAULT: 'var(--c-sidebar)',
           hover: 'var(--c-sidebar-hover)',

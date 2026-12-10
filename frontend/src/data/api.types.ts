@@ -32,6 +32,9 @@ export interface TrendAuditRow {
   id: number;
   runAt: string;
   overallScore: number;
+  /** Per pillar: its score at that audit (null if nothing in it was measured) and how many of its
+   * areas were. Absent from a server older than this field. */
+  pillars?: Record<string, { score: number | null; areasMeasured: number }>;
 }
 
 export interface AuditScoreRow {
@@ -87,6 +90,8 @@ export interface AuditScoreDetails {
   healthChip?: string;
   contextLabel?: string;
   contextValue?: string;
+  /** The check's own count of items with an issue, in the unit `analyzedCount` counts. */
+  issueCount?: number;
 }
 
 /** True when a score row carries a real measurement rather than an unavailable placeholder. */

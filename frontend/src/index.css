@@ -133,6 +133,23 @@
   --c-pillar-speed-tint:   rgba(14, 165, 233, 0.07);
   --c-pillar-cro-tint:     rgba(249, 115, 22, 0.07);
   --c-pillar-ai-tint:      rgba(16, 185, 129, 0.07);
+
+  /* ── Status and severity marks (gauge, severity bar and donut, issue rows) ──
+   * Critical → High → Medium → Low is checked with the dataviz palette validator; the yellow is
+   * under 3:1 on white, so a severity is never shown by colour alone — a word or a count goes with
+   * it. `-ink` is the same hue dark enough to be read as text. */
+  --c-viz-critical:  #b4141e;
+  --c-viz-high:      #e8660c;
+  --c-viz-medium:    #dfae00;
+  --c-viz-low:       #2f80ed;
+  --c-viz-good:      #16a34a;
+  --c-viz-excellent: #0f766e;
+  --c-viz-critical-ink:  #a01320;
+  --c-viz-high-ink:      #9a3f06;
+  --c-viz-medium-ink:    #7a5c00;
+  --c-viz-low-ink:       #1d5fbf;
+  --c-viz-good-ink:      #12753a;
+  --c-viz-excellent-ink: #0b5e57;
 }
 
 /* The OS preference, applied only when the customer has not chosen for themselves. */
@@ -243,6 +260,19 @@
     --c-pillar-speed-tint:   rgba(56, 189, 248, 0.12);
     --c-pillar-cro-tint:     rgba(251, 146, 60, 0.12);
     --c-pillar-ai-tint:      rgba(52, 211, 153, 0.12);
+
+    --c-viz-critical:  #e5484d;
+    --c-viz-high:      #f5901f;
+    --c-viz-medium:    #f0d23c;
+    --c-viz-low:       #4a95f0;
+    --c-viz-good:      #34c06a;
+    --c-viz-excellent: #2fb3a6;
+    --c-viz-critical-ink:  #ffb3b6;
+    --c-viz-high-ink:      #ffc08a;
+    --c-viz-medium-ink:    #f6d970;
+    --c-viz-low-ink:       #a8ccfa;
+    --c-viz-good-ink:      #8be3ac;
+    --c-viz-excellent-ink: #8fe0d7;
   }
 }
 
@@ -340,6 +370,19 @@
   --c-pillar-speed-tint:   rgba(56, 189, 248, 0.12);
   --c-pillar-cro-tint:     rgba(251, 146, 60, 0.12);
   --c-pillar-ai-tint:      rgba(52, 211, 153, 0.12);
+
+  --c-viz-critical:  #e5484d;
+  --c-viz-high:      #f5901f;
+  --c-viz-medium:    #f0d23c;
+  --c-viz-low:       #4a95f0;
+  --c-viz-good:      #34c06a;
+  --c-viz-excellent: #2fb3a6;
+  --c-viz-critical-ink:  #ffb3b6;
+  --c-viz-high-ink:      #ffc08a;
+  --c-viz-medium-ink:    #f6d970;
+  --c-viz-low-ink:       #a8ccfa;
+  --c-viz-good-ink:      #8be3ac;
+  --c-viz-excellent-ink: #8fe0d7;
 }
 
 /* ── Auth shell palette ───────────────────────────────────────────────────────
@@ -615,6 +658,21 @@
   s-page .page-shell {
     max-width: none;
     margin-inline: 0;
+    padding-inline: 0;
+  }
+
+  /* The dashboard's centred column. Narrower than the other pages so its cards keep the proportions
+   * of a Shopify admin page; the layouts inside it respond to this column's own width (@container),
+   * which is what differs between the admin, with its sidebar, and a bare window.
+   *
+   * `relative` keeps the visually hidden text (sr-only is position: absolute) inside the column.
+   * Without it those spans sit against the document, stretch it past the window, and a
+   * scrollIntoView then slides the whole app — header included — out of view. */
+  .dashboard-shell {
+    @apply relative mx-auto w-full max-w-[1120px] px-4 pb-8 pt-4 md:px-6;
+  }
+
+  s-page .dashboard-shell {
     padding-inline: 0;
   }
 

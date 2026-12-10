@@ -195,7 +195,7 @@ async function queryDimension(
   connection: GoogleConnection,
   siteUrl: string,
   range: { startDate: string; endDate: string },
-  dimension: 'query' | 'page' | null,
+  dimension: 'query' | 'page' | 'date' | null,
 ): Promise<QueryResponse> {
   return callApi<QueryResponse>(
     // The property id is part of the PATH, so it has to be encoded — `sc-domain:example.com` and
@@ -320,6 +320,20 @@ export async function getSearchConsoleClicks(storeId: number, days = 28): Promis
     previousEndDate: previous.endDate,
     previousClicks: before.rows?.[0]?.clicks ?? 0,
   };
+}
+
+/**
+ * Clicks for each day of the same window, oldest first — what the dashboard draws as a sparkline.
+ * A day Google returns no row for is left out rather than drawn as a zero nobody reported.
+ */
+export async function getSearchConsoleDailyClicks(storeId: number, days = 28): Promise<Array<{ date: string; clicks: number }>> {
+  const connection = await requireConnection(storeId);
+  if (!connection.siteUrl) return [];
+  const response = await queryDimension(connection, connection.siteUrl, rangeEndingWithLag(days), 'date');
+  return toRows(response)
+    .filter((entry) => entry.key !== '')
+    .map((entry) => ({ date: entry.key, clicks: entry.clicks }))
+    .sort((a, b) => a.date.localeCompare(b.date));
 }
 
 export interface SearchConsoleStatus {

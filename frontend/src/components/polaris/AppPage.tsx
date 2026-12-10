@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { isEmbedded } from '../../lib/embedded';
 
 /**
  * ─── The frame every page sits in ────────────────────────────────────
@@ -10,7 +11,8 @@ import { useNavigate } from 'react-router-dom';
  * development) it draws the same heading and buttons itself, above the content.
  *
  * So a page that uses this draws NO heading of its own: not an <h1>, not a title row. A second title
- * inside the frame would repeat the one in the title bar.
+ * inside the frame would repeat the one in the title bar. The one exception says so with
+ * `headingInContent` (the dashboard, whose header is a title, a sentence and its actions).
  *
  * Shopify's rules for what goes in which slot, kept here so no page has to remember them:
  *   • ONE primary action, an `s-button` with variant="primary" — the thing the page is for (Re-analyze).
@@ -31,6 +33,9 @@ export interface PageAction {
 
 interface AppPageProps {
   heading: string;
+  /** The page draws its own heading. Inside the admin the title bar still gets `heading`; outside it,
+   * where the heading would be drawn directly above the page's own, it is left off. */
+  headingInContent?: boolean;
   primaryAction?: PageAction;
   secondaryActions?: PageAction[];
   /** The page this one belongs to — a product's page goes back to the products list. */
@@ -43,10 +48,10 @@ interface AppPageProps {
   children: ReactNode;
 }
 
-export default function AppPage({ heading, primaryAction, secondaryActions, back, inlineSize = 'large', children }: AppPageProps) {
+export default function AppPage({ heading, headingInContent = false, primaryAction, secondaryActions, back, inlineSize = 'large', children }: AppPageProps) {
   const navigate = useNavigate();
   return (
-    <s-page heading={heading} inlineSize={inlineSize}>
+    <s-page heading={headingInContent && !isEmbedded() ? '' : heading} inlineSize={inlineSize}>
       {/* In the admin the title bar follows `href` itself. Where the link is drawn by the page (local
           development) the router takes the click, so the app does not reload to go back. */}
       {back && (

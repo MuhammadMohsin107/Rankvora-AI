@@ -15,6 +15,8 @@ export type ReportTrendQuery = z.infer<typeof reportTrendQuerySchema>;
  */
 export const reportExportQuerySchema = z.object({
   auditId: z.coerce.number().int().positive().optional(),
+  /** Pillar keys to leave out of the file, comma separated — the ones the app hides from this customer. */
+  exclude: z.string().trim().max(120).optional(),
   ...storeIdQueryShape,
 }).strict();
 

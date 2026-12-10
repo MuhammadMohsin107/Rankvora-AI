@@ -4,14 +4,12 @@ import { describeCoverage, isMeasuredScore } from '../api.types';
 import { fetchFindingRows, isOutstandingStoreIssue } from '../findings.repository';
 import { describePillar, pillarMeta, pillarOrder, pillarRoutes, scoreToStatus, subPillarLabel } from '../pillarMeta';
 import type {
+  AreaRow,
   DashboardData,
-  KeyMetric,
+  HistoryPoint,
   PillarKey,
   PillarScore,
   PriorityIssue,
-  RecommendedAction,
-  ScoreTrendPoint,
-  Severity,
 } from './dashboard.types';
 
 interface DashboardSummary {
@@ -21,8 +19,8 @@ interface DashboardSummary {
   priorityFindings: FindingRow[];
 }
 
-const SEVERITY_ORDER: Severity[] = ['critical', 'high', 'medium', 'low'];
-const RECOMMENDED_COUNT = 4;
+/** How many past audits the chart and the history table can show. */
+const HISTORY_LIMIT = 20;
 
 function trendFrom(latest: number, previous: number | null): { trend: 'up' | 'down' | 'stable'; trendValue: number } {
   if (previous === null || latest === previous) return { trend: 'stable', trendValue: 0 };
@@ -51,67 +49,64 @@ function toPriorityIssue(finding: FindingRow): PriorityIssue {
     affectedLabel: finding.affectedLabel,
     population: typeof finding.details?.population === 'number' && finding.details.population > 0 ? finding.details.population : null,
     areaLabel: subPillarLabel(pillar, finding.subPillar),
-  };
-}
-
-function toRecommendedAction(finding: FindingRow): RecommendedAction {
-  const pillar = finding.pillar as PillarKey;
-  return {
-    id: `rec-${finding.id}`,
-    title: finding.title,
-    description: finding.recommendation,
-    severity: finding.severity,
-    pillar,
-    pillarLabel: pillarMeta[pillar].label,
-    affectedCount: finding.affectedCount,
-    affectedLabel: finding.affectedLabel,
+    subPillar: finding.subPillar,
+    recommendation: finding.recommendation,
     evidence: finding.evidence?.find((line) => typeof line === 'string' && line.trim().length > 0) ?? null,
-    route: routeFor(pillar, finding.subPillar),
   };
-}
-
-const plural = (count: number, one: string, many: string) => `${count.toLocaleString('en-US')} ${count === 1 ? one : many}`;
-
-function joinList(parts: string[]): string {
-  if (parts.length <= 1) return parts[0] ?? '';
-  return `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
 }
 
 /**
- * The overall summary, stated from what the audit counted.
- *
- * This used to be one fixed sentence per score band — "critical issues are affecting multiple
- * pillars" for any score under 50 — asserted whether or not the findings said so. Every clause here
- * is a count from this audit.
+ * Every area of every pillar the customer can see, as the latest audit left it. Driven by the pillar
+ * catalog like the pillars themselves, so an area the audit produced no row for reads "Not measured"
+ * rather than disappearing.
  */
-function describeAudit(issues: FindingRow[], pillars: PillarScore[]): string {
-  const bySeverity = SEVERITY_ORDER
-    .map((severity) => ({ severity, count: issues.filter((finding) => finding.severity === severity).length }))
-    .filter((entry) => entry.count > 0);
-
-  const measured = pillars.filter((pillar) => pillar.score !== null);
-  const lowest = measured.length > 1
-    ? measured.reduce((low, pillar) => (pillar.score! < low.score! ? pillar : low))
-    : null;
-  const lowestClause = lowest ? ` ${lowest.label} is the lowest-scoring pillar at ${lowest.score}.` : '';
-
-  if (issues.length === 0) return `The latest analysis found no open issues.${lowestClause}`;
-
-  // "3 critical and 7 high-severity issues are open across 4 pillars."
-  const counts = joinList(bySeverity.map(({ severity, count }) => `${count} ${severity}`));
-  const pillarsHit = [...new Set(issues.map((finding) => finding.pillar as PillarKey))];
-  const where = pillarsHit.length === 1
-    ? `in ${pillarMeta[pillarsHit[0]]?.label ?? 'one pillar'}`
-    : `across ${pillarsHit.length} pillars`;
-  return `${counts}-severity ${issues.length === 1 ? 'issue is' : 'issues are'} open ${where}.${lowestClause}`;
+function buildAreas(scores: AuditScoreRow[], findingRows: FindingRow[], issues: FindingRow[]): AreaRow[] {
+  return pillarOrder.flatMap((pillar) => pillarMeta[pillar].subPillars.map((area) => {
+    const belongs = (finding: FindingRow) => finding.pillar === pillar && finding.subPillar === area.id;
+    const row = scores.find((score) => score.pillar === pillar && score.subPillar === area.id);
+    const measured = row !== undefined && isMeasuredScore(row) ? row : null;
+    // The same count the area's own page shows (backend audit.service.ts): the check's own when it
+    // recorded one, else the items its findings touch, never fewer than the unhealthy ones.
+    const withIssues = measured === null
+      ? null
+      : typeof measured.details?.issueCount === 'number'
+        ? measured.details.issueCount
+        : Math.max(
+          findingRows.filter(belongs).reduce((sum, finding) => sum + finding.affectedCount, 0),
+          (measured.analyzedCount ?? 0) - (measured.healthyCount ?? 0),
+        );
+    return {
+      key: `${pillar}/${area.id}`,
+      pillar,
+      pillarLabel: pillarMeta[pillar].label,
+      label: area.label,
+      score: measured ? measured.score : null,
+      ...(measured ? scoreToStatus(measured.score) : { status: 'not-measured' as const, statusLabel: 'Not measured' }),
+      withIssues,
+      openIssues: issues.filter(belongs).length,
+      route: routeFor(pillar, area.id),
+    };
+  }));
 }
 
-/** Fetches real dashboard data: summary + score trend + store identity + the latest audit's
+function toHistoryPoint(audit: TrendAuditRow): HistoryPoint {
+  return {
+    id: audit.id,
+    runAt: audit.runAt,
+    overall: audit.overallScore,
+    pillars: Object.fromEntries(pillarOrder.map((key) => [key, audit.pillars?.[key]?.score ?? null])),
+    areasMeasured: audit.pillars
+      ? pillarOrder.reduce((sum, key) => sum + (audit.pillars?.[key]?.areasMeasured ?? 0), 0)
+      : null,
+  };
+}
+
+/** Fetches real dashboard data: summary + score history + store identity + the latest audit's
  * complete findings, assembled into `DashboardData`. */
 export async function fetchDashboardData(): Promise<DashboardData> {
   const [summary, trend, store, findingRows] = await Promise.all([
     api.get<DashboardSummary>('/dashboard/summary'),
-    api.get<TrendAuditRow[]>('/reports/trend?limit=6'),
+    api.get<TrendAuditRow[]>(`/reports/trend?limit=${HISTORY_LIMIT}`),
     api.get<StoreRow>('/stores/current'),
     // The COMPLETE set for the latest audit, not the summary's top ten: "Total issues" and
     // "Critical" were counted from a list the API caps at 10, so a store with 25 open issues read
@@ -129,7 +124,7 @@ export async function fetchDashboardData(): Promise<DashboardData> {
   const measured = latest.metadata?.overallAvailable !== false;
   // Only products are surfaced here: it is the resource that actually gets truncated on large
   // catalogues, and stacking every resource type onto the hero card would bury the point.
-  const coverageNote = describeCoverage(latest.metadata?.coverageDetail?.products, 'products');
+  const products = latest.metadata?.coverageDetail?.products;
 
   // A change needs two measured scores. The API returns the previous MEASURED audit, but an older
   // server may still send one that measured nothing, whose score is a placeholder.
@@ -140,6 +135,9 @@ export async function fetchDashboardData(): Promise<DashboardData> {
     : { status: 'not-measured' as const, statusLabel: 'Not measured' };
 
   const pillarScores = scores.filter((score) => score.subPillar === null);
+  // The API already orders these as the priority list is ordered: severity, then how many items
+  // each affects. Filtering keeps that order.
+  const issues = findingRows.filter(isOutstandingStoreIssue);
 
   // Driven by the pillar CATALOG, not by what the audit happened to return — the same rule
   // pillarDashboard.repository.ts already applies to sub-pillar areas.
@@ -174,48 +172,9 @@ export async function fetchDashboardData(): Promise<DashboardData> {
       checksTotal,
       checksPassed,
       subPillars: meta.subPillars,
+      openIssues: issues.filter((finding) => finding.pillar === key).length,
     };
   });
-
-  // The API already orders these as the priority list is ordered: severity, then how many items
-  // each affects. Filtering keeps that order.
-  const issues = findingRows.filter(isOutstandingStoreIssue);
-  const criticalCount = issues.filter((finding) => finding.severity === 'critical').length;
-  const pillarsWithIssues = new Set(issues.map((finding) => finding.pillar)).size;
-  const totalChecksPassed = pillars.reduce((sum, pillar) => sum + pillar.checksPassed, 0);
-  const totalChecks = pillars.reduce((sum, pillar) => sum + pillar.checksTotal, 0);
-
-  const keyMetrics: KeyMetric[] = [
-    { id: 'overall-health', label: 'Overall Health', value: latest.overallScore, statusLabel: overallStatus.statusLabel, color: 'success', trend: scoreTrendDir, trendValue },
-    {
-      id: 'issues',
-      label: 'Open issues',
-      value: issues.length,
-      context: issues.length > 0 ? `across ${plural(pillarsWithIssues, 'pillar', 'pillars')}` : 'nothing outstanding',
-      color: issues.length > 0 ? 'warning' : 'success',
-    },
-    {
-      id: 'critical',
-      label: 'Critical',
-      value: criticalCount,
-      context: issues.length > 0 ? `of ${issues.length.toLocaleString('en-US')} open` : undefined,
-      color: 'critical',
-    },
-    {
-      id: 'passed',
-      label: 'Healthy items',
-      value: totalChecksPassed,
-      context: totalChecks > 0 ? `of ${totalChecks.toLocaleString('en-US')} analyzed` : undefined,
-      color: 'success',
-    },
-  ];
-
-  // Trend points are the backend's measured engine audits (report.service.ts). The latest audit is
-  // also dropped here when it measured nothing, which this page knows from the summary: its score
-  // is a placeholder, and plotting it draws a collapse to 0 that never happened.
-  const scoreTrend: ScoreTrendPoint[] = trend
-    .filter((audit) => measured || audit.id !== latest.id)
-    .map((audit) => ({ date: audit.runAt.slice(0, 10), score: audit.overallScore }));
 
   return {
     storeName: store.name,
@@ -225,20 +184,21 @@ export async function fetchDashboardData(): Promise<DashboardData> {
       score: latest.overallScore,
       status: overallStatus.status,
       statusLabel: overallStatus.statusLabel,
-      description: measured
-        ? describeAudit(issues, pillars)
-        : 'No audit data yet.',
       trend: scoreTrendDir,
       trendValue,
       measured,
-      coverageNote,
+      coverageNote: describeCoverage(products, 'products'),
     },
-    keyMetrics,
     pillars,
     priorityIssues: issues.map(toPriorityIssue),
-    // The most severe first, then the most items affected — the order the audit's own rules give.
-    recommendedActions: issues.slice(0, RECOMMENDED_COUNT).map(toRecommendedAction),
-    scoreTrend,
+    areas: buildAreas(scores, findingRows, issues),
+    // History points are the backend's measured engine audits (report.service.ts). The latest audit
+    // is also dropped here when it measured nothing, which this page knows from the summary: its
+    // score is a placeholder, and plotting it draws a collapse to 0 that never happened.
+    history: trend.filter((audit) => measured || audit.id !== latest.id).map(toHistoryPoint),
+    productsScanned: products ? { analyzed: products.analyzed, available: products.available } : null,
+    healthyItems: pillars.reduce((sum, pillar) => sum + pillar.checksPassed, 0),
+    analyzedItems: pillars.reduce((sum, pillar) => sum + pillar.checksTotal, 0),
   };
 }
 

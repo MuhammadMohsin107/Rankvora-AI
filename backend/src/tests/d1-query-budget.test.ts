@@ -114,7 +114,7 @@ describe('requests that touch many rows', () => {
     assert.ok(queries < LIMIT * HEADROOM, `${queries} queries; D1 allows ${LIMIT}`);
   });
 
-  it('the four dashboard cards read with the same few queries however much data sits behind them', async () => {
+  it('the dashboard cards read with the same few queries however much data sits behind them', async () => {
     // Search Console configured and connected, so its whole path is counted — the connection read,
     // the two reads of Google (not database queries) and the bookkeeping after them.
     const mutable = env as unknown as Record<string, unknown>;
@@ -144,7 +144,7 @@ describe('requests that touch many rows', () => {
       let signals!: Awaited<ReturnType<typeof getDashboardSignals>>;
       const queries = await count(async () => { signals = await getDashboardSignals(user.id, store.id); });
 
-      note('dashboard cards: 4 signals, 120 drafts waiting in 12 areas', queries);
+      note('dashboard cards: 6 signals, 120 drafts waiting in 12 areas', queries);
       assert.equal(signals.searchTraffic.status, 'ready');
       assert.equal(signals.approvals.status === 'ready' && signals.approvals.data.total, 120);
       // Grouped in the database, so 120 drafts in 12 areas come back as 12 rows and cost one query.

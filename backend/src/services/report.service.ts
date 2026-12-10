@@ -1,5 +1,6 @@
-import { and, desc, eq, lt } from 'drizzle-orm';
+import { and, desc, eq, inArray, lt, sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
+import { chunkForD1 } from '../db/limits.js';
 import { auditScores, audits, findings, stores } from '../db/schema.js';
 import { ApiError } from '../middleware/error.js';
 import { getCurrentStoreId } from './store.service.js';
@@ -32,7 +33,54 @@ export async function getReportTrend(userId: number, { limit }: ReportTrendQuery
   const points = candidates
     .filter((audit) => isMeasuredAudit(audit) && (newestShop === null || auditedShopOf(audit) === newestShop))
     .slice(0, limit);
-  return points.reverse().map((audit) => ({ id: audit.id, runAt: audit.runAt, overallScore: audit.overallScore }));
+  const oldestFirst = points.reverse();
+  const pillars = await pillarsByAudit(oldestFirst.map((audit) => audit.id));
+  return oldestFirst.map((audit) => ({
+    id: audit.id,
+    runAt: audit.runAt,
+    overallScore: audit.overallScore,
+    pillars: pillars.get(audit.id) ?? {},
+  }));
+}
+
+/** One pillar at one point of the trend. `score` is null when that run measured nothing in it. */
+export interface TrendPillar {
+  score: number | null;
+  /** How many of the pillar's areas that run could measure. */
+  areasMeasured: number;
+}
+
+/**
+ * The pillar scores behind each trend point, and how many areas each run measured.
+ *
+ * Only the columns needed are read: a score row's `details` carries evidence rows that can be large,
+ * so the one flag wanted from it is picked out in SQL.
+ */
+async function pillarsByAudit(auditIds: number[]): Promise<Map<number, Record<string, TrendPillar>>> {
+  const byAudit = new Map<number, Record<string, TrendPillar>>();
+  for (const ids of chunkForD1(auditIds)) {
+    const rows = await db
+      .select({
+        auditId: auditScores.auditId,
+        pillar: auditScores.pillar,
+        subPillar: auditScores.subPillar,
+        score: auditScores.score,
+        status: sql<string | null>`json_extract(${auditScores.details}, '$.status')`,
+      })
+      .from(auditScores)
+      .where(inArray(auditScores.auditId, ids));
+
+    for (const row of rows) {
+      const pillars = byAudit.get(row.auditId) ?? {};
+      const entry = pillars[row.pillar] ?? { score: null, areasMeasured: 0 };
+      const measured = row.status !== 'unavailable';
+      if (row.subPillar === null) entry.score = measured ? row.score : null;
+      else if (measured) entry.areasMeasured += 1;
+      pillars[row.pillar] = entry;
+      byAudit.set(row.auditId, pillars);
+    }
+  }
+  return byAudit;
 }
 
 export async function getReportComparison(userId: number, storeId?: number) {
@@ -124,11 +172,18 @@ export async function getReportCsv(userId: number, query: ReportExportQuery = {}
   const [store] = await db.select().from(stores).where(eq(stores.id, resolvedStoreId)).limit(1);
   const { current, previous } = await resolveExportAudit(resolvedStoreId, query.auditId);
 
-  const [currentScores, previousScores, issueRows] = await Promise.all([
+  const [allScores, allPreviousScores, allIssues] = await Promise.all([
     db.select().from(auditScores).where(eq(auditScores.auditId, current.id)),
     previous ? db.select().from(auditScores).where(eq(auditScores.auditId, previous.id)) : Promise.resolve([] as ScoreRow[]),
     db.select().from(findings).where(eq(findings.auditId, current.id)),
   ]);
+
+  // Pillars the app does not show this customer are left out of the file too, rows and issues alike.
+  const hidden = new Set((query.exclude ?? '').split(',').map((entry) => entry.trim()).filter(Boolean));
+  const shown = <T extends { pillar: string }>(rows: T[]) => rows.filter((entry) => !hidden.has(entry.pillar));
+  const currentScores = shown(allScores);
+  const previousScores = shown(allPreviousScores);
+  const issueRows = shown(allIssues);
 
   const previousByKey = new Map(previousScores.map((score) => [`${score.pillar}:${score.subPillar ?? ''}`, score]));
   const overallMeasured = (current.metadata as { overallAvailable?: boolean } | null)?.overallAvailable !== false;

@@ -47,40 +47,47 @@ export default function CapabilityList({
   capabilities,
   onlyAttention = false,
   compact = false,
+  plain = false,
 }: {
   capabilities: Capability[];
   /** Show only the rows that need the merchant (and are not unavailable on this server). */
   onlyAttention?: boolean;
   compact?: boolean;
+  /** Inside a card that already draws the frame: no box of its own, smaller type, no status icon. */
+  plain?: boolean;
 }) {
   const rows = (onlyAttention ? capabilities.filter((entry) => entry.status === 'action_required') : sortedForAttention(capabilities));
   if (rows.length === 0) return null;
 
   return (
-    <ul className="divide-y divide-surface-100 overflow-hidden rounded-xl bg-surface-0 ring-1 ring-inset ring-surface-200">
+    <ul className={plain ? 'divide-y divide-surface-200/70' : 'divide-y divide-surface-100 overflow-hidden rounded-xl bg-surface-0 ring-1 ring-inset ring-surface-200'}>
       {rows.map((capability) => {
         const { icon: Icon, tone } = ROW_ICON[capability.status];
         return (
-          <li key={capability.key} className={`flex items-start gap-3 ${compact ? 'px-3 py-2' : 'px-4 py-3'}`}>
-            <span
-              aria-hidden="true"
-              className={`mt-0.5 flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full ring-1 ring-inset ${tone}`}
-            >
-              <Icon size={11} strokeWidth={3} />
-            </span>
+          <li key={capability.key} className={`flex items-start gap-3 ${plain ? 'py-2.5 first:pt-0 last:pb-0' : compact ? 'px-3 py-2' : 'px-4 py-3'}`}>
+            {!plain && (
+              <span
+                aria-hidden="true"
+                className={`mt-0.5 flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full ring-1 ring-inset ${tone}`}
+              >
+                <Icon size={11} strokeWidth={3} />
+              </span>
+            )}
             <div className="min-w-0 flex-1">
-              <p className="flex flex-wrap items-baseline gap-x-2 text-[13.5px] font-semibold tracking-[-0.01em] text-surface-900">
+              <p className={`flex flex-wrap items-baseline gap-x-2 font-semibold tracking-[-0.01em] text-surface-900 ${plain ? 'text-[12px]' : 'text-[13.5px]'}`}>
                 {capability.label}
-                <span className="text-[11.5px] font-medium text-surface-500">
-                  {CAPABILITY_STATUS_LABEL[capability.status]}
-                </span>
+                {!plain && (
+                  <span className="text-[11.5px] font-medium text-surface-500">
+                    {CAPABILITY_STATUS_LABEL[capability.status]}
+                  </span>
+                )}
               </p>
-              <p className="mt-0.5 text-pretty text-[12.5px] leading-[1.5] text-surface-500">{readableDetail(capability.detail)}</p>
+              <p className={`mt-0.5 text-pretty leading-[1.5] text-surface-500 ${plain ? 'text-[11px]' : 'text-[12.5px]'}`}>{readableDetail(capability.detail)}</p>
             </div>
             {capability.action && capability.status !== 'unavailable' && (
               <Link
                 to={capability.action.href}
-                className="inline-flex flex-shrink-0 items-center gap-1 rounded-lg px-2.5 py-1 text-[12.5px] font-semibold text-brand-700 transition-colors hover:bg-brand-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+                className={`inline-flex flex-shrink-0 items-center gap-1 font-semibold text-brand-700 transition-colors hover:bg-brand-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 ${plain ? 'rounded-md border border-surface-200 px-2 py-1 text-[11px]' : 'rounded-lg px-2.5 py-1 text-[12.5px]'}`}
               >
                 {capability.action.label}
                 <ArrowRight size={11} aria-hidden="true" />
