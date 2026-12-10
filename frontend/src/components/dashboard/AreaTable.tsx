@@ -7,7 +7,9 @@ import Panel, { Pager } from './Panel';
 import { plural } from './format';
 import { statusBadgeTone } from './scoreTone';
 
-const PAGE_SIZE = 8;
+// As many rows as the audit history beside it shows, with the same row height and the same space above
+// the table: the two cards come out the same height and their rows line up.
+const PAGE_SIZE = 5;
 
 /** Every area of every pillar with the score the latest audit gave it, searchable. */
 export default function AreaTable({ areas }: { areas: AreaRow[] }) {
@@ -25,7 +27,7 @@ export default function AreaTable({ areas }: { areas: AreaRow[] }) {
 
   return (
     <Panel title="Sub-area breakdown" subtitle="Every area and its score.">
-      <div className="flex flex-wrap items-center gap-2 px-4 pt-3">
+      <div className="flex min-h-11 flex-wrap items-center gap-2 px-4 pt-3">
         <div className="min-w-0 flex-1 basis-40">
           <SearchField
             label="Search areas"
@@ -45,7 +47,7 @@ export default function AreaTable({ areas }: { areas: AreaRow[] }) {
       <div className="@container/areas min-w-0 flex-1 overflow-x-auto px-4 pt-2">
         <table className="w-full text-left text-[12px]">
           <thead>
-            <tr className="border-b border-surface-200 text-[11px] text-surface-500">
+            <tr className="whitespace-nowrap border-b border-surface-200 text-[11px] text-surface-500">
               <th scope="col" className="py-1.5 pr-2 font-medium">Area</th>
               <th scope="col" className="hidden py-1.5 pr-2 font-medium @sm/areas:table-cell">Pillar</th>
               <th scope="col" className="py-1.5 pr-2 text-right font-medium">Score</th>
@@ -55,7 +57,7 @@ export default function AreaTable({ areas }: { areas: AreaRow[] }) {
           </thead>
           <tbody>
             {rows.map((area) => (
-              <tr key={area.key} className="border-b border-surface-200/60 last:border-0">
+              <tr key={area.key} className="h-9 border-b border-surface-200/60 last:border-0">
                 <td className="py-1.5 pr-2">
                   <Link to={area.route} className="font-medium text-brand-700 hover:underline">{area.label}</Link>
                   <span className="block text-[10.5px] text-surface-500 @sm/areas:hidden">{area.pillarLabel}</span>

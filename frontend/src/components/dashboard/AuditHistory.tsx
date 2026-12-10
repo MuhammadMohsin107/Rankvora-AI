@@ -21,13 +21,13 @@ export default function AuditHistory({ history, totalAreas, ref }: { history: Hi
 
   return (
     <Panel ref={ref} title="Audit history" subtitle="Each measured audit, with the score it produced." className="scroll-mt-3">
-      <p className="px-4 pt-3 text-right text-[11px] tabular-nums text-surface-500" aria-live="polite">
+      <p className="flex min-h-11 items-center justify-end px-4 pt-3 text-right text-[11px] tabular-nums text-surface-500" aria-live="polite">
         {first}–{first === 0 ? 0 : first + rows.length - 1} of {newestFirst.length} {plural(newestFirst.length, 'audit')} · page {current + 1} of {pages}
       </p>
-      <div className="min-w-0 flex-1 overflow-x-auto px-4 pt-1">
+      <div className="min-w-0 flex-1 overflow-x-auto px-4 pt-2">
         <table className="w-full text-left text-[12px]">
           <thead>
-            <tr className="border-b border-surface-200 text-[11px] text-surface-500">
+            <tr className="whitespace-nowrap border-b border-surface-200 text-[11px] text-surface-500">
               <th scope="col" className="py-1.5 pr-2 font-medium">Audit</th>
               <th scope="col" className="py-1.5 pr-2 text-right font-medium">Overall</th>
               <th scope="col" className="py-1.5 pr-2 text-right font-medium">Change</th>
@@ -36,16 +36,16 @@ export default function AuditHistory({ history, totalAreas, ref }: { history: Hi
           </thead>
           <tbody className="tabular-nums">
             {rows.map(({ point, change }) => (
-              <tr key={point.id} className="border-b border-surface-200/60 last:border-0">
-                <td className="py-2 pr-2 text-surface-900">
+              <tr key={point.id} className="h-9 border-b border-surface-200/60 last:border-0">
+                <td className="py-1.5 pr-2 text-surface-900">
                   {formatDateTime(point.runAt)}
                   {point.id === latestId && <span className="font-semibold text-surface-500"> · Latest</span>}
                 </td>
-                <td className="py-2 pr-2 text-right font-semibold text-surface-900">{point.overall}</td>
-                <td className={`py-2 pr-2 text-right ${change === null || change === 0 ? 'text-surface-500' : change > 0 ? 'text-success-700' : 'text-critical-700'}`}>
+                <td className="py-1.5 pr-2 text-right font-semibold text-surface-900">{point.overall}</td>
+                <td className={`py-1.5 pr-2 text-right ${change === null || change === 0 ? 'text-surface-500' : change > 0 ? 'text-success-700' : 'text-critical-700'}`}>
                   {change === null ? '—' : change > 0 ? `+${change}` : change}
                 </td>
-                <td className="py-2 text-right text-surface-600">
+                <td className="py-1.5 text-right text-surface-600">
                   {point.areasMeasured === null ? '—' : `${point.areasMeasured}/${totalAreas}`}
                 </td>
               </tr>

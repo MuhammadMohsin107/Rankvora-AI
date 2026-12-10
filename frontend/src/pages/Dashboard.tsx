@@ -210,7 +210,8 @@ export default function Dashboard() {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 items-start gap-3 @4xl:grid-cols-2">
+        {/* The row's two tables are always the same height: the shorter card stretches. */}
+        <div className="grid grid-cols-1 gap-3 @4xl:grid-cols-2">
           <AreaTable areas={data.areas} />
           <AuditHistory ref={historyRef} history={data.history} totalAreas={data.areas.length} />
         </div>
