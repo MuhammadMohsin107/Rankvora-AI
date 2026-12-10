@@ -107,7 +107,7 @@ export function ActivityPanel({
         : applied.length > 0 ? <FixList groups={applied} badge={{ text: 'Saved', tone: 'success' }} />
           : <Note>No saved fixes yet.</Note>}
       {lastUpdated && (
-        <p className="border-t border-surface-200/70 px-4 py-2 text-[11px] text-surface-500">
+        <p className="mt-auto border-t border-surface-200/70 px-4 py-2 text-[11px] text-surface-500">
           Last analysis {formatLastUpdated(lastUpdated)}
         </p>
       )}

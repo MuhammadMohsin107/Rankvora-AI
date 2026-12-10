@@ -75,6 +75,8 @@ function IssueRow({
         </span>
 
         <div className="min-w-0 flex-1">
+          {/* Where there is no room for the area's own column, its name sits above the title. */}
+          <p className="text-[10.5px] font-semibold leading-snug text-surface-500 @xl/issues:hidden">{issue.areaLabel}</p>
           <p className="flex min-w-0 flex-wrap items-center gap-x-2">
             <button
               type="button"

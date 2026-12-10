@@ -180,11 +180,12 @@ export default function Dashboard() {
 
         <Outcomes state={signals} onRetry={retrySignals} />
 
-        <div className="grid grid-cols-1 gap-3 @4xl:grid-cols-3">
-          {/* From @4xl the issue list is taken OUT of the row's sizing (absolute, filling its cell), so
-              the row is as tall as the column beside it and the list scrolls inside that height. The
-              min-height keeps it usable when that column is short. */}
-          <div className="relative min-w-0 @4xl:col-span-2 @4xl:min-h-[520px]">
+        {/* Two equal halves, equal in height too. From @4xl the issue list is taken OUT of the row's
+            sizing (absolute, filling its cell), so the row is as tall as the column beside it and the
+            list scrolls inside that height. The min-height keeps the list usable when that column is
+            short, and the column's last card then grows so the two bottoms still meet. */}
+        <div className="grid grid-cols-1 gap-3 @4xl:min-h-[360px] @4xl:grid-cols-2">
+          <div className="relative min-w-0">
             <div className="h-full @4xl:absolute @4xl:inset-0">
               <IssuesPanel
                 issues={data.priorityIssues}
@@ -195,7 +196,7 @@ export default function Dashboard() {
               />
             </div>
           </div>
-          <div className="min-w-0 space-y-3">
+          <div className="flex min-w-0 flex-col gap-3 @4xl:[&>:last-child]:flex-1">
             <WaitingPanel state={signals} total={approvals.total} />
             <ActivityPanel
               state={signals}
