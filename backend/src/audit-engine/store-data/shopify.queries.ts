@@ -38,6 +38,12 @@ export interface GqlSeo {
  */
 const VARIANT_SAMPLE_LIMIT = 25;
 
+/**
+ * How many of a product's media items the catalogue read asks for, images and videos together.
+ * A product that fills this may have more, so "no video among them" settles nothing there.
+ */
+export const PRODUCT_MEDIA_LIMIT = 20;
+
 export interface GqlMetafield {
   namespace: string | null;
   key: string | null;
@@ -46,6 +52,8 @@ export interface GqlMetafield {
 }
 
 export interface GqlMediaImage {
+  /** `IMAGE`, `VIDEO`, `EXTERNAL_VIDEO` or `MODEL_3D`. Every media node answers it, not only images. */
+  mediaContentType?: string | null;
   id: string | null;
   alt: string | null;
   image: { url: string | null; width: number | null; height: number | null } | null;
@@ -192,8 +200,9 @@ export const PRODUCTS_QUERY = `
         variants(first: ${VARIANT_SAMPLE_LIMIT}) {
           nodes { id sku barcode price availableForSale }
         }
-        media(first: 20) {
+        media(first: ${PRODUCT_MEDIA_LIMIT}) {
           nodes {
+            mediaContentType
             ... on MediaImage {
               id
               alt
@@ -729,6 +738,8 @@ interface ThemeFileNode { filename?: string | null; size?: number | string | nul
 interface ThemeNode { id: string; name?: string | null; themeStoreId?: number | null; updatedAt?: string | null }
 
 export interface FetchedTheme {
+  /** The theme's own id (`gid://shopify/OnlineStoreTheme/…`), for links into the admin. */
+  id: string;
   name: string;
   themeStoreId: number | null;
   updatedAt: string | null;
@@ -809,6 +820,7 @@ export async function fetchTheme(client: ShopifyClient): Promise<FetchedTheme | 
   }
 
   return {
+    id: theme.id,
     // The theme's own name, or '' when Shopify sent none — never a stand-in label.
     name: theme.name?.trim() ?? '',
     themeStoreId: theme.themeStoreId ?? null,

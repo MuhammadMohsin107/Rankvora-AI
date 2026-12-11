@@ -9,6 +9,8 @@ interface Props {
    */
   onComplete?: () => void;
   label?: string;
+  /** The wrapper's own spacing, for a host that places the button itself (an EmptyState's action). */
+  className?: string;
 }
 
 /**
@@ -25,13 +27,13 @@ interface Props {
  * while any analysis is running, and after a failure it is the way to try again. Duplicate runs are
  * refused before they reach the server, and by the server if one slips past (another tab).
  */
-export default function RunAuditButton({ onComplete, label = 'Run an audit' }: Props) {
+export default function RunAuditButton({ onComplete, label = 'Run an audit', className = 'mt-6' }: Props) {
   const { running, progress, run } = useAuditRun();
   // Whichever page or control started the analysis, the host page loads its results when it ends.
   useAuditCompletion(() => onComplete?.());
 
   return (
-    <div className="mt-6 flex flex-col items-center gap-1.5">
+    <div className={`flex flex-col items-center gap-1.5 ${className}`.trim()}>
       <Button variant="primary" onClick={() => void run()} loading={running}>
         {running ? `Analyzing your store… ${progress}%` : label}
       </Button>

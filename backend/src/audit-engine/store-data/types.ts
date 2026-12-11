@@ -3,6 +3,7 @@ import type { StorefrontCrawl } from '../storefront/types.js';
 // without a database. One definition rather than a parallel copy: a measurement that drifted from
 // the shape actually stored would be a silent source of wrong numbers.
 import type { PageSpeedReport } from '../../services/pagespeed.service.js';
+import type { CheckSettings } from '../check-settings.js';
 
 export type { PageSpeedReport };
 
@@ -65,6 +66,9 @@ export interface SnapshotProduct {
   publishedAt: string | null;
   updatedAt: string | null;
   images: SnapshotImage[];
+  /** Whether the product's media includes a video, hosted by Shopify or embedded. null (or absent)
+   * when that could not be established — unknown, never "no video". */
+  hasVideo?: boolean | null;
   variantCount: number;
   /** Option definitions, including Shopify's synthetic `Title`/`Default Title` placeholder. */
   options: SnapshotProductOption[];
@@ -310,16 +314,20 @@ export interface SnapshotAiDiscovery {
 // Integrations page — and reaches the snapshot the same way the AI Discovery inputs do: loaded in
 // store-data/index.ts and handed to the provider, so the check stays a pure function.
 //
-// THE STORED MEASUREMENT IS REUSED, NOT RE-RUN. A PageSpeed run takes Google tens of seconds per
-// strategy, and an audit that triggered two would add minutes to every run for a number that
-// barely moves between them. The check therefore reports WHEN the measurement was taken and lets
-// a stale one say so, rather than silently presenting an old reading as current.
+// AN ANALYSIS DOES NOT WAIT FOR A MEASUREMENT. A PageSpeed run takes Google tens of seconds per
+// strategy, so the stored one is read. When it is over a day old the runner takes a new one
+// alongside the analysis and uses it if it arrives in time (runner.ts). The check reports WHEN the
+// measurement was taken and lets a stale one say so.
 
 export interface SnapshotPageSpeed {
-  /** The newest measurement per strategy. Empty = never measured, which is not "no problems". */
+  /** The newest home-page measurement per strategy. Empty = never measured, which is not "no problems". */
   reports: PageSpeedReport[];
+  /** The newest product and collection page measurements, when the merchant has taken any. */
+  pageReports?: PageSpeedReport[];
   /** Why the last attempt failed, when one did. Null = no failure on record. */
   lastError: string | null;
+  /** A home-page measurement was still running when the checks ran. */
+  measuring?: boolean;
 }
 
 /** Which resource groups this snapshot actually contains. A check MUST consult this before
@@ -391,6 +399,9 @@ export interface StoreSnapshot {
    * report "not measured" rather than assume none was ever taken — those are different facts.
    */
   pageSpeed?: SnapshotPageSpeed;
+  /** What the merchant set in the pages' Settings panels, added by the runner. Absent (as in
+   * snapshots built for other screens, and in tests) means every default. */
+  settings?: CheckSettings;
   coverage: SnapshotCoverage;
   scope: SnapshotScope;
   /** Non-fatal problems hit while building the snapshot (e.g. a scope-denied resource).

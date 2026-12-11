@@ -1,11 +1,11 @@
-import type { ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Boxes, CalendarClock, CircleCheck, Clock3, HeartPulse, OctagonAlert, TriangleAlert, type LucideIcon } from 'lucide-react';
+import { Boxes, CalendarClock, CircleCheck, Clock3, HeartPulse, OctagonAlert, TriangleAlert } from 'lucide-react';
 import type { DashboardData } from '../../data/dashboard/dashboard.types';
 import Button from '../polaris/Button';
 import SeverityBar from '../ui/SeverityBar';
 import { DeltaChip } from './Panel';
 import ScoreGauge, { ScoreBandLegend } from './ScoreGauge';
+import StatTile from './StatTile';
 import { plural } from './format';
 import { SCORE_TARGET, cardClass, countBySeverity, statusTone } from './scoreTone';
 
@@ -34,46 +34,6 @@ interface Props {
   /** Show these issues in the list further down. */
   onShowIssues: (filter: 'critical' | 'improve' | 'good') => void;
   onShowPillars: () => void;
-}
-
-function Tile({
-  icon: Icon,
-  iconClass,
-  label,
-  value,
-  caption,
-  onClick,
-}: {
-  icon: LucideIcon;
-  iconClass: string;
-  label: string;
-  value: ReactNode;
-  caption: ReactNode;
-  onClick?: () => void;
-}) {
-  const body = (
-    <>
-      <span className="flex items-center gap-1.5">
-        <span className={`flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-md ${iconClass}`} aria-hidden="true">
-          <Icon size={12} />
-        </span>
-        <span className="min-w-0 text-[11px] font-medium leading-tight text-surface-600">{label}</span>
-      </span>
-      <span className="mt-1.5 block text-[22px] font-semibold leading-none tracking-[-0.02em] text-surface-950 tabular-nums">{value}</span>
-      <span className="mt-1 block text-[10.5px] leading-snug text-surface-500">{caption}</span>
-    </>
-  );
-  const shell = 'flex min-w-0 flex-col rounded-lg border border-surface-200 bg-surface-0 px-2.5 py-2 text-left';
-  if (!onClick) return <div className={shell}>{body}</div>;
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`${shell} cursor-pointer transition-colors hover:border-surface-300 hover:bg-surface-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500`}
-    >
-      {body}
-    </button>
-  );
 }
 
 /**
@@ -128,7 +88,7 @@ export default function HealthHero({ data, approvals, schedule, running, progres
 
       <div className="@container flex min-w-0 flex-col justify-center gap-3">
         <div className="grid grid-cols-2 gap-2 @sm:grid-cols-3 @lg:grid-cols-4">
-          <Tile
+          <StatTile
             icon={Boxes}
             iconClass="bg-viz-low/10 text-viz-low-ink"
             label="Products scanned"
@@ -140,7 +100,7 @@ export default function HealthHero({ data, approvals, schedule, running, progres
             }
             onClick={() => navigate('/products')}
           />
-          <Tile
+          <StatTile
             icon={OctagonAlert}
             iconClass="bg-viz-critical/10 text-viz-critical-ink"
             label="Critical issues"
@@ -148,7 +108,7 @@ export default function HealthHero({ data, approvals, schedule, running, progres
             caption={counts.critical > 0 ? 'Fix these first' : 'None open'}
             onClick={() => onShowIssues('critical')}
           />
-          <Tile
+          <StatTile
             icon={TriangleAlert}
             iconClass="bg-viz-high/10 text-viz-high-ink"
             label="Need improvement"
@@ -156,7 +116,7 @@ export default function HealthHero({ data, approvals, schedule, running, progres
             caption={`${counts.high} high · ${counts.medium} medium · ${counts.low} low`}
             onClick={() => onShowIssues('improve')}
           />
-          <Tile
+          <StatTile
             icon={CircleCheck}
             iconClass="bg-viz-good/10 text-viz-good-ink"
             label="Good results"
@@ -164,7 +124,7 @@ export default function HealthHero({ data, approvals, schedule, running, progres
             caption={`of ${measuredAreas.length} measured areas`}
             onClick={() => onShowIssues('good')}
           />
-          <Tile
+          <StatTile
             icon={Clock3}
             iconClass="bg-brand-50 text-brand-700"
             label="Awaiting approval"
@@ -172,7 +132,7 @@ export default function HealthHero({ data, approvals, schedule, running, progres
             caption={approvals.total === null ? 'Could not be read' : approvals.total ? 'Open the queue' : 'Nothing waiting'}
             onClick={approvalRoute && approvals.total ? () => navigate(approvalRoute) : undefined}
           />
-          <Tile
+          <StatTile
             icon={HeartPulse}
             iconClass="bg-viz-excellent/10 text-viz-excellent-ink"
             label="Healthy items"

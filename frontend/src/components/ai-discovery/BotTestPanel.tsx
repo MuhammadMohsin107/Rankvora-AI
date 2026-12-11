@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { scrollChaining } from '../../lib/scrollChaining';
-import { AlertCircle, Bot, CheckCircle2, Loader2, ShieldAlert, XCircle } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Loader2, ShieldAlert, XCircle } from 'lucide-react';
 import {
   fetchTestableBots,
   runBotTest,
@@ -8,7 +8,7 @@ import {
   type TestableBot,
 } from '../../data/aiDiscovery.repository';
 import { ApiError } from '../../lib/api';
-import { cardClass } from '../dashboard/scoreTone';
+import Panel from '../dashboard/Panel';
 import { Button, StatusBadge } from '../workflows/WorkflowPrimitives';
 import { SelectField, TextField } from '../polaris/fields';
 
@@ -44,13 +44,13 @@ function describeFailure(error: unknown): string {
 /** One of the two independent facts. `ok` drives only the icon; the detail carries the meaning. */
 function FactRow({ ok, label, detail }: { ok: boolean | null; label: string; detail: string }) {
   const Icon = ok === null ? AlertCircle : ok ? CheckCircle2 : XCircle;
-  const tone = ok === null ? 'text-surface-400' : ok ? 'text-success-600' : 'text-critical-600';
+  const tone = ok === null ? 'text-surface-400' : ok ? 'text-viz-good-ink' : 'text-viz-critical-ink';
   return (
-    <div className="flex items-start gap-2 px-3 py-1.5">
+    <div className="flex items-start gap-2 rounded-lg border border-surface-200 px-2.5 py-2">
       <Icon size={14} className={`mt-0.5 flex-shrink-0 ${tone}`} />
       <div className="min-w-0">
-        <p className="text-[12.5px] font-medium text-surface-900">{label}</p>
-        <p className="text-[11.5px] leading-[1.45] text-surface-600">{detail}</p>
+        <p className="text-[12.5px] font-semibold leading-snug text-surface-900">{label}</p>
+        <p className="mt-0.5 text-[11px] leading-snug text-surface-600">{detail}</p>
       </div>
     </div>
   );
@@ -95,139 +95,136 @@ export default function BotTestPanel() {
   const selected = bots.find((entry) => entry.name === bot);
 
   return (
-    <section className={cardClass} aria-labelledby="bot-test-title">
-      <div className="border-b border-surface-100 px-3 py-2">
-        <h2 id="bot-test-title" className="flex items-center gap-1.5 text-[15px] font-semibold tracking-tight text-surface-950">
-          <Bot size={15} className="text-brand-500" />
-          Test as a bot
-        </h2>
-      </div>
-
-      <div className="flex flex-wrap items-end gap-2.5 px-3 py-2.5">
-        <div className="min-w-[180px] flex-1">
-          <SelectField
-            label="Crawler"
-            value={bot}
-            options={bots.map((entry) => entry.name)}
-            onChange={setBot}
-            optionLabel={(name) => {
-              const entry = bots.find((candidate) => candidate.name === name);
-              return entry ? `${entry.name} — ${entry.vendor}${entry.probeable ? '' : ' (robots.txt token only)'}` : name;
-            }}
-            optionDisabled={(name) => !bots.find((candidate) => candidate.name === name)?.probeable}
-          />
-        </div>
-
-        <div className="min-w-[180px] flex-1">
-          <TextField label="Path on your store" value={path} onChange={setPath} placeholder="/" />
-        </div>
-
-        <Button onClick={() => void run()} disabled={running || !bot || !selected?.probeable}>
-          {running ? 'Fetching…' : 'Run test'}
-        </Button>
-      </div>
-
-      {selected && (
-        <p className="px-3 pb-2 text-[11.5px] leading-[1.45] text-surface-500">{selected.effect}</p>
-      )}
-
-      {running && (
-        <div className="flex items-center gap-2 border-t border-surface-100 px-3 py-3.5 text-[12.5px] text-surface-500">
-          <Loader2 size={14} className="animate-spin" />
-          Requesting as {bot}…
-        </div>
-      )}
-
-      {!running && error && (
-        <div className="flex items-start gap-2 border-t border-surface-100 px-3 py-3">
-          <AlertCircle size={15} className="mt-0.5 flex-shrink-0 text-warning-600" />
-          <p className="text-[12.5px] leading-[1.5] text-surface-700">{error}</p>
-        </div>
-      )}
-
-      {!running && !error && result && (
-        <div className="border-t border-surface-100">
-          <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-            <p className="min-w-0 break-all text-[12px] text-surface-600">{result.url}</p>
-            <StatusBadge
-              label={result.response.status === null ? 'No response' : `HTTP ${result.response.status}`}
-              // Keyed off the status itself, not off `error`. A null status means no response came
-              // back at all — reading that through `?? 0` would compute 0 < 300 and paint a failed
-              // request green, which is the one thing this badge must never do.
-              tone={
-                result.response.status === null
-                  ? 'critical'
-                  : result.response.status < 300
-                    ? 'success'
-                    : 'warning'
-              }
+    <Panel title="Test as a bot" subtitle="Request a page of your store as an AI crawler would, and see what it gets.">
+      <div className="space-y-2.5 px-4 pb-4 pt-3">
+        <div className="grid grid-cols-1 gap-2.5 @2xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] @2xl:items-end">
+          <div className="min-w-0">
+            <SelectField
+              label="Crawler"
+              value={bot}
+              options={bots.map((entry) => entry.name)}
+              onChange={setBot}
+              optionLabel={(name) => {
+                const entry = bots.find((candidate) => candidate.name === name);
+                return entry ? `${entry.name} — ${entry.vendor}${entry.probeable ? '' : ' (robots.txt token only)'}` : name;
+              }}
+              optionDisabled={(name) => !bots.find((candidate) => candidate.name === name)?.probeable}
             />
           </div>
 
-          <p className="border-y border-surface-100 bg-surface-50 px-3 py-2 text-[12.5px] leading-[1.5] text-surface-800">
-            {result.summary}
-          </p>
+          <div className="min-w-0">
+            <TextField label="Path on your store" value={path} onChange={setPath} placeholder="/" />
+          </div>
 
-          {/* The two independent facts. See the header for why they are never merged. */}
-          <FactRow
-            ok={result.robots.allowed}
-            label={result.robots.allowed ? 'robots.txt allows this crawler' : 'robots.txt blocks this crawler'}
-            detail={[
-              result.robots.fetched ? '' : 'robots.txt could not be fetched; default (allow) applied.',
-              result.robots.hasSpecificGroup
-                ? `Rule group names ${result.bot.name}.`
-                : `No group names ${result.bot.name}; “*” rules apply.`,
-              result.robots.crawlDelaySeconds !== null ? `Crawl-delay: ${result.robots.crawlDelaySeconds}s.` : '',
-            ].filter(Boolean).join(' ')}
-          />
+          <div>
+            <Button onClick={() => void run()} disabled={running || !bot || !selected?.probeable}>
+              {running ? 'Fetching…' : 'Run test'}
+            </Button>
+          </div>
+        </div>
 
-          <FactRow
-            // null = could not be measured, which is neither a pass nor a fail. Never inferred
-            // from a substituted status code.
-            ok={result.response.status === null ? null : result.response.status >= 200 && result.response.status < 300}
-            label="Server response"
-            detail={
-              result.response.error
-                ? result.response.error
-                : `HTTP ${result.response.status} · ${result.response.contentType ?? 'no content-type'} · ${result.response.bytes.toLocaleString()} bytes`
-            }
-          />
+        {selected && (
+          <p className="text-[11px] leading-relaxed text-surface-500">{selected.effect}</p>
+        )}
 
-          {result.response.passwordGated && (
-            <div className="flex items-start gap-2 border-t border-surface-100 bg-warning-50 px-3 py-2">
-              <ShieldAlert size={14} className="mt-0.5 flex-shrink-0 text-warning-700" />
-              <p className="text-[12px] leading-[1.45] text-warning-800">
-                Storefront is password protected. Crawlers receive the password page.
-              </p>
+        {running && (
+          <div className="flex items-center gap-2 border-t border-surface-200/70 pt-3 text-[12px] text-surface-500">
+            <Loader2 size={14} className="animate-spin motion-reduce:animate-none" />
+            Requesting as {bot}…
+          </div>
+        )}
+
+        {!running && error && (
+          <div className="flex items-start gap-2 border-t border-surface-200/70 pt-3">
+            <AlertCircle size={15} className="mt-0.5 flex-shrink-0 text-warning-700" />
+            <p className="text-[12px] leading-relaxed text-surface-700">{error}</p>
+          </div>
+        )}
+
+        {!running && !error && result && (
+          <div className="space-y-2 border-t border-surface-200/70 pt-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="min-w-0 break-all text-[12px] text-surface-600">{result.url}</p>
+              <StatusBadge
+                label={result.response.status === null ? 'No response' : `HTTP ${result.response.status}`}
+                // Keyed off the status itself, not off `error`. A null status means no response came
+                // back at all — reading that through `?? 0` would compute 0 < 300 and paint a failed
+                // request green, which is the one thing this badge must never do.
+                tone={
+                  result.response.status === null
+                    ? 'critical'
+                    : result.response.status < 300
+                      ? 'success'
+                      : 'warning'
+                }
+              />
             </div>
-          )}
 
-          {/* What the crawler could actually read. Truncated server-side; the length is stated so the
-              preview is never mistaken for the whole page. */}
-          {result.content.textPreview && (
-            <div className="border-t border-surface-100 px-3 py-2">
-              <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-surface-500">
-                  What {result.bot.name} can read
-                </p>
-                <p className="text-[11px] tabular-nums text-surface-500">
-                  {result.content.textLength.toLocaleString()} characters
+            <p className="rounded-lg bg-surface-50 px-2.5 py-2 text-[12px] leading-relaxed text-surface-800">
+              {result.summary}
+            </p>
+
+            {/* The two independent facts. See the header for why they are never merged. */}
+            <div className="grid grid-cols-1 gap-2 @2xl:grid-cols-2">
+              <FactRow
+                ok={result.robots.allowed}
+                label={result.robots.allowed ? 'robots.txt allows this crawler' : 'robots.txt blocks this crawler'}
+                detail={[
+                  result.robots.fetched ? '' : 'robots.txt could not be fetched; default (allow) applied.',
+                  result.robots.hasSpecificGroup
+                    ? `Rule group names ${result.bot.name}.`
+                    : `No group names ${result.bot.name}; “*” rules apply.`,
+                  result.robots.crawlDelaySeconds !== null ? `Crawl-delay: ${result.robots.crawlDelaySeconds}s.` : '',
+                ].filter(Boolean).join(' ')}
+              />
+
+              <FactRow
+                // null = could not be measured, which is neither a pass nor a fail. Never inferred
+                // from a substituted status code.
+                ok={result.response.status === null ? null : result.response.status >= 200 && result.response.status < 300}
+                label="Server response"
+                detail={
+                  result.response.error
+                    ? result.response.error
+                    : `HTTP ${result.response.status} · ${result.response.contentType ?? 'no content-type'} · ${result.response.bytes.toLocaleString()} bytes`
+                }
+              />
+            </div>
+
+            {result.response.passwordGated && (
+              <div className="flex items-start gap-1.5 rounded-lg bg-warning-50 px-2.5 py-1.5">
+                <ShieldAlert size={13} className="mt-0.5 flex-shrink-0 text-warning-700" />
+                <p className="text-[11.5px] leading-relaxed text-surface-700">
+                  Storefront is password protected. Crawlers receive the password page.
                 </p>
               </div>
-              {result.content.title && (
-                <p className="mt-1.5 text-[12.5px] font-medium text-surface-900">{result.content.title}</p>
-              )}
-              <p ref={scrollChaining} className="mt-1 max-h-40 overflow-y-auto whitespace-pre-wrap text-[11.5px] leading-[1.5] text-surface-600">
-                {result.content.textPreview}
-              </p>
-            </div>
-          )}
+            )}
 
-          <p className="border-t border-surface-100 px-3 py-1.5 text-[11px] text-surface-500">
-            User-Agent sent: <code className="break-all text-surface-600">{result.bot.userAgent}</code>
-          </p>
-        </div>
-      )}
-    </section>
+            {/* What the crawler could actually read. Truncated server-side; the length is stated so the
+                preview is never mistaken for the whole page. */}
+            {result.content.textPreview && (
+              <div className="rounded-lg border border-surface-200 px-2.5 py-2">
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <h3 className="text-[12px] font-semibold text-surface-950">What {result.bot.name} can read</h3>
+                  <p className="text-[11px] tabular-nums text-surface-500">
+                    {result.content.textLength.toLocaleString()} characters
+                  </p>
+                </div>
+                {result.content.title && (
+                  <p className="mt-1.5 text-[12px] font-medium text-surface-900">{result.content.title}</p>
+                )}
+                <p ref={scrollChaining} className="mt-1 max-h-40 overflow-y-auto whitespace-pre-wrap text-[11.5px] leading-relaxed text-surface-600 [scrollbar-width:thin]">
+                  {result.content.textPreview}
+                </p>
+              </div>
+            )}
+
+            <p className="text-[11px] text-surface-500">
+              User-Agent sent: <code className="break-all text-surface-600">{result.bot.userAgent}</code>
+            </p>
+          </div>
+        )}
+      </div>
+    </Panel>
   );
 }

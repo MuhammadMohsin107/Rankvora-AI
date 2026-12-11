@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { scrollChaining } from '../../lib/scrollChaining';
 import { AlertCircle, Check, ChevronRight, Code2, ExternalLink, Loader2 } from 'lucide-react';
 import {
@@ -29,9 +30,11 @@ import Button from '../../components/polaris/Button';
  * catalogue — not an example product. A preview built from a fabricated sample would answer a
  * different question from the one a merchant is asking.
  *
- * What is NOT here yet: publishing. Generated schema reaches a storefront through a theme app
- * extension, which this app does not have, so this screen generates, previews and validates —
- * and says so rather than offering a button that would do nothing.
+ * Saving is not publishing. Generated schema reaches the storefront through the app's theme app
+ * extension: the Publishing page sends the saved templates to Shopify, the merchant switches the app
+ * embed on in their theme, and the same page checks what a real page prints.
+ *
+ * `?context=` and `?type=` open this screen on one template (the Publishing page links to it).
  */
 
 const CONTEXTS: Array<{ kind: SchemaContextKind; label: string; hint: string }> = [
@@ -43,9 +46,9 @@ const CONTEXTS: Array<{ kind: SchemaContextKind; label: string; hint: string }> 
 ];
 
 const requirementStyle: Record<string, string> = {
-  required: 'bg-critical-50 text-critical-700 border-critical-100',
-  recommended: 'bg-warning-50 text-warning-700 border-warning-100',
-  optional: 'bg-surface-100 text-surface-500 border-surface-200',
+  required: 'bg-viz-critical/10 text-viz-critical-ink border-viz-critical/25',
+  recommended: 'bg-viz-high/10 text-viz-high-ink border-viz-high/25',
+  optional: 'bg-surface-100 text-surface-600 border-surface-200',
 };
 
 /** The source kinds a merchant picks between for one property. */
@@ -61,7 +64,12 @@ function sourceKindOf(source: ValueSource | undefined): SourceKind {
 }
 
 export default function SchemaTemplateBuilder() {
-  const [context, setContext] = useState<SchemaContextKind>('product');
+  const [searchParams] = useSearchParams();
+  const [context, setContext] = useState<SchemaContextKind>(
+    () => CONTEXTS.find((entry) => entry.kind === searchParams.get('context'))?.kind ?? 'product',
+  );
+  /** The template a link asked for, opened once the catalog is loaded. */
+  const requestedType = useRef(searchParams.get('type'));
   const [catalog, setCatalog] = useState<SchemaCatalog | null>(null);
   const [enabledTypes, setEnabledTypes] = useState<Set<string>>(new Set());
   const [openType, setOpenType] = useState<string | null>(null);
@@ -110,6 +118,13 @@ export default function SchemaTemplateBuilder() {
     }
   }, [context]);
 
+  useEffect(() => {
+    const wanted = requestedType.current;
+    if (!wanted || status !== 'ready' || !catalog?.types.some((type) => type.type === wanted)) return;
+    requestedType.current = null;
+    void openTemplate(wanted);
+  }, [catalog, openTemplate, status]);
+
   const runPreview = useCallback(async () => {
     if (!openType || !draft) return;
     setBusy('previewing');
@@ -140,7 +155,7 @@ export default function SchemaTemplateBuilder() {
         if (draft.enabled) next.add(key); else next.delete(key);
         return next;
       });
-      setNotice({ tone: 'success', text: 'Saved. Not on your storefront yet.' });
+      setNotice({ tone: 'success', text: 'Saved. Publish it to put the change on your storefront.' });
     } catch (error) {
       setNotice({ tone: 'error', text: error instanceof ApiError ? error.message : 'That template could not be saved.' });
     } finally {
@@ -154,21 +169,21 @@ export default function SchemaTemplateBuilder() {
 
   if (status === 'loading') {
     return (
-      <div className={`${settingsCard} p-3 text-[12px] text-surface-500`}>
+      <div className={`${settingsCard} px-4 py-3 text-[12px] text-surface-500`}>
         <span className="inline-flex items-center gap-2"><Loader2 size={13} className="animate-spin" />Loading schema types…</span>
       </div>
     );
   }
 
   if (status === 'error') {
-    return <div className={`${settingsCard} p-3 text-[12px] text-critical-700`}>Schema types could not be loaded.</div>;
+    return <div className={`${settingsCard} px-4 py-3 text-[12px] text-viz-critical-ink`}>Schema types could not be loaded.</div>;
   }
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-3">
       {/* ── Context switcher ─────────────────────────────────────── */}
-      <div className={`${settingsCard} p-3`}>
-        <p className="text-[12.5px] font-semibold text-surface-900">Schema settings</p>
+      <div className={`${settingsCard} px-4 py-3`}>
+        <p className="text-[13px] font-semibold tracking-[-0.01em] text-surface-950">Schema settings</p>
         <div className="mt-2 flex flex-wrap gap-1.5">
           {CONTEXTS.map((entry) => (
             <button
@@ -190,10 +205,10 @@ export default function SchemaTemplateBuilder() {
 
       {/* ── Built-in templates for this context ──────────────────── */}
       <div className={`${settingsCard} overflow-hidden`}>
-        <div className="border-b border-surface-200 px-3 py-2">
-          <p className="text-[12px] font-semibold text-surface-900">Built-in templates</p>
+        <div className="border-b border-surface-200 px-4 py-3">
+          <p className="text-[13px] font-semibold tracking-[-0.01em] text-surface-950">Built-in templates</p>
         </div>
-        <ul className="divide-y divide-surface-100">
+        <ul className="divide-y divide-surface-200/60">
           {builtIn.map((type) => {
             const on = enabledTypes.has(`${type.type}:${context}`);
             return (
@@ -201,15 +216,15 @@ export default function SchemaTemplateBuilder() {
                 <button
                   type="button"
                   onClick={() => void openTemplate(type.type)}
-                  className={`flex w-full items-start gap-2.5 px-3 py-2 text-left transition-colors hover:bg-surface-50 ${openType === type.type ? 'bg-brand-50/50' : ''}`}
+                  className={`flex w-full items-start gap-2.5 px-4 py-2 text-left transition-colors hover:bg-surface-50 ${openType === type.type ? 'bg-brand-50/50' : ''}`}
                 >
-                  <span className={`mt-0.5 inline-flex h-4 w-4 flex-shrink-0 items-center justify-center rounded-full border ${on ? 'border-success-200 bg-success-50 text-success-700' : 'border-surface-200 bg-surface-0 text-surface-300'}`}>
+                  <span className={`mt-0.5 inline-flex h-4 w-4 flex-shrink-0 items-center justify-center rounded-full border ${on ? 'border-viz-good/30 bg-viz-good/10 text-viz-good-ink' : 'border-surface-200 bg-surface-0 text-surface-300'}`}>
                     {on ? <Check size={10} /> : null}
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center gap-1.5">
-                      <span className="text-[12.5px] font-semibold text-surface-900">{type.type}</span>
-                      <span className="rounded bg-surface-100 px-1.5 py-px text-[9.5px] font-semibold uppercase tracking-[0.08em] text-surface-500">{type.category}</span>
+                      <span className="text-[12px] font-semibold text-surface-900">{type.type}</span>
+                      <span className="rounded-md bg-surface-100 px-1.5 py-px text-[10.5px] font-medium capitalize text-surface-600">{type.category}</span>
                     </span>
                     <span className="mt-0.5 block text-[11px] leading-[1.4] text-surface-500">{type.description}</span>
                   </span>
@@ -223,13 +238,13 @@ export default function SchemaTemplateBuilder() {
 
       {/* ── Property mapping for the open type ───────────────────── */}
       {definition && draft && (
-        <div className={`${settingsCard} p-3`}>
+        <div className={`${settingsCard} px-4 py-3`}>
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div className="min-w-0">
-              <p className="text-[12.5px] font-semibold text-surface-900">{definition.type}</p>
+              <p className="text-[13px] font-semibold tracking-[-0.01em] text-surface-950">{definition.type}</p>
               <p className="mt-0.5 text-[11px] leading-[1.45] text-surface-500">{definition.description}</p>
               {definition.googleDocs && (
-                <a href={definition.googleDocs} target="_blank" rel="noreferrer noopener" className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-brand-600 hover:text-brand-700">
+                <a href={definition.googleDocs} target="_blank" rel="noreferrer noopener" className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-brand-700 hover:underline">
                   Google's requirements <ExternalLink size={10} />
                 </a>
               )}
@@ -251,15 +266,15 @@ export default function SchemaTemplateBuilder() {
               const kind = sourceKindOf(source);
               const nested = source?.kind === 'object' || source?.kind === 'array';
               return (
-                <div key={property.name} className="rounded-md border border-surface-200 p-2">
+                <div key={property.name} className="rounded-lg border border-surface-200 p-2.5">
                   <div className="flex flex-wrap items-center justify-between gap-1.5">
                     <span className="flex items-center gap-1.5">
                       <code className="text-[12px] font-semibold text-surface-900">{property.name}</code>
-                      <span className={`rounded border px-1.5 py-px text-[9.5px] font-semibold uppercase tracking-[0.08em] ${requirementStyle[property.requirement]}`}>
+                      <span className={`rounded-md border px-1.5 py-px text-[10.5px] font-medium capitalize ${requirementStyle[property.requirement]}`}>
                         {property.requirement}
                       </span>
                     </span>
-                    <span className="text-[10.5px] text-surface-400">{property.expects}</span>
+                    <span className="text-[10.5px] text-surface-500">{property.expects}</span>
                   </div>
                   <p className="mt-0.5 text-[11px] leading-[1.4] text-surface-500">{property.description}</p>
 
@@ -343,7 +358,7 @@ export default function SchemaTemplateBuilder() {
           </div>
 
           {notice && (
-            <p className={`mt-2 rounded-md px-2 py-1.5 text-[11.5px] ${notice.tone === 'success' ? 'bg-success-50 text-success-800' : 'bg-critical-50 text-critical-800'}`}>
+            <p className={`mt-2 rounded-lg px-2.5 py-1.5 text-[11.5px] ${notice.tone === 'success' ? 'bg-viz-good/10 text-viz-good-ink' : 'bg-viz-critical/10 text-viz-critical-ink'}`}>
               {notice.text}
             </p>
           )}
@@ -352,7 +367,7 @@ export default function SchemaTemplateBuilder() {
 
       {/* ── Preview against a real record ────────────────────────── */}
       {preview && (
-        <div className={`${settingsCard} p-3`}>
+        <div className={`${settingsCard} px-4 py-3`}>
           <div className="flex items-center gap-1.5">
             <Code2 size={13} className="text-surface-400" />
             <p className="text-[12px] font-semibold text-surface-900">Generated JSON-LD</p>
@@ -363,7 +378,7 @@ export default function SchemaTemplateBuilder() {
             </p>
           )}
 
-          <pre ref={scrollChaining} className="mt-2 max-h-80 overflow-auto rounded-md bg-surface-950 p-2.5 font-mono text-[10.5px] leading-[1.5] text-surface-100">
+          <pre ref={scrollChaining} className="mt-2 max-h-80 overflow-auto rounded-lg bg-surface-950 p-2.5 font-mono text-[10.5px] leading-[1.5] text-surface-100">
 {preview.jsonLd ? JSON.stringify(preview.jsonLd, null, 2) : 'Nothing resolved.'}
           </pre>
 
@@ -382,14 +397,14 @@ export default function SchemaTemplateBuilder() {
             </div>
           )}
 
-          <div className="mt-2 border-t border-surface-100 pt-2">
-            <p className={`text-[11.5px] font-semibold ${preview.validation.valid ? 'text-success-700' : 'text-critical-700'}`}>
+          <div className="mt-2 border-t border-surface-200 pt-2">
+            <p className={`text-[11.5px] font-semibold ${preview.validation.valid ? 'text-viz-good-ink' : 'text-viz-critical-ink'}`}>
               {preview.validation.valid ? 'Valid structured data' : 'Not valid yet'}
             </p>
             <ul className="mt-1 space-y-0.5">
               {preview.validation.issues.map((issue, index) => (
                 <li key={`${issue.property}-${index}`} className="flex items-start gap-1.5 text-[11px] leading-[1.4]">
-                  <AlertCircle size={11} className={`mt-0.5 flex-shrink-0 ${issue.severity === 'error' ? 'text-critical-500' : 'text-warning-500'}`} />
+                  <AlertCircle size={11} className={`mt-0.5 flex-shrink-0 ${issue.severity === 'error' ? 'text-viz-critical' : 'text-viz-high'}`} />
                   <span className="text-surface-600"><code className="font-semibold text-surface-700">{issue.property}</code> {issue.message}</span>
                 </li>
               ))}
@@ -398,9 +413,12 @@ export default function SchemaTemplateBuilder() {
         </div>
       )}
 
-      {/* ── What this does not do yet ────────────────────────────── */}
-      <div className="rounded-md border border-info-100 bg-info-50 px-2.5 py-2 text-[11px] leading-[1.45] text-info-800">
-        <span className="font-semibold">Nothing here is on your storefront yet.</span>
+      {/* ── Getting it onto the storefront ───────────────────────── */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-brand-200 bg-brand-50 px-4 py-2.5 text-[11.5px] leading-[1.45] text-surface-700">
+        <span><span className="font-semibold">Saving does not change your storefront.</span> Publish the saved templates, then check a real page.</span>
+        <Button variant="secondary" to="/publishing?tab=schema">
+          Publish to storefront
+        </Button>
       </div>
     </div>
   );

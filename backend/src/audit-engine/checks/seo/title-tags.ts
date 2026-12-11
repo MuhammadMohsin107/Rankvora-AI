@@ -60,8 +60,11 @@ function effectiveTitle(page: InventoryPage): string {
  * the theme appends anything at all — some do not, and some prepend instead. The suffix is
  * recovered by comparing what the crawl actually LOADED against what the Admin API holds for the
  * same resource, and it is only believed when several independent pages agree on the same string.
- * Without a crawl, or without agreement, there is no suffix and the check scores exactly as it
- * did before.
+ * Without a crawl, or without agreement, there is no measured suffix.
+ *
+ * Where it CANNOT be measured — no crawl, or too few pages to compare — the merchant may state it
+ * in this page's settings (snapshot.settings.titleBrand), and the result says that is what was
+ * counted. A measurement always wins, including a measurement that the theme appends nothing.
  *
  * This is the one thing this check reads from rendered output, and it respects the rule in
  * storefront/types.ts: the rendered value is read from the crawl, never inferred from Admin data.
@@ -75,11 +78,13 @@ export interface TitleSuffix {
   observedOn: number;
   /** How many crawled pages could be compared against Admin data at all. */
   comparedPages: number;
+  /** True when this is the merchant's own statement from the page's settings, not a measurement. */
+  declared?: boolean;
 }
 
-function deriveTitleSuffix(snapshot: StoreSnapshot, pages: InventoryPage[]): TitleSuffix | null {
+function deriveTitleSuffix(snapshot: StoreSnapshot, pages: InventoryPage[]): { suffix: TitleSuffix | null; comparedPages: number } {
   const crawl = snapshot.crawl;
-  if (!crawl?.available || crawl.pages.length === 0) return null;
+  if (!crawl?.available || crawl.pages.length === 0) return { suffix: null, comparedPages: 0 };
 
   // Keyed on the bare Admin id: crawl targets carry `resource.id` while the inventory prefixes it
   // with the resource type. Shopify ids are globally unique, so the bare id is the safe join.
@@ -116,8 +121,8 @@ function deriveTitleSuffix(snapshot: StoreSnapshot, pages: InventoryPage[]): Tit
 
   // Enough pages, and a majority of the ones we could compare. A suffix seen on two pages out of
   // twenty is a coincidence in two titles, not a theme template.
-  if (!best || best.observedOn < SUFFIX_MIN_OBSERVATIONS || best.observedOn * 2 <= comparedPages) return null;
-  return best;
+  if (!best || best.observedOn < SUFFIX_MIN_OBSERVATIONS || best.observedOn * 2 <= comparedPages) return { suffix: null, comparedPages };
+  return { suffix: best, comparedPages };
 }
 
 /**
@@ -226,7 +231,12 @@ export const titleTagsCheck: AuditCheck = {
 
     const duplicated = findDuplicateValues(pages.map((page) => ({ id: page.id, value: effectiveTitle(page) })));
 
-    const titleSuffix = deriveTitleSuffix(snapshot, pages);
+    const measured = deriveTitleSuffix(snapshot, pages);
+    const brand = snapshot.settings?.titleBrand ?? null;
+    const unmeasurable = measured.suffix === null && measured.comparedPages < SUFFIX_MIN_OBSERVATIONS;
+    // One space joins the title to what follows it, as it does in a theme template.
+    const titleSuffix: TitleSuffix | null = measured.suffix
+      ?? (brand && unmeasurable ? { value: ` ${brand}`, observedOn: 0, comparedPages: 0, declared: true } : null);
     const suffixLength = titleSuffix?.value.length ?? 0;
     // What the merchant's own field may run to once the theme has appended its suffix. Every
     // target in this check is derived from it, so the audit and the fix editor aim at the same
@@ -278,7 +288,7 @@ export const titleTagsCheck: AuditCheck = {
           label: 'Current title',
           value: title,
           meta: suffixLength > 0
-            ? `${renderedLength} characters as rendered (${title.length} in Shopify + ${suffixLength} added by your theme) · ${page.facet}`
+            ? `${renderedLength} characters as rendered (${title.length} in Shopify + ${suffixLength} ${titleSuffix?.declared ? 'for the brand suffix in your settings' : 'added by your theme'}) · ${page.facet}`
             : `${renderedLength} characters · ${page.facet}`,
         },
         ...(suggestion ? { suggested: { label: 'Suggested title', value: suggestion, meta: `${suggestion.length} characters` } } : {}),
@@ -299,7 +309,15 @@ export const titleTagsCheck: AuditCheck = {
     if (counts[MISSING] > 0) summaryParts.push(`${formatCount(counts[MISSING])} have no title at all.`);
     // Stated outright: the lengths above are not the numbers in Shopify, and a merchant comparing
     // the two needs to know why before they conclude the audit is wrong.
-    if (titleSuffix) {
+    if (titleSuffix?.declared) {
+      summaryParts.push(
+        `Your theme's title suffix could not be measured from the storefront, so the brand suffix in this page's settings `
+        + `("${brand}", ${suffixLength} characters with the space before it) is counted on every page title `
+        + `and your Shopify field has ${fieldMaxLength} characters to work with.`,
+      );
+    } else if (brand && !titleSuffix) {
+      summaryParts.push(`The brand suffix in this page's settings is not counted: your theme adds no consistent suffix on the ${formatCount(measured.comparedPages)} pages Rankvora AI compared.`);
+    } else if (titleSuffix) {
       summaryParts.push(
         `Your theme appends "${titleSuffix.value}" (${suffixLength} characters) to every page title — `
         + `seen on ${titleSuffix.observedOn} of ${titleSuffix.comparedPages} pages Rankvora AI loaded — `

@@ -63,13 +63,13 @@ export const botTestSchema = z
   })
   .strict();
 
+/** Where a read of the catalogue carries on from: a cursor Shopify gave. */
+export const productFieldsQuerySchema = z
+  .object({ ...storeIdQueryShape, cursor: z.string().min(1).max(500).optional() })
+  .strict();
+
 /** Days windows are clamped in the services too; this keeps a nonsense value from reaching them. */
 export const daysQuerySchema = z
   .object({ ...storeIdQueryShape, days: z.coerce.number().int().min(1).max(365).optional() })
-  .strict();
-
-/** Each inspection spends the merchant's own Search Console quota — see url-inspection.service.ts. */
-export const indexCoverageQuerySchema = z
-  .object({ ...storeIdQueryShape, sample: z.coerce.number().int().min(1).max(25).optional() })
   .strict();
 

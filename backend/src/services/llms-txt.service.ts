@@ -17,12 +17,12 @@ import type { StoreSnapshot } from '../audit-engine/store-data/types.js';
  * The consequence is visible and intended: a thin catalogue produces a thin file. Where the store
  * has no data, the file says nothing rather than filling the gap.
  *
- * ─── CONTENT ONLY. THIS DOES NOT PUBLISH. ────────────────────────────
- * The output is text for the merchant to publish themselves. Rankvora AI has no app proxy and no theme
- * extension, so it cannot serve a file at a merchant's storefront root — and the audit's
- * `agents-md` check verifies by really requesting the URL, so a file that was never published will
- * be reported missing no matter what was generated here. Generation and verification stay honestly
- * separate.
+ * ─── HOW IT REACHES THE STOREFRONT ───────────────────────────────────
+ * Shopify serves /agents.md, /llms.txt and /llms-full.txt itself (May 2026), and a theme replaces
+ * any of them with a Liquid template: templates/agents.md.liquid, llms.txt.liquid or
+ * llms-full.txt.liquid. generateAgentTemplates() builds those templates for the merchant to paste
+ * into the theme. Rankvora AI does not write theme files, which needs `write_themes` and Shopify's
+ * approval. The audit's `agents-md` check, and the Publishing page, read what is really served.
  *
  * Format follows the llms.txt convention: an H1 name, a blockquote summary, then H2 sections of
  * link lists with a short description after each link.
@@ -97,7 +97,12 @@ function listItem(title: string, link: string, description: string): string {
  */
 type LiveContent = ReturnType<typeof liveContent>;
 
-function liveContent(snapshot: StoreSnapshot) {
+/** The parts of a snapshot the files are built from. */
+export type AgentFileContent = Pick<StoreSnapshot, 'shop' | 'products' | 'collections' | 'pages' | 'policies' | 'policyAccess' | 'capturedAt'> & {
+  scope: Pick<StoreSnapshot['scope'], 'productsTruncated'>;
+};
+
+function liveContent(snapshot: AgentFileContent) {
   const { published, unpublished } = splitByPublication(snapshot.products);
   return {
     products: published.filter((product) => product.title.trim()),
@@ -113,7 +118,7 @@ function liveContent(snapshot: StoreSnapshot) {
  * omitted entirely rather than filled with "A Shopify store selling quality products" — a
  * sentence that is true of every store and therefore information about none.
  */
-function summaryLine(snapshot: StoreSnapshot, live: LiveContent): string | null {
+function summaryLine(snapshot: AgentFileContent, live: LiveContent): string | null {
   const parts: string[] = [];
   // From what is on sale: a category that exists only on draft products is not something the
   // store sells, and a brand carried only by archived stock is not one it carries.
@@ -123,8 +128,11 @@ function summaryLine(snapshot: StoreSnapshot, live: LiveContent): string | null 
   if (types.length > 0) {
     parts.push(`Sells ${types.slice(0, 5).join(', ')}${types.length > 5 ? ` and ${types.length - 5} other categories` : ''}.`);
   }
-  if (vendors.length === 1) parts.push(`All products are ${vendors[0]}.`);
-  else if (vendors.length > 1) parts.push(`Carries ${vendors.length} brands.`);
+  // Not claimed from part of a catalogue: the brands in the first thousand products are not all of them.
+  if (!snapshot.scope.productsTruncated) {
+    if (vendors.length === 1) parts.push(`All products are ${vendors[0]}.`);
+    else if (vendors.length > 1) parts.push(`Carries ${vendors.length} brands.`);
+  }
   if (snapshot.shop.country) parts.push(`Based in ${snapshot.shop.country}.`);
   if (snapshot.shop.currency) parts.push(`Prices in ${snapshot.shop.currency}.`);
 
@@ -136,7 +144,7 @@ function plural(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`;
 }
 
-function buildLlmsTxt(snapshot: StoreSnapshot, live: LiveContent, productLimit: number, includeBodies: boolean): GeneratedFile {
+function buildLlmsTxt(snapshot: AgentFileContent, live: LiveContent, productLimit: number, includeBodies: boolean): GeneratedFile {
   const includes: string[] = [];
   const omitted: string[] = [];
   const lines: string[] = [`# ${snapshot.shop.name}`, ''];
@@ -178,11 +186,14 @@ function buildLlmsTxt(snapshot: StoreSnapshot, live: LiveContent, productLimit: 
       const prefix = facts.length > 0 ? `${facts.join(' · ')}${description ? '. ' : ''}` : '';
       lines.push(listItem(product.title, link(product.url), `${prefix}${description}`));
     }
-    if (products.length > productLimit) {
+    // A catalogue that was not read to the end has an unknown number left over, so none is stated.
+    if (snapshot.scope.productsTruncated) {
+      lines.push('', 'Further products are listed in the store sitemap at /sitemap.xml.');
+    } else if (products.length > productLimit) {
       lines.push('', `${products.length - productLimit} further products are listed in the store sitemap at /sitemap.xml.`);
     }
     lines.push('');
-    includes.push(`${Math.min(products.length, productLimit)} of ${plural(products.length, 'published product', 'published products')}`);
+    includes.push(`${Math.min(products.length, productLimit)} of ${plural(products.length, 'published product', 'published products')}${snapshot.scope.productsTruncated ? ' read (your catalogue has more)' : ''}`);
     if (products.length > productLimit) {
       omitted.push(`${products.length - productLimit} products beyond the ${productLimit}-item cap — the file points to the sitemap for the rest`);
     }
@@ -241,7 +252,7 @@ function buildLlmsTxt(snapshot: StoreSnapshot, live: LiveContent, productLimit: 
  * carrying the same list is two files to keep in step. What it adds is where to look and who to
  * contact, both from real shop data.
  */
-function buildAgentsMd(snapshot: StoreSnapshot, live: LiveContent): GeneratedFile {
+function buildAgentsMd(snapshot: AgentFileContent, live: LiveContent): GeneratedFile {
   const includes: string[] = [];
   const omitted: string[] = [];
   const lines: string[] = [`# ${snapshot.shop.name} — Agent Guide`, ''];
@@ -305,7 +316,7 @@ export interface GeneratedAgentFiles {
 }
 
 /** All three files, from one snapshot of the real store. */
-export function generateAgentFiles(snapshot: StoreSnapshot): GeneratedAgentFiles {
+export function generateAgentFiles(snapshot: AgentFileContent): GeneratedAgentFiles {
   const live = liveContent(snapshot);
   return {
     llmsTxt: buildLlmsTxt(snapshot, live, PRODUCT_LIMIT, false),
@@ -321,4 +332,134 @@ export function generateAgentFiles(snapshot: StoreSnapshot): GeneratedAgentFiles
       capturedAt: snapshot.capturedAt.toISOString(),
     },
   };
+}
+
+// ─── Theme templates ─────────────────────────────────────────────────
+// The same real content, as Liquid for the theme. Shopify renders these templates with a very small
+// context: only `request` and `agents` (agents.store_name, store_url, ucp_discovery_url,
+// mcp_endpoint_url, ucp_versions, currency, sitemap_url). `shop`, `collections` and `pages` print
+// nothing there, so the catalogue is written into the file as text and only the commerce details
+// come from Liquid.
+
+/** Shopify refuses a theme Liquid file over 256 KB; this leaves room to add a few lines by hand. */
+export const MAX_TEMPLATE_BYTES = 250_000;
+
+export type TemplateName = 'llms.txt.liquid' | 'llms-full.txt.liquid' | 'agents.md.liquid';
+
+/** Written at the top of each template, so the served file can be recognised later. */
+export const templateMarker = (name: TemplateName) => `<!-- Generated by Rankvora AI (${name}) -->`;
+
+export interface AgentTemplate {
+  /** The file to create in the theme's templates folder. */
+  filename: TemplateName;
+  /** The address this file controls. */
+  path: string;
+  content: string;
+  bytes: number;
+  includes: string[];
+  omitted: string[];
+}
+
+/**
+ * Breaks up `{{` and `{%` in the merchant's own text, so Liquid prints it instead of running it.
+ * A product called "{{ shop.secret }}" must appear as those words, and a stray "{%" must not stop
+ * the whole template from rendering.
+ */
+export function neutraliseLiquid(text: string): { text: string; count: number } {
+  let count = 0;
+  const safe = text.replace(/\{(?=[{%])/g, () => {
+    count += 1;
+    return '{ ';
+  });
+  return { text: safe, count };
+}
+
+/** Shopify's documentation says not to publish email addresses in these files. */
+function removeEmails(text: string): { text: string; count: number } {
+  let count = 0;
+  const safe = text.replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g, () => {
+    count += 1;
+    return '[email removed]';
+  });
+  return { text: safe, count };
+}
+
+function safeMerchantText(text: string, omitted: string[]): string {
+  const withoutEmails = removeEmails(text);
+  const safe = neutraliseLiquid(withoutEmails.text);
+  if (withoutEmails.count > 0) {
+    omitted.push(`${plural(withoutEmails.count, 'email address', 'email addresses')} found in your text — removed, as Shopify advises against publishing them here`);
+  }
+  if (safe.count > 0) {
+    omitted.push(`${plural(safe.count, '“{{” or “{%” sequence', '“{{” or “{%” sequences')} in your text — spaced apart so the theme prints it instead of running it`);
+  }
+  return safe.text;
+}
+
+/** The commerce details Shopify fills in when the file is served. */
+const COMMERCE_LIQUID = [
+  '- Commerce protocol (UCP) discovery: {{ agents.ucp_discovery_url }}',
+  '- Store MCP endpoint: {{ agents.mcp_endpoint_url }}',
+  '- Supported UCP versions: {% for version in agents.ucp_versions %}{{ version }}{% unless forloop.last %}, {% endunless %}{% endfor %}',
+  '- Currency: {{ agents.currency }}',
+  '- Sitemap: {{ agents.sitemap_url }}',
+  '',
+  'Checkout and payment require the buyer’s explicit approval. Do not complete a purchase without it.',
+].join('\n');
+
+function template(filename: TemplateName, path: string, content: string, includes: string[], omitted: string[]): AgentTemplate {
+  return { filename, path, content, bytes: Buffer.byteLength(content, 'utf8'), includes, omitted };
+}
+
+function catalogTemplate(content: AgentFileContent, live: LiveContent, filename: 'llms.txt.liquid' | 'llms-full.txt.liquid'): AgentTemplate {
+  const full = filename === 'llms-full.txt.liquid';
+  let limit = full ? FULL_PRODUCT_LIMIT : PRODUCT_LIMIT;
+
+  for (;;) {
+    const file = buildLlmsTxt(content, live, limit, full);
+    const omitted = [...file.omitted];
+    const text = safeMerchantText(file.content, omitted);
+    // The commerce section sits between the store's summary and its first list.
+    const split = text.indexOf('\n## ');
+    const head = split === -1 ? text.trimEnd() : text.slice(0, split).trimEnd();
+    const lists = split === -1 ? '' : text.slice(split + 1);
+    const body = `${templateMarker(filename)}\n${head}\n\n## For AI agents\n\n- Agent instructions: /agents.md\n${COMMERCE_LIQUID}\n${lists ? `\n${lists}` : ''}`;
+
+    if (Buffer.byteLength(body, 'utf8') <= MAX_TEMPLATE_BYTES || limit <= 10) {
+      return template(filename, full ? '/llms-full.txt' : '/llms.txt', body, [...file.includes, 'Shopify’s commerce details for agents (UCP, MCP, currency)'], omitted);
+    }
+    limit = Math.floor(limit * 0.8);
+  }
+}
+
+function agentsTemplate(content: AgentFileContent, live: LiveContent): AgentTemplate {
+  const includes = ['Shopify’s commerce details for agents (UCP, MCP, currency)', 'Pointers to llms.txt, the sitemap and all products'];
+  const omitted: string[] = [
+    'Contact email — left out: Shopify’s documentation says not to publish email addresses or phone numbers in this file',
+    'Shopify’s default guidance for agents (shop skill, MCP and browser integration, rules of conduct) — replacing agents.md removes it',
+  ];
+
+  const summary = summaryLine(content, live);
+  const policies = content.policies.filter((policy) => policy.url);
+  const heading = `# ${content.shop.name}\n\nInstructions for AI agents and assistants.${summary ? `\n\n> ${summary}` : ''}`;
+  const links = policies.length
+    ? `\n## Policies\n\n${policies.map((policy) => `- ${policy.title}: ${linkFor(policy.url as string, content.shop.primaryUrl)}`).join('\n')}\n`
+    : '';
+  // Cleaned in one pass, so anything removed or spaced apart is counted once.
+  const [intro, policyList] = safeMerchantText(`${heading}\u0000${links}`, omitted).split('\u0000') as [string, string];
+  if (summary) includes.push('Store summary derived from real catalogue fields');
+  if (policies.length) includes.push(plural(policies.length, 'policy link', 'policy links'));
+
+  const body = `${templateMarker('agents.md.liquid')}\n${intro}\n\n## Commerce for agents\n\n${COMMERCE_LIQUID}\n\n## Browsing without buying\n\n- Catalogue summary: /llms.txt\n- Sitemap: /sitemap.xml\n- All products: /collections/all\n${policyList}`;
+  return template('agents.md.liquid', '/agents.md', body, includes, omitted);
+}
+
+/** The three theme templates, from one reading of the real store. */
+export function generateAgentTemplates(content: AgentFileContent): AgentTemplate[] {
+  const live = liveContent(content);
+  return [
+    catalogTemplate(content, live, 'llms.txt.liquid'),
+    catalogTemplate(content, live, 'llms-full.txt.liquid'),
+    agentsTemplate(content, live),
+  ];
 }

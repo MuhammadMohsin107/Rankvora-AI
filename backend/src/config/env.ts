@@ -84,7 +84,7 @@ export const env = {
   // deterministic text stands. Same optional-at-startup shape as the Shopify block.
   openaiApiKey: process.env.OPENAI_API_KEY,
   /** Cost-efficient default; override per environment. Never hard-code a model at a call site. */
-  openaiModel: process.env.OPENAI_MODEL ?? 'gpt-4o-mini',
+  openaiModel: process.env.OPENAI_MODEL ?? 'gpt-6-luna',
   /**
    * Which vendor serves AI requests: 'openai' (default) or 'gemini'.
    *
@@ -112,6 +112,31 @@ export const env = {
   geminiModel: process.env.AI_MODEL ?? 'gemini-flash-lite-latest',
   /** Kill switch that works even when a key is present — set to 'false' to stop all AI calls. */
   aiRecommendationsEnabled: process.env.AI_RECOMMENDATIONS_ENABLED !== 'false',
+  // ─── AI visibility engines ──────────────────────────────────────────
+  // Prompt tracking, brand sentiment and query fan-out ask up to four engines (lib/ai/engines/):
+  // ChatGPT (OPENAI_API_KEY), Gemini (the Gemini key above), Claude and Perplexity. An engine without
+  // a key is shown as not set up and is never asked. AI_RECOMMENDATIONS_ENABLED=false stops them all.
+  /** The OpenAI model asked, with web search, as "ChatGPT". Separate from OPENAI_MODEL, which drafts text. */
+  openaiSearchModel: process.env.OPENAI_SEARCH_MODEL?.trim() || 'gpt-6-luna',
+  anthropicApiKey: process.env.ANTHROPIC_API_KEY,
+  anthropicModel: process.env.ANTHROPIC_MODEL?.trim() || 'claude-sonnet-5-5',
+  perplexityApiKey: process.env.PERPLEXITY_API_KEY,
+  perplexityModel: process.env.PERPLEXITY_MODEL?.trim() || 'perplexity/sonar',
+  /**
+   * Off by default ON PURPOSE. Google's terms for Grounding with Google Search restrict storing and
+   * analysing grounded answers, which is what prompt tracking does with every answer. While this is off,
+   * Gemini is asked without web search and the app says so. Turning it on is the operator's decision.
+   */
+  geminiSearchGrounding: process.env.GEMINI_SEARCH_GROUNDING === 'true',
+  /** Ceiling on one answer from an engine. A web search takes much longer than a plain completion. */
+  aiSearchTimeoutMs: Number(process.env.AI_SEARCH_TIMEOUT_MS || 60_000),
+  /**
+   * The most engine calls the prompt sweep inside one analysis may make (questions × engines). The
+   * least recently checked pairs go first, so the rest are asked by the following analyses.
+   */
+  promptSweepMaxCalls: Number(process.env.PROMPT_SWEEP_MAX_CALLS || 30),
+  /** No new call is started after this long: the sweep shares the analysis's 30-minute Workflow step. */
+  promptSweepBudgetMs: Number(process.env.PROMPT_SWEEP_BUDGET_MS || 6 * 60_000),
   /**
    * Ceiling on ONE call to the model, in milliseconds.
    *

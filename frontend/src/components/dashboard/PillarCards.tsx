@@ -3,47 +3,9 @@ import type { HistoryPoint, PillarScore } from '../../data/dashboard/dashboard.t
 import { pillarRoutes } from '../../data/pillarMeta';
 import Badge from '../polaris/Badge';
 import { DeltaChip } from './Panel';
+import ScoreRing from './ScoreRing';
 import Sparkline from './Sparkline';
 import { SCORE_TARGET, cardClass, statusBadgeTone, statusTone } from './scoreTone';
-
-const RING_SIZE = 64;
-const RING_STROKE = 7;
-const RING_RADIUS = (RING_SIZE - RING_STROKE) / 2;
-
-function ScoreRing({ score, color }: { score: number | null; color: string }) {
-  return (
-    <span className="relative flex-shrink-0" style={{ width: RING_SIZE, height: RING_SIZE }}>
-      <svg width={RING_SIZE} height={RING_SIZE} viewBox={`0 0 ${RING_SIZE} ${RING_SIZE}`} aria-hidden="true">
-        <circle
-          cx={RING_SIZE / 2}
-          cy={RING_SIZE / 2}
-          r={RING_RADIUS}
-          fill="none"
-          strokeWidth={RING_STROKE}
-          strokeDasharray={score === null ? '3 5' : undefined}
-          style={{ stroke: score === null ? 'var(--c-surface-200)' : 'var(--c-surface-100)' }}
-        />
-        {score !== null && score > 0 && (
-          <circle
-            cx={RING_SIZE / 2}
-            cy={RING_SIZE / 2}
-            r={RING_RADIUS}
-            fill="none"
-            strokeWidth={RING_STROKE}
-            strokeLinecap="round"
-            pathLength={100}
-            strokeDasharray={`${Math.min(100, score)} 100`}
-            transform={`rotate(-90 ${RING_SIZE / 2} ${RING_SIZE / 2})`}
-            style={{ stroke: color }}
-          />
-        )}
-      </svg>
-      <span className={`absolute inset-0 flex items-center justify-center text-[19px] font-semibold tracking-tight tabular-nums ${score === null ? 'text-surface-400' : 'text-surface-950'}`}>
-        {score ?? '—'}
-      </span>
-    </span>
-  );
-}
 
 /**
  * One card per pillar: where it stands, which way it is moving, how far it is from the target and how

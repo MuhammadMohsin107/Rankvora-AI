@@ -118,9 +118,9 @@ export default function GenerateTab({ product, ai, canWrite, onBusyChange, onAdd
 
   return (
     <div className="space-y-3">
-      <section className="rounded-lg border border-surface-200 bg-surface-50/70 px-3 py-2.5" aria-label="What the picture is based on">
-        <p className="text-[10.5px] font-semibold uppercase tracking-[0.1em] text-surface-500">Drawn from</p>
-        <p className="mt-1 text-[13px] font-semibold text-surface-950">{product.title}</p>
+      <section className="rounded-lg border border-surface-200 px-3 py-2.5" aria-label="What the picture is based on">
+        <p className="text-[11px] font-medium text-surface-500">Drawn from</p>
+        <p className="mt-0.5 text-[12px] font-semibold text-surface-950">{product.title}</p>
         {descriptionExcerpt
           ? <p className="mt-0.5 text-[12px] leading-[1.5] text-surface-600">{descriptionExcerpt}</p>
           : <p className="mt-0.5 text-[12px] italic text-surface-500">No description in Shopify.</p>}
@@ -145,7 +145,7 @@ export default function GenerateTab({ product, ai, canWrite, onBusyChange, onAdd
       />
 
       {generating && (
-        <div className="flex aspect-square max-h-72 w-full flex-col items-center justify-center rounded-xl border border-surface-200 bg-surface-50 text-center" role="status" aria-live="polite">
+        <div className="flex aspect-square max-h-72 w-full flex-col items-center justify-center rounded-lg border border-surface-200 bg-surface-50 text-center" role="status" aria-live="polite">
           <Loader2 size={26} className="animate-spin text-brand-600 motion-reduce:animate-none" aria-hidden="true" />
           <p className="mt-2.5 text-[13px] font-semibold text-surface-900">Drawing…</p>
           <p className="mt-0.5 max-w-xs text-[11.5px] text-surface-500">Usually 10–40 seconds.</p>
@@ -154,7 +154,7 @@ export default function GenerateTab({ product, ai, canWrite, onBusyChange, onAdd
 
       {!generating && selected && (
         <div className="space-y-2.5">
-          <figure className="overflow-hidden rounded-xl border border-surface-200 bg-surface-50">
+          <figure className="overflow-hidden rounded-lg border border-surface-200 bg-surface-50">
             {/* oxlint-disable-next-line jsx-a11y/img-redundant-alt -- "picture" tells a screen reader this is generated artwork, not a product photo */}
             <img src={selected.image.dataUrl} alt={`AI-drawn picture for ${product.title}`} className="mx-auto max-h-80 w-auto object-contain" />
             <figcaption className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 border-t border-surface-200 bg-surface-0 px-3 py-1.5 text-[11px] text-surface-500">

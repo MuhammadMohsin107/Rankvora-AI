@@ -182,6 +182,6 @@ export async function postWebhookCustomersRedact(req: Request, res: Response) {
 
 export async function postWebhookShopRedact(req: Request, res: Response) {
   const shopDomain = verifyWebhookOrThrow(req);
-  await handleShopRedact(shopDomain);
+  await handleShopRedact(shopDomain, req.body);
   res.status(200).send();
 }

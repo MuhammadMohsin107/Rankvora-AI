@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AlertCircle, ArrowRight, Clock3, Radar } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { AlertCircle, Radar } from 'lucide-react';
 import {
   type EvidenceRow,
   type RowStatus,
@@ -15,10 +14,12 @@ import FindingsList from '../../components/seo/subpillar/FindingsList';
 import EvidenceTable from '../../components/seo/subpillar/EvidenceTable';
 import InvestigationDrawer from '../../components/seo/subpillar/InvestigationDrawer';
 import SubPillarSkeleton from '../../components/seo/subpillar/SubPillarSkeleton';
-import { card, eyebrow } from '../../components/seo/subpillar/tone';
+import AreaDescription from '../../components/seo/subpillar/AreaDescription';
+import RelatedAreas from '../../components/seo/subpillar/RelatedAreas';
+import EmptyState from '../../components/layout/EmptyState';
 import PageSettingsPanel from '../../components/settings/PageSettingsPanel';
 import RunAuditButton from '../../components/audit/RunAuditButton';
-import { isSubPillarImplemented } from '../../data/audits.capabilities';
+import { isSubPillarFixable, isSubPillarImplemented } from '../../data/audits.capabilities';
 import {
   getDefaultSubPillarSettings,
   getSubPillarSettingsDefinition,
@@ -78,7 +79,12 @@ export default function SeoSubPillarPage({ analysis, configurator, extraSection 
   // null = not yet known / lookup failed. Treated as "assume measurable" so a capability outage
   // never hides a Run Audit button that would actually have worked.
   const [implemented, setImplemented] = useState<boolean | null>(null);
+  // Whether the server can write this sub-pillar's field. False until it says so: a fix that cannot
+  // be saved is never offered.
+  const [fixable, setFixable] = useState(false);
   const [pageSettings, setPageSettings] = useState<Record<string, PageSettingValue>>(() => getDefaultSubPillarSettings(analysis.slug));
+  // Last values loaded from / saved to the API — what "close without saving" reverts to.
+  const savedSettingsRef = useRef<Record<string, PageSettingValue>>(pageSettings);
   const evidenceRef = useRef<HTMLDivElement>(null);
   const settingsDefinition = getSubPillarSettingsDefinition(analysis.slug);
   // A page with nothing to configure shows no Settings button — never another page's settings.
@@ -86,14 +92,19 @@ export default function SeoSubPillarPage({ analysis, configurator, extraSection 
 
   useEffect(() => {
     let active = true;
-    setPageSettings(getDefaultSubPillarSettings(analysis.slug));
+    savedSettingsRef.current = getDefaultSubPillarSettings(analysis.slug);
+    setPageSettings(savedSettingsRef.current);
     setSettingsOpen(false);
     isSubPillarImplemented('seo', analysis.slug)
       .then((value) => { if (active) setImplemented(value); })
       .catch(() => { if (active) setImplemented(null); });
+    setFixable(false);
+    isSubPillarFixable(analysis.slug)
+      .then((value) => { if (active) setFixable(value); })
+      .catch(() => { if (active) setFixable(false); });
     if (hasSubPillarSettings(analysis.slug)) {
       fetchSubPillarSettings(analysis.slug)
-        .then((values) => { if (active) setPageSettings(values); })
+        .then((values) => { if (active) { savedSettingsRef.current = values; setPageSettings(values); } })
         .catch((error) => console.error('Failed to load page settings', error));
     }
     return () => { active = false; };
@@ -162,100 +173,95 @@ export default function SeoSubPillarPage({ analysis, configurator, extraSection 
     setPageSettings((current) => ({ ...current, [key]: value }));
   };
 
-  const savePageSettings = () => {
-    saveSubPillarSettings(analysis.slug, pageSettings)
-      .catch((error) => console.error('Failed to save page settings', error));
+  // A failed save rejects to the panel, which stays open and says so.
+  const savePageSettings = async () => {
+    await saveSubPillarSettings(analysis.slug, pageSettings);
+    savedSettingsRef.current = pageSettings;
     setSettingsOpen(false);
   };
 
-  // Every state sits in the same page frame, so the title bar keeps this area's name while its data
-  // loads, is missing, or fails to load. Re-analyze (and Settings) join it only on the page that has
-  // results to refresh; the other states carry their own "Run the audit" or "Retry".
-  if (state === 'loading') return <AppPage heading={analysis.title}><SubPillarSkeleton /></AppPage>;
+  // Every state sits in the same page frame, with the area's name and what it looks at, so the page
+  // does not change shape while its data loads, is missing, or fails to load. Re-analyze (and
+  // Settings) join it only on the page that has results to refresh; the other states carry their own
+  // "Run the audit" or "Retry".
+  const about = analysis.evidence.caption;
+  const description = <AreaDescription about={about} />;
+
+  if (state === 'loading') {
+    return (
+      <AppPage heading={analysis.title} description={description}>
+        <SubPillarSkeleton />
+      </AppPage>
+    );
+  }
 
   // The check ran but could not measure anything (e.g. a store with no blog articles). The score
   // it carries is a placeholder zero, so this renders the reason instead of a fabricated result.
   // Distinct from 'empty', which means no audit has been run at all.
   if (data && data.status === 'unavailable') {
     return (
-      <AppPage heading={analysis.title}>
-      <div className="mx-auto max-w-2xl py-10">
-        <div className={`${card} flex flex-col items-center p-6 text-center`}>
-          <span className="flex h-9 w-9 items-center justify-center rounded-full bg-surface-100 text-surface-500">
-            <Radar size={18} />
-          </span>
-          <h2 className="mt-2.5 text-[15px] font-semibold text-surface-900">Not measured</h2>
-          <p className="mt-1 max-w-md text-[12.5px] leading-[1.5] text-surface-500">
-            {data.unavailableReason ?? 'This check could not be measured.'}
-          </p>
-          <p className="mt-2 text-[11px] text-surface-400">Last audit {data.lastAnalyzed}</p>
-          {/* A missing permission is fixed in Shopify, through the same approval screen Connect
-              uses — then the audit has to run again to read what the permission unlocks. */}
-          {data.requiredScope && <GrantShopifyAccess scope={data.requiredScope} />}
-          <RunAuditButton label="Run the audit again" />
-        </div>
-      </div>
+      <AppPage heading={analysis.title} description={description}>
+        <EmptyState
+          icon={Radar}
+          tone="neutral"
+          title="Not measured"
+          action={(
+            <div className="flex flex-col items-center">
+              {/* A missing permission is fixed in Shopify, through the same approval screen Connect
+                  uses — then the audit has to run again to read what the permission unlocks. */}
+              {data.requiredScope && <GrantShopifyAccess scope={data.requiredScope} className="" />}
+              <RunAuditButton label="Run the audit again" className={data.requiredScope ? 'mt-2' : ''} />
+            </div>
+          )}
+        >
+          <p>{data.unavailableReason ?? 'This check could not be measured.'}</p>
+          <p className="mt-2 text-[11px] text-surface-500">Last audit {data.lastAnalyzed}</p>
+        </EmptyState>
       </AppPage>
     );
   }
 
   if (state === 'empty') {
     return (
-      <AppPage heading={analysis.title}>
-      <div className="mx-auto max-w-2xl py-10">
-        <div className={`${card} flex flex-col items-center p-6 text-center`}>
-          <span className="flex h-9 w-9 items-center justify-center rounded-full bg-brand-50 text-brand-600">
-            <Radar size={18} />
-          </span>
-          <h2 className="mt-2.5 text-[15px] font-semibold text-surface-900">
-            No audit yet
-          </h2>
-          {loadMessage && <p className="mt-1 max-w-md text-[12.5px] leading-[1.5] text-surface-600">{loadMessage}</p>}
-          {implemented === false ? (
-            /* Rankvora AI has no check registered for this sub-pillar, so an audit run provably
-               cannot populate it. Offering the button here would be a dead end. */
-            <p className="mt-1 max-w-md text-[12.5px] leading-[1.5] text-surface-500">
-              This check is not measured yet.
-            </p>
-          ) : (
-            /* Runs a real audit job and reloads this page's data when it finishes — it no
-               longer just navigates to the dashboard while claiming to run one. */
-            <RunAuditButton />
-          )}
-        </div>
-      </div>
-      {extraSection && <div className="page-shell pb-6">{extraSection}</div>}
+      <AppPage heading={analysis.title} description={description}>
+        <EmptyState
+          icon={Radar}
+          title="No audit yet"
+          // Rankvora AI has no check registered for this sub-pillar, so an audit run provably cannot
+          // populate it, and offering the button here would be a dead end. Otherwise the button runs
+          // a real audit job and reloads this page's data when it finishes.
+          action={implemented === false ? undefined : <RunAuditButton className="" />}
+        >
+          {loadMessage && <p>{loadMessage}</p>}
+          {implemented === false && <p>This check is not measured yet.</p>}
+        </EmptyState>
+        {extraSection}
       </AppPage>
     );
   }
 
   if (state === 'error' || !data) {
     return (
-      <AppPage heading={analysis.title}>
-      <div className="mx-auto max-w-2xl py-10">
-        <div className={`${card} flex flex-col items-center p-6 text-center`}>
-          <span className="flex h-9 w-9 items-center justify-center rounded-full bg-critical-50 text-critical-600">
-            <AlertCircle size={18} />
-          </span>
-          <h2 className="mt-2.5 text-[15px] font-semibold text-surface-900">
-            Unable to load
-          </h2>
-          {loadMessage && <p className="mt-1 max-w-sm text-[12.5px] leading-[1.5] text-surface-500">{loadMessage}</p>}
-          <Button variant="primary" onClick={() => load()} className="mt-3">
-            
-            Retry
-          </Button>
-        </div>
-      </div>
+      <AppPage heading={analysis.title} description={description}>
+        <EmptyState
+          icon={AlertCircle}
+          tone="critical"
+          title="Unable to load"
+          action={<Button variant="primary" onClick={() => load()}>Retry</Button>}
+        >
+          {loadMessage && <p>{loadMessage}</p>}
+        </EmptyState>
       </AppPage>
     );
   }
 
   return (
-    // The area's name, its Settings and its Re-analyze action are in the page frame (AppPage), drawn by the
-    // Shopify admin's title bar. What is left is the content, on the admin's own background.
+    // The area's name, its Settings and its Re-analyze action are in the page frame (AppPage). The
+    // analysis running, finished or failed is shown by the banner above every page
+    // (components/audit/AnalysisBanner.tsx); the results below are the previous audit's until it finishes.
     <AppPage
       heading={analysis.title}
+      description={<AreaDescription about={about} lastAnalyzed={data.lastAnalyzed} demo={data.source === 'seed'} />}
       primaryAction={{
         label: auditRun.running ? `Analyzing… ${auditRun.progress}%` : isRefreshing ? 'Loading results…' : 'Re-analyze',
         onClick: reanalyze,
@@ -265,94 +271,45 @@ export default function SeoSubPillarPage({ analysis, configurator, extraSection 
       }}
       secondaryActions={settingsAvailable ? [{ label: 'Settings', onClick: () => setSettingsOpen(true), accessibilityLabel: `${analysis.title} settings` }] : undefined}
     >
-      <div className="page-shell">
-        {/* When the audit last ran. The title and the page's actions are in the page frame, so there is
-            no second title here. */}
-        <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-end">
-          <div className="flex flex-shrink-0 flex-wrap items-center gap-1.5">
-            {/* A seeded fixture is never passed off as a measurement of the merchant's store. */}
-            {data.source === 'seed' && (
-              <span className="inline-flex items-center rounded border border-warning-200 bg-warning-50 px-1.5 py-0.5 text-[10.5px] font-bold text-warning-700">
-                Demo data
-              </span>
-            )}
-            <span className="meta-chip">
-              <Clock3 size={12} className="text-surface-400" aria-hidden="true" />
-              Last analyzed <span className="font-medium text-surface-800">{data.lastAnalyzed}</span>
-            </span>
-          </div>
+      {/* The configurator is not here: it is in the Settings panel, which the header opens. A template
+          set once is configuration, and on the page it pushed the results below the fold. */}
+
+      {/* Score beside what the issues are made of, equal in height. */}
+      <div className="grid grid-cols-1 gap-3 @4xl:grid-cols-12">
+        <div className="min-w-0 @4xl:col-span-7">
+          <ScoreCard totals={data.totals} summary={data.summary} healthChip={data.healthChip} />
         </div>
-
-        {/* The analysis running, finished or failed is shown by the banner above every page
-            (components/audit/AnalysisBanner.tsx). The results below are the previous audit's until it finishes. */}
-
-        {/* The configurator no longer sits here. It moved INTO the Settings panel this page
-            already opens from the header, beside Re-analyze — a template the merchant sets once is
-            configuration, and it was pushing the score, the findings and the evidence table below
-            the fold on every visit. The page now reads score first, exactly like the other seven. */}
-
-        {/* Score + breakdown */}
-        <div className="mt-3 grid grid-cols-12 gap-3">
-          <div className="col-span-12 xl:col-span-7">
-            <ScoreCard totals={data.totals} summary={data.summary} healthChip={data.healthChip} />
-          </div>
-          <div className="col-span-12 xl:col-span-5">
-            <HealthCard totals={data.totals} findings={data.findings} onSelectIssue={focusEvidence} />
-          </div>
-
-          {extraSection && <div className="col-span-12">{extraSection}</div>}
-
-          {/* Findings */}
-          <div className="col-span-12">
-            <FindingsList
-              findings={data.findings}
-              onInvestigate={(finding) => setInvestigation({ finding, rows: [] })}
-              emptyTitle="No issues found"
-            />
-          </div>
-
-          {/* Evidence */}
-          <div ref={evidenceRef} className="col-span-12 scroll-mt-3">
-            <EvidenceTable
-              evidence={data.evidence}
-              totalIssues={data.totals.issues}
-                supportsBulkFix={data.supportsBulkFix !== false}
-                titleSuffixLength={data.titleSuffix?.value.length ?? 0}
-                bulkFixMode={data.bulkFixMode}
-                bulkFixGenerator={data.bulkFixGenerator}
-              statusFilter={statusFilter}
-              onStatusFilterChange={setStatusFilter}
-              findings={data.findings}
-              onInvestigate={(finding, rows) => setInvestigation({ finding, rows })}
-              externalUpdates={drawerSaves}
-            />
-          </div>
-
-          {/* Related areas */}
-          <div className="col-span-12">
-            <p className={eyebrow}>Related areas</p>
-            <ul className="mt-1.5 grid grid-cols-1 gap-2 sm:grid-cols-3">
-              {data.relatedAreas.map((area) => (
-                <li key={area.href}>
-                  <Link
-                    to={area.href}
-                    className="group flex items-center justify-between gap-2 rounded-md border border-surface-200/80 bg-surface-0 px-2.5 py-1.5 transition-colors hover:border-brand-200 hover:bg-surface-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
-                  >
-                    <span className="min-w-0 truncate text-[12.5px] font-medium text-surface-800 group-hover:text-brand-700">
-                      {area.label}
-                    </span>
-                    <ArrowRight
-                      size={13}
-                      className="flex-shrink-0 text-surface-300 transition-all group-hover:translate-x-0.5 group-hover:text-brand-600 motion-reduce:transition-none"
-                      aria-hidden="true"
-                    />
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </div>
+        <div className="min-w-0 @4xl:col-span-5">
+          <HealthCard totals={data.totals} findings={data.findings} onSelectIssue={focusEvidence} />
         </div>
       </div>
+
+      {extraSection}
+
+      <FindingsList
+        findings={data.findings}
+        onInvestigate={(finding) => setInvestigation({ finding, rows: [] })}
+        emptyTitle="No issues found"
+      />
+
+      <div ref={evidenceRef} className="scroll-mt-3">
+        <EvidenceTable
+          evidence={data.evidence}
+          totalIssues={data.totals.issues}
+          supportsBulkFix={data.supportsBulkFix === true && fixable}
+          subPillar={analysis.slug}
+          titleSuffixLength={data.titleSuffix?.value.length ?? 0}
+          bulkFixMode={data.bulkFixMode}
+          bulkFixGenerator={data.bulkFixGenerator}
+          statusFilter={statusFilter}
+          onStatusFilterChange={setStatusFilter}
+          findings={data.findings}
+          onInvestigate={(finding, rows) => setInvestigation({ finding, rows })}
+          externalUpdates={drawerSaves}
+        />
+      </div>
+
+      <RelatedAreas areas={data.relatedAreas} />
 
       <InvestigationDrawer
         finding={investigation?.finding ?? null}
@@ -373,7 +330,7 @@ export default function SeoSubPillarPage({ analysis, configurator, extraSection 
           open={settingsOpen}
           definition={settingsDefinition}
           values={pageSettings}
-          onClose={() => setSettingsOpen(false)}
+          onClose={() => { setSettingsOpen(false); setPageSettings(savedSettingsRef.current); }}
           onChange={updatePageSetting}
           onReset={() => setPageSettings(getDefaultSubPillarSettings(analysis.slug))}
           onSave={savePageSettings}

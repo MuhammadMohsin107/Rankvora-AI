@@ -10,13 +10,15 @@ import { notCheckedFinding, redirectsOffHost, unreadableReason } from './unreada
  * Measures whether this store could actually submit a URL through IndexNow — the free protocol
  * that pings Bing, Yandex, Naver, Seznam and Yep in one call.
  *
- * WHY THIS IS A READINESS CHECK AND NOT A SUBMITTER
- * IndexNow authenticates a submission by asking the submitter to prove it controls the site: you
+ * WHY THIS IS A READINESS CHECK
+ * Submitting is services/indexnow.service.ts, driven from the Publishing page. IndexNow
+ * authenticates a submission by asking the submitter to prove it controls the site: you
  * host a file at `https://yourdomain/<key>.txt` whose entire body is the key, and every submission
  * names that key. An engine that cannot fetch and match that file rejects the submission. So the
  * question that decides whether IndexNow can work at all is "is the key file really there, really
  * reachable, and does it really contain the key" — and that is a measurement, answerable by one
- * HTTP request, which is what this performs.
+ * HTTP request, which is what this performs. The audit never submits anything itself; the opt-in
+ * "submit after each analysis" runs after it and keeps its own log.
  *
  * THERE IS NO WAY TO DISCOVER THE KEY. The spec puts it at a path named after itself, and a site
  * root cannot be enumerated. So a store that has told Rankvora AI no key is reported as NOT CONFIGURED
@@ -38,7 +40,7 @@ const KEY_PATTERN = /^[a-f0-9]{8,128}$/i;
 
 /** What to do about a key file that redirects to another host — the one honest answer is a test. */
 const REDIRECT_ADVICE =
-  'IndexNow’s rules place the key file on your own domain and do not say whether a redirect is followed, so Rankvora AI cannot tell whether this works. Submit one of your URLs at api.indexnow.org with this key: HTTP 200 or 202 means the key was accepted, 403 means it was not.';
+  'IndexNow’s rules place the key file on your own domain and do not say whether a redirect is followed, so Rankvora AI cannot tell whether this works. Submit one page from the Publishing page, which sends it to api.indexnow.org, and read the log: HTTP 200 means it was accepted, 403 means the key was refused, and 202 means it has not been checked yet.';
 
 interface Signal {
   id: string;
@@ -262,7 +264,7 @@ export const indexNowCheck: AuditCheck = {
         resolutionType: 'settings',
         problem: `A key is configured for this store, but ${keyUrl} did not return it. ${keySignal.detail}.`,
         why: 'IndexNow proves you control the site by fetching this exact file and matching its contents against the key in your submission. Until it resolves, every submission is rejected — so the store gets none of the instant-indexing benefit while appearing, in your settings, to be set up for it.',
-        recommendation: 'Serve the key file at your storefront root, returning HTTP 200 with the key as the entire body. A stock Shopify storefront cannot host a root file itself: the usual workaround is uploading it under Content → Files and adding a URL redirect from this path to it, which you should then confirm with a test submission at api.indexnow.org. A file served from your own domain — for example by an edge worker in front of the store — always satisfies IndexNow.',
+        recommendation: 'Serve the key file at your storefront root, returning HTTP 200 with the key as the entire body. A stock Shopify storefront cannot host a root file itself: the usual workaround is uploading it under Content → Files and adding a URL redirect from this path to it, which you should then confirm by submitting one page from the Publishing page. A file served from your own domain — for example by an edge worker in front of the store — always satisfies IndexNow.',
         evidence: [`GET ${keyUrl}: ${keySignal.detail}.`],
         evidenceRows: rows.filter((row) => row.id === 'indexnow:file'),
         details: { issueType: CRITICAL },

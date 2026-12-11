@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { postAiFixDecision, postAiFixDecisions, postAiFixPlanBulk, postApplyFixes } from '../controllers/finding.controller.js';
+import { getFixHistory, postAiFixDecision, postAiFixDecisions, postAiFixPlanBulk, postApplyFixes, postRevertFix } from '../controllers/finding.controller.js';
 import { asyncHandler } from '../middleware/asyncHandler.js';
 import { authenticate } from '../middleware/authenticate.js';
 import { validateRequest } from '../middleware/validateRequest.js';
@@ -9,6 +9,7 @@ import {
   bulkDecideFixProposalsSchema,
   bulkPlanAiFixesSchema,
   decideFixProposalSchema,
+  fixHistoryQuerySchema,
   fixProposalIdParamSchema,
 } from '../schemas/finding.schema.js';
 import { storeIdQuerySchema } from '../schemas/common.schema.js';
@@ -43,6 +44,17 @@ aiFixesRouter.post(
 // The decisions taken on one preview screen. Declared before '/:id/...' so 'decisions' is never
 // parsed as a proposal id.
 aiFixesRouter.post('/decisions', validateRequest({ query: storeIdQuerySchema, body: bulkDecideFixProposalsSchema }), asyncHandler(postAiFixDecisions));
+
+// What has been saved to the store, refused or undone.
+aiFixesRouter.get('/history', validateRequest({ query: fixHistoryQuerySchema }), asyncHandler(getFixHistory));
+
+// Undo writes to the live store too, one item at a time, so it has its own, wider allowance.
+aiFixesRouter.post(
+  '/:id/revert',
+  rateLimit({ name: 'ai-fixes:revert', windowMs: 15 * 60 * 1000, max: 60, message: 'Too many undo requests. Please wait a few minutes and try again.' }),
+  validateRequest({ params: fixProposalIdParamSchema, query: storeIdQuerySchema }),
+  asyncHandler(postRevertFix),
+);
 
 aiFixesRouter.post(
   '/:id/decision',

@@ -30,6 +30,16 @@ const CatalogDetail = lazyPage(() => import('./pages/CatalogDetail'));
 const Integrations = lazyPage(() => import('./pages/Integrations'));
 const OpenFromShopify = lazyPage(() => import('./pages/auth/OpenFromShopify'));
 const Onboarding = lazyPage(() => import('./pages/onboarding/Onboarding'));
+const FixCenter = lazyPage(() => import('./pages/FixCenter'));
+const AiVisibility = lazyPage(() => import('./pages/AiVisibility'));
+const ContentStudio = lazyPage(() => import('./pages/ContentStudio'));
+const Research = lazyPage(() => import('./pages/Research'));
+const Publishing = lazyPage(() => import('./pages/Publishing'));
+const IndexCoverage = lazyPage(() => import('./pages/IndexCoverage'));
+const ProductReadiness = lazyPage(() => import('./pages/ProductReadiness'));
+const Reports = lazyPage(() => import('./pages/Reports'));
+const Notifications = lazyPage(() => import('./pages/Notifications'));
+const Help = lazyPage(() => import('./pages/Help'));
 
 /** Shown for the moment a page's file is on its way. Matches the skeleton the pages themselves use. */
 function PageLoading() {
@@ -115,6 +125,16 @@ function AuthenticatedApp() {
           <Route path="/collections/:itemId" element={<CatalogDetail key="collection" kind="collection" />} />
           <Route path="/blog-articles/:itemId" element={<CatalogDetail key="article" kind="article" />} />
           <Route path="/integrations" element={<Integrations />} />
+          <Route path="/fix-center" element={<FixCenter />} />
+          <Route path="/ai-visibility" element={<AiVisibility />} />
+          <Route path="/content-studio" element={<ContentStudio />} />
+          <Route path="/research" element={<Research />} />
+          <Route path="/publishing" element={<Publishing />} />
+          <Route path="/index-coverage" element={<IndexCoverage />} />
+          <Route path="/product-readiness" element={<ProductReadiness />} />
+          <Route path="/reports" element={<Reports />} />
+          <Route path="/notifications" element={<Notifications />} />
+          <Route path="/help" element={<Help />} />
           <Route path="/seo" element={<SeoDashboard />} />
           {/* /seo/schema used to be served by a bespoke page that rendered a hard-coded score,
               three invented findings and fourteen fabricated evidence rows without ever calling

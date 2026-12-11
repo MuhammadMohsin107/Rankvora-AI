@@ -66,6 +66,22 @@ export function isOutstandingStoreIssue(finding: FindingRow): boolean {
   return (finding.status === 'open' || finding.status === 'reviewed') && finding.details?.notChecked !== true;
 }
 
+// ─── The merchant's own status on an issue ───────────────────────────
+
+export type FindingStatus = FindingRow['status'];
+
+/** The most ids one bulk status request takes (bulkFindingStatusSchema). */
+export const STATUS_BATCH_SIZE = 100;
+
+export function updateFindingStatus(id: number, status: FindingStatus): Promise<FindingRow> {
+  return api.patch<FindingRow>(`/findings/${id}/status`, { status });
+}
+
+/** One batch of at most STATUS_BATCH_SIZE issues; the server changes all of them or none. */
+export function updateFindingStatuses(ids: number[], status: FindingStatus): Promise<FindingRow[]> {
+  return api.post<FindingRow[]>('/findings/bulk-status', { ids, status });
+}
+
 // ─── Optional AI enhancement ─────────────────────────────────────────
 
 export interface AiRecommendation {
@@ -188,6 +204,9 @@ export interface ApplyFixesResult {
   reauditJobId?: number | null;
 }
 
+/** The most fixes one apply request takes (applyFixProposalsSchema). */
+export const APPLY_BATCH_SIZE = 50;
+
 /**
  * Writes fixes to the merchant's live Shopify store, then queues a re-audit.
  *
@@ -210,8 +229,9 @@ export type ApplyFixInput =
    */
   | { findingId: number; resourceRef: string; value: string };
 
-export function applyFixes(fixes: ApplyFixInput[]): Promise<ApplyFixesResult> {
-  return api.post<ApplyFixesResult>('/ai-fixes/apply', { fixes });
+/** `reaudit: false` leaves the analysis to the caller, for a save split over several requests. */
+export function applyFixes(fixes: ApplyFixInput[], options: { reaudit?: boolean } = {}): Promise<ApplyFixesResult> {
+  return api.post<ApplyFixesResult>('/ai-fixes/apply', { fixes, ...(options.reaudit === false ? { reaudit: false } : {}) });
 }
 
 /** Whether AI fix PLANNING is possible, and which sub-pillars it covers. */

@@ -658,6 +658,7 @@ export function StepPriorities({ draft, patch, snapshot, suggestions, suggestion
         <FormField
           label="Target keywords"
           htmlFor="onboarding-keywords"
+          hint="AI-drafted titles and descriptions use one only where it truthfully fits the item."
           badge="optional"
           className="md:col-span-2"
           extras={

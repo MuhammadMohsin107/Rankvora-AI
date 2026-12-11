@@ -127,6 +127,29 @@ describe('openAiProvider.enhance — success path', () => {
     assert.ok(sent.max_completion_tokens > 0 && sent.max_completion_tokens <= 1000);
     assert.equal(sent.response_format.json_schema.strict, true);
   });
+
+  it('sends each model family only the settings it takes', async () => {
+    const { env } = await import('../config/env.js');
+    const mutable = env as unknown as { openaiModel: string };
+    const original = mutable.openaiModel;
+    const sentFor = async (model: string) => {
+      mutable.openaiModel = model;
+      const calls = stubFetch(() => completion(VALID));
+      await openAiProvider.enhance(CONTEXT);
+      return JSON.parse(String(calls[0]!.init.body)) as { temperature?: number; reasoning_effort?: string };
+    };
+    try {
+      const luna = await sentFor('gpt-6-luna');
+      assert.equal(luna.reasoning_effort, 'none');
+      assert.equal(luna.temperature, undefined);
+      assert.equal((await sentFor('gpt-5.6-terra')).reasoning_effort, 'low');
+      const older = await sentFor('gpt-4o-mini');
+      assert.equal(older.temperature, 0.3);
+      assert.equal(older.reasoning_effort, undefined);
+    } finally {
+      mutable.openaiModel = original;
+    }
+  });
 });
 
 describe('openAiProvider.enhance — the model is not a trust boundary', () => {

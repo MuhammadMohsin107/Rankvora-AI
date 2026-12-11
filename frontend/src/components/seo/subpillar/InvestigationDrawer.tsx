@@ -4,7 +4,8 @@ import { affectedPhrase, investigationEvidence, type EvidenceRow, type SubPillar
 import AiRecommendationPanel from '../../workflows/AiRecommendationPanel';
 import InvestigationFix, { useFixCapability } from './InvestigationFix';
 import SeverityBadge from './SeverityBadge';
-import { eyebrow, toneStyles } from './tone';
+import { severityTone } from '../../dashboard/scoreTone';
+import { fieldLabel, sectionTitle } from './tone';
 import Button from '../../../components/polaris/Button';
 
 interface Props {
@@ -114,7 +115,7 @@ export default function InvestigationDrawer({ finding, evidence, selectedRows = 
   // "and N more" belongs to a sample, not to a selection — the user is looking at everything they
   // picked, so telling them items are hidden would be wrong.
   const notShown = isSelection ? 0 : finding.affected - preview.length;
-  const tone = toneStyles[finding.severity];
+  const tone = severityTone[finding.severity];
   // A fix needs a real finding row: the server anchors drafts and saves on its id and its evidence.
   const fixable = Boolean(capability) && /^\d+$/.test(finding.id) && preview.length > 0;
 
@@ -132,8 +133,8 @@ export default function InvestigationDrawer({ finding, evidence, selectedRows = 
         {/* Header */}
         <div className="flex items-start justify-between gap-3 border-b border-surface-200 px-4 py-3">
           <div className="min-w-0">
-            <p className={eyebrow}>Issue detail</p>
-            <h2 id="sp-drawer-title" className="mt-0.5 text-[15px] font-semibold tracking-tight text-surface-950">
+            <p className={fieldLabel}>Issue detail</p>
+            <h2 id="sp-drawer-title" className="mt-0.5 text-[14px] font-semibold tracking-[-0.01em] text-surface-950">
               {finding.title}
             </h2>
             <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
@@ -158,21 +159,21 @@ export default function InvestigationDrawer({ finding, evidence, selectedRows = 
         {/* Body */}
         <div className="flex-1 overflow-y-auto px-4 py-3">
           <section>
-            <h3 className="text-[10px] font-semibold uppercase tracking-[0.12em] text-surface-500">What is wrong</h3>
-            <p className="mt-1 text-[12.5px] leading-[1.5] text-surface-700">{finding.whatIsWrong}</p>
+            <h3 className={sectionTitle}>What is wrong</h3>
+            <p className="mt-1 text-[12px] leading-relaxed text-surface-700">{finding.whatIsWrong}</p>
           </section>
 
           <section className="mt-3">
-            <h3 className="text-[10px] font-semibold uppercase tracking-[0.12em] text-surface-500">Why it matters</h3>
-            <p className="mt-1 text-[12.5px] leading-[1.5] text-surface-700">{finding.whyItMatters}</p>
+            <h3 className={sectionTitle}>Why it matters</h3>
+            <p className="mt-1 text-[12px] leading-relaxed text-surface-700">{finding.whyItMatters}</p>
           </section>
 
           <section className="mt-3">
             <div className="flex items-baseline justify-between gap-2">
-              <h3 className="text-[10px] font-semibold uppercase tracking-[0.12em] text-surface-500">
+              <h3 className={sectionTitle}>
                 {isSelection ? (preview.length === 1 ? 'Selected item' : 'Selected items') : 'Evidence'}
               </h3>
-              <span className="text-[11px] text-surface-400">
+              <span className="text-[11px] tabular-nums text-surface-500">
                 {isSelection
                   ? `${preview.length} of ${finding.affected.toLocaleString()} affected`
                   : `${preview.length} of ${finding.affected.toLocaleString()}`}
@@ -194,7 +195,7 @@ export default function InvestigationDrawer({ finding, evidence, selectedRows = 
                 />
               </div>
             ) : preview.length === 0 ? (
-              <p className="mt-1.5 rounded-md bg-surface-50 px-2.5 py-2 text-[11.5px] text-surface-500">
+              <p className="mt-1.5 rounded-lg border border-surface-200 px-2.5 py-2 text-[11.5px] text-surface-500">
                 No sampled items.
               </p>
             ) : (
@@ -202,7 +203,7 @@ export default function InvestigationDrawer({ finding, evidence, selectedRows = 
                 {preview.map((row) => (
                   <li
                     key={row.id}
-                    className={`rounded-md border p-2.5 ${isSelection ? 'border-brand-300 bg-brand-50/60 ring-1 ring-brand-200' : 'border-surface-200 bg-surface-50/60'}`}
+                    className={`rounded-lg border p-2.5 ${isSelection ? 'border-brand-300 bg-brand-50/60 ring-1 ring-brand-200' : 'border-surface-200'}`}
                   >
                     {row.current?.meta && (
                       <p className="truncate font-mono text-[10.5px] text-surface-600">{row.current.meta}</p>
@@ -213,7 +214,7 @@ export default function InvestigationDrawer({ finding, evidence, selectedRows = 
                         <div className="flex items-start gap-1.5">
                           <span className={`mt-1 h-1.5 w-1.5 flex-shrink-0 rounded-full ${tone.dot}`} aria-hidden="true" />
                           <div className="min-w-0">
-                            <p className="text-[9.5px] font-semibold uppercase tracking-[0.1em] text-surface-400">
+                            <p className={fieldLabel}>
                               {row.current.label}
                             </p>
                             <p className={`text-[12px] leading-[1.4] ${row.current.value ? 'text-surface-800' : 'italic text-surface-400'}`}>
@@ -226,9 +227,9 @@ export default function InvestigationDrawer({ finding, evidence, selectedRows = 
 
                       {row.suggested && (
                         <div className="flex items-start gap-1.5">
-                          <span className="mt-1 h-1.5 w-1.5 flex-shrink-0 rounded-full bg-success-500" aria-hidden="true" />
+                          <span className="mt-1 h-1.5 w-1.5 flex-shrink-0 rounded-full bg-viz-good" aria-hidden="true" />
                           <div className="min-w-0">
-                            <p className="text-[9.5px] font-semibold uppercase tracking-[0.1em] text-surface-400">
+                            <p className={fieldLabel}>
                               {row.suggested.label}
                             </p>
                             <p className="text-[12px] leading-[1.4] text-surface-800">{row.suggested.value}</p>
@@ -248,12 +249,14 @@ export default function InvestigationDrawer({ finding, evidence, selectedRows = 
             )}
           </section>
 
-          <section className="mt-3 rounded-md border border-brand-100 bg-brand-50/60 p-3">
-            <h3 className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-brand-700">
-              <Lightbulb size={12} aria-hidden="true" />
+          <section className="mt-3 rounded-lg border border-surface-200 p-3">
+            <h3 className={`flex items-center gap-1.5 ${sectionTitle}`}>
+              <span className="flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-md bg-brand-50 text-brand-700" aria-hidden="true">
+                <Lightbulb size={12} />
+              </span>
               Recommendation
             </h3>
-            <p className="mt-1 text-[12.5px] leading-[1.5] text-surface-700">{finding.recommendation}</p>
+            <p className="mt-1.5 text-[12px] leading-relaxed text-surface-700">{finding.recommendation}</p>
             {/* What this recommendation covers, as measured. "Impact" and "Effort" stood here —
                 words each check typed in by hand, the same for every store. The severity badge in
                 the header is the rating the audit's rules set. */}

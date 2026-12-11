@@ -1,0 +1,12 @@
+{%- comment -%} The deepest level of nesting: an object whose properties are single values. {%- endcomment -%}
+{%- capture members -%}
+  {%- for child in node.p -%}
+    {%- capture printed -%}
+      {%- render 'rankvora-value', node: child, product: product, collection: collection, page: page, article: article, blog: blog -%}
+    {%- endcapture -%}
+    {%- if printed != blank -%},{{ child.k | json | replace: '<', '\u003c' }}:{{ printed }}{%- endif -%}
+  {%- endfor -%}
+{%- endcapture -%}
+{%- if members != blank -%}
+  {"@type":{{ node.o | json }}{{ members }}}
+{%- endif -%}

@@ -441,10 +441,10 @@ export default function Onboarding() {
             <StateMark tone="warning">
               <AlertTriangle size={22} strokeWidth={1.8} aria-hidden="true" />
             </StateMark>
-            <h1 className="mt-5 text-balance text-[22px] font-semibold leading-[1.15] tracking-[-0.03em] text-surface-950">
+            <h1 className="mt-4 text-balance text-[20px] font-semibold tracking-[-0.02em] text-surface-950">
               Setup could not be loaded
             </h1>
-            <p className="mx-auto mt-2 max-w-md text-pretty text-[14px] leading-[1.6] text-surface-500">{loadError}</p>
+            <p className="mx-auto mt-1.5 max-w-md text-pretty text-[12px] leading-relaxed text-surface-600">{loadError}</p>
             <div className="mt-6 flex justify-center">
               <ActionButton onClick={() => window.location.reload()}>
                 <RefreshCw size={16} aria-hidden="true" />
@@ -469,11 +469,11 @@ export default function Onboarding() {
             <StateMark tone="brand">
               <Store size={22} strokeWidth={1.8} aria-hidden="true" />
             </StateMark>
-            <h1 className="mt-5 text-balance text-[28px] font-semibold leading-[1.1] tracking-[-0.035em] text-surface-950 sm:text-[36px]">
+            <h1 className="mt-4 text-balance text-[20px] font-semibold tracking-[-0.02em] text-surface-950">
               Connect Shopify first
             </h1>
 
-            <div className="mt-7 flex flex-col gap-2.5 sm:flex-row sm:items-center">
+            <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:items-center">
               <ActionButton onClick={() => navigate('/integrations')}>
                 Connect Shopify
                 <ArrowRight size={16} aria-hidden="true" />
@@ -525,13 +525,13 @@ export default function Onboarding() {
       exit={editing ? { label: 'Save and close', onClick: () => void onSaveAndClose(), disabled: busy } : undefined}
     >
       {/* Below `lg` the guide is gone, so progress rides on top of the step instead. */}
-      <div className="mb-2 rounded-2xl bg-surface-0/80 px-4 pb-1.5 pt-1 ring-1 ring-inset ring-surface-200/70 backdrop-blur-sm lg:hidden">
+      <div className="mb-2 rounded-xl border border-surface-200 bg-surface-0 shadow-[0_1px_2px_var(--c-shadow-sm)] px-4 pb-1.5 pt-1 lg:hidden">
         <Stepper current={step} steps={stepperSteps} onJump={jump} />
       </div>
 
       <Sheet>
         {editing && (
-          <div className="relative flex items-center gap-2 rounded-t-[22px] border-b border-success-100 bg-success-50 px-5 py-2 sm:px-6">
+          <div className="relative flex items-center gap-2 rounded-t-[11px] border-b border-success-100 bg-success-50 px-5 py-2 sm:px-6">
             <Check size={15} className="flex-shrink-0 text-success-700" aria-hidden="true" />
             <p className="text-[12.5px] font-medium leading-[1.45] text-success-700">Setup is complete. Edit any step.</p>
           </div>
@@ -558,11 +558,11 @@ export default function Onboarding() {
       {/* The action dock floats under the sheet and stays in reach while a long step scrolls. It is a
           separate surface from the sheet, so the primary action never sits inside the form it
           submits. */}
-      <footer className="sticky bottom-2 z-10 mt-2 rounded-2xl bg-surface-0/85 p-1.5 shadow-[0_18px_40px_-20px_var(--c-shadow-lg),0_2px_8px_-2px_var(--c-shadow-md)] ring-1 ring-inset ring-surface-200/80 backdrop-blur-xl">
+      <footer className="sticky bottom-2 z-10 mt-2 rounded-xl border border-surface-200 bg-surface-0 shadow-[0_1px_2px_var(--c-shadow-sm)] p-1.5">
         {saveError && (
           <p
             role="alert"
-            className="mb-2.5 flex items-start gap-2 rounded-xl bg-critical-50 px-3.5 py-2.5 text-[13px] font-medium leading-[1.5] text-critical-700 ring-1 ring-inset ring-critical-100"
+            className="mb-2 flex items-start gap-2 rounded-lg border border-critical-100 bg-critical-50 px-3 py-2 text-[12px] font-medium leading-relaxed text-critical-700"
           >
             <AlertTriangle size={15} className="mt-0.5 flex-shrink-0" aria-hidden="true" />
             {saveError}
@@ -625,7 +625,7 @@ function completionRows(draft: StepPayload): CompletionRow[] {
 }
 
 /**
- * The page frame: an ambient backdrop, the guide beside the step, and (without a guide) a centred sheet.
+ * The page frame: the app's page colour, the guide beside the step, and (without a guide) a centred sheet.
  *
  * SCROLLING IS NOT NEGOTIABLE, and none of the design below changes it.
  * `h-full`, not `min-h-full`: outside the Shopify admin html, body and #root are fixed to the viewport
@@ -642,12 +642,6 @@ function completionRows(draft: StepPayload): CompletionRow[] {
  * to. Left as `overflow-y: auto` with `overscroll-behavior: contain`, it was a scroller that had nothing
  * to scroll, and the browser still handed it the mouse wheel and refused to pass it on to the page — so
  * a step taller than the window could not be scrolled at all.
- *
- * THE BACKDROP is drawn from theme tokens only, so it follows light and dark mode: two soft brand
- * glows on the page wash and a fine grain over the top that breaks the flatness of a plain gradient.
- * The glows and grain are `fixed`, so they hold still while a long step scrolls over them. Nothing in
- * it resembles a chart or a figure — a backdrop that looked like data would be a picture of a
- * measurement nobody took, behind a form where the merchant has told us nothing yet.
  *
  * THE LOGO lives in the guide panel on wide screens, so the header carries it only below `lg` (and on
  * the screens that have no guide). The "Save and close" button of an edit session is rendered ONCE, in
@@ -670,12 +664,6 @@ function Frame({
 }) {
   return (
     <div ref={scrollRef} className="onboarding-frame relative h-full min-h-screen overflow-y-auto overscroll-contain bg-surface-50">
-      <div aria-hidden="true" className="pointer-events-none fixed inset-0 overflow-hidden">
-        <div className="absolute -left-32 -top-40 h-[34rem] w-[34rem] rounded-full bg-brand-200/40 blur-[110px]" />
-        <div className="absolute -bottom-48 -right-24 h-[30rem] w-[30rem] rounded-full bg-brand-100/60 blur-[120px]" />
-        <div className="absolute inset-0 opacity-[0.035] mix-blend-multiply" style={{ backgroundImage: GRAIN }} />
-      </div>
-
       <div className="relative mx-auto flex min-h-full w-full max-w-[1100px] flex-col px-4 py-2 sm:px-6 lg:py-3">
         <header className={`mb-3 flex items-center justify-between gap-3 ${rail && !exit ? 'lg:hidden' : 'lg:mb-3'}`}>
           <span className={rail ? 'lg:invisible' : ''}>
@@ -703,46 +691,27 @@ function Frame({
   );
 }
 
-/** A fine monochrome grain, as an inline SVG so it needs no file and stays crisp at any size. */
-const GRAIN = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")`;
-
 /**
- * The one light raised surface on the page: the step sits on it.
+ * The card the step sits on, drawn like every card in the app.
  *
  * It does NOT clip its contents. A drop-down list opens over whatever is below its field, and with
- * `overflow-hidden` on the sheet the lists of the fields near the bottom were cut off at its edge. The
- * corner glow is clipped instead, in a layer of its own that is exactly the sheet's size and shape.
+ * `overflow-hidden` on the card the lists of the fields near the bottom were cut off at its edge.
  */
 function Sheet({ children }: { children: ReactNode }) {
-  return (
-    <div className="relative rounded-[22px] bg-surface-0 shadow-[0_1px_0_rgba(255,255,255,0.7)_inset,0_36px_70px_-40px_var(--c-shadow-lg),0_10px_28px_-16px_var(--c-shadow-md)] ring-1 ring-inset ring-surface-900/[0.07]">
-      <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden rounded-[22px]">
-        <div className="absolute -right-20 -top-24 h-64 w-64 rounded-full bg-brand-100/70 blur-3xl" />
-        <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-brand-300/70 to-transparent" />
-      </div>
-      <div className="relative">{children}</div>
-    </div>
-  );
+  return <div className="relative rounded-xl border border-surface-200 bg-surface-0 shadow-[0_1px_2px_var(--c-shadow-sm)]">{children}</div>;
 }
 
-/** The large mark above a full-screen message (an error, a prompt to connect). */
+/** The mark above a full-screen message (an error, a prompt to connect). */
 function StateMark({ tone, children }: { tone: 'brand' | 'warning'; children: ReactNode }) {
-  const look =
-    tone === 'warning'
-      ? 'bg-warning-50 text-warning-700 ring-warning-100'
-      : 'bg-brand-600 text-surface-0 ring-transparent shadow-[0_14px_28px_-16px_var(--c-brand-600)]';
-  return (
-    <span className={`mx-auto flex h-14 w-14 items-center justify-center rounded-2xl ring-1 ring-inset sm:mx-0 ${look}`}>
-      {children}
-    </span>
-  );
+  const look = tone === 'warning' ? 'bg-warning-50 text-warning-700' : 'bg-brand-50 text-brand-700';
+  return <span className={`mx-auto flex h-10 w-10 items-center justify-center rounded-xl sm:mx-0 ${look}`}>{children}</span>;
 }
 
 /**
  * What the merchant sees for the one request that decides which step opens.
  *
- * A skeleton of the real layout rather than a spinner on a line: the page it resolves into is a tinted
- * guide beside a sheet, so showing that shape immediately means nothing jumps when the data lands.
+ * A skeleton of the real layout rather than a spinner on a line: the page it resolves into is a guide
+ * beside a card, so showing that shape immediately means nothing jumps when the data lands.
  */
 function LoadingFrame({ scrollRef }: { scrollRef: RefObject<HTMLDivElement | null> }) {
   const bar = 'animate-pulse rounded-md bg-surface-200/80 motion-reduce:animate-none';
@@ -751,7 +720,7 @@ function LoadingFrame({ scrollRef }: { scrollRef: RefObject<HTMLDivElement | nul
     <Frame
       scrollRef={scrollRef}
       rail={
-        <div className="rounded-[22px] bg-gradient-to-b from-brand-50 via-brand-50/60 to-surface-0 p-7 ring-1 ring-inset ring-brand-100 lg:min-h-[38rem]" aria-hidden="true">
+        <div className="rounded-xl border border-surface-200 bg-surface-0 shadow-[0_1px_2px_var(--c-shadow-sm)] p-4 lg:min-h-[34rem]" aria-hidden="true">
           <div className={`${tint} h-9 w-36`} />
           <div className={`${tint} mt-9 h-6 w-48`} />
           <div className={`${tint} mt-3 h-3.5 w-40`} />
@@ -773,7 +742,7 @@ function LoadingFrame({ scrollRef }: { scrollRef: RefObject<HTMLDivElement | nul
           <span className="sr-only">Loading your store…</span>
           <div aria-hidden="true">
             <div className="flex items-center gap-3">
-              <div className={`${bar} h-11 w-11 flex-shrink-0 rounded-2xl`} />
+              <div className={`${bar} h-10 w-10 flex-shrink-0 rounded-xl`} />
               <div className={`${bar} h-3 w-20`} />
             </div>
             <div className={`${bar} mt-6 h-9 w-72 max-w-full`} />
@@ -783,7 +752,7 @@ function LoadingFrame({ scrollRef }: { scrollRef: RefObject<HTMLDivElement | nul
                 <div key={index} className="space-y-2.5">
                   <div className={`${bar} h-3.5 w-32`} />
                   <div className={`${bar} h-3 w-44 max-w-full`} />
-                  <div className={`${bar} h-12 w-full rounded-xl`} />
+                  <div className={`${bar} h-10 w-full rounded-lg`} />
                 </div>
               ))}
             </div>

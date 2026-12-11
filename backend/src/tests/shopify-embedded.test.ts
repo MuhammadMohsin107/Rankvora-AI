@@ -40,7 +40,7 @@ const { SHOPIFY_API_VERSION } = await import('../audit-engine/store-data/shopify
 const RETRY_HEADER = 'x-shopify-retry-invalid-session-request';
 
 /** Every scope the app asks for, as Shopify reports a full grant. */
-const FULL_SCOPE = 'read_products,read_content,read_themes,read_metaobjects,read_legal_policies,read_online_store_navigation,write_products,write_content';
+const FULL_SCOPE = 'read_products,read_content,read_themes,read_legal_policies,read_online_store_navigation,write_products,write_content';
 
 const minutes = (n: number) => new Date(Date.now() + n * 60 * 1000);
 const days = (n: number) => minutes(n * 24 * 60);

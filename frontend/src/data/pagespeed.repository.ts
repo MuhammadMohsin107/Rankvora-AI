@@ -59,8 +59,13 @@ export interface PageSpeedOpportunity {
   displayValue: string | null;
 }
 
+/** The pages besides the home page that a merchant can have measured. */
+export type PageSpeedExtraPage = 'product' | 'collection';
+
 export interface PageSpeedReport {
   strategy: PageSpeedStrategy;
+  /** Absent means the home page. */
+  page?: 'home' | PageSpeedExtraPage;
   requestedUrl: string;
   /** Where Lighthouse ended up after redirects — the page the numbers describe. */
   finalUrl: string | null;
@@ -80,7 +85,10 @@ export interface PageSpeedStatus {
   keyed: boolean;
   /** The storefront measured. Null = no store connected, so there is nothing to measure. */
   storefrontUrl: string | null;
+  /** The home page's latest measurement per device. */
   reports: PageSpeedReport[];
+  /** The latest product-page and collection-page measurements per device. */
+  pageReports?: PageSpeedReport[];
   lastMeasuredAt: string | null;
   lastError: string | null;
 }
@@ -95,6 +103,10 @@ export const fetchPageSpeedStatus = () => api.get<PageSpeedStatus>('/pagespeed/s
  * a spinner that looks stuck.
  */
 export const runPageSpeedMeasurement = () => api.post<PageSpeedStatus>('/pagespeed/run', {});
+
+/** Measures one product or collection page of the store. Just as slow as a home-page run. */
+export const runPageSpeedPageMeasurement = (page: PageSpeedExtraPage, address: string) =>
+  api.post<PageSpeedStatus>('/pagespeed/run-page', { page, address });
 
 /**
  * Why a measurement or a status read failed, in words that point at the fix.

@@ -1,9 +1,12 @@
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, isNull, like, notLike } from 'drizzle-orm';
 import { db } from '../db/client.js';
-import { pagespeedReports, stores } from '../db/schema.js';
+import { pagespeedReports, shopifyConnections, stores } from '../db/schema.js';
 import { env, pagespeedKeyed } from '../config/env.js';
 import { ApiError } from '../middleware/error.js';
+import { describeError } from '../lib/logger.js';
 import { markConnectorState, markConnectorSynced, readConnectorRow } from './integration.service.js';
+import { readDocument, writeDocument } from './store-document.service.js';
+import type { SnapshotPageSpeed } from '../audit-engine/store-data/types.js';
 
 /**
  * ─── PageSpeed Insights · measuring the real storefront ──────────────
@@ -41,6 +44,18 @@ const ENDPOINT = 'https://www.googleapis.com/pagespeedonline/v5/runPagespeed';
 export const PAGESPEED_STRATEGIES = ['mobile', 'desktop'] as const;
 export type PageSpeedStrategy = (typeof PAGESPEED_STRATEGIES)[number];
 
+/**
+ * Which kind of storefront page a measurement is of. The home page is what the connector measures;
+ * the merchant can add one product and one collection page, which read from the same rows — the
+ * kind is the path of the URL measured, so there is no column to keep in step with it.
+ */
+export type PageSpeedPageKind = 'home' | 'product' | 'collection';
+
+export function pageKindOf(url: string): PageSpeedPageKind {
+  if (url.includes('/products/')) return 'product';
+  return url.includes('/collections/') ? 'collection' : 'home';
+}
+
 /** How many Lighthouse opportunities to keep. Enough to act on, short of a wall of audit ids. */
 const OPPORTUNITY_LIMIT = 8;
 
@@ -68,6 +83,17 @@ export interface PageSpeedLab {
   ttiMs: number | null;
   /** Server response time (lab TTFB), milliseconds. */
   serverResponseMs: number | null;
+  /**
+   * The largest scripts, stylesheets and fonts this run downloaded, with the bytes that crossed the
+   * network. Absent on reports stored before this was kept, and when Lighthouse listed none.
+   */
+  resources?: PageSpeedResource[];
+}
+
+export interface PageSpeedResource {
+  url: string;
+  bytes: number;
+  type: 'script' | 'stylesheet' | 'font';
 }
 
 /** One CrUX metric: the 75th-percentile value Google reports, plus its own verdict on it. */
@@ -115,6 +141,8 @@ export interface PageSpeedOpportunity {
 
 export interface PageSpeedReport {
   strategy: PageSpeedStrategy;
+  /** Absent means the home page. */
+  page?: PageSpeedPageKind;
   requestedUrl: string;
   /** Where Lighthouse ended up after redirects — the page the numbers actually describe. */
   finalUrl: string | null;
@@ -139,8 +167,10 @@ export interface PageSpeedStatus {
   keyed: boolean;
   /** The storefront url measurements are run against. Null = no store connected, nothing to measure. */
   storefrontUrl: string | null;
-  /** The most recent successful measurement per strategy. Absent until one has been made. */
+  /** The most recent successful measurement of the home page per strategy. Absent until one has been made. */
   reports: PageSpeedReport[];
+  /** The most recent product-page and collection-page measurements of this storefront, per strategy. */
+  pageReports: PageSpeedReport[];
   /** When the last successful measurement completed. Null = never measured. */
   lastMeasuredAt: string | null;
   /** Why the last attempt failed. Null = no failure on record. */
@@ -164,7 +194,7 @@ interface LighthouseAudit {
   numericValue?: number;
   displayValue?: string;
   title?: string;
-  details?: { type?: string; overallSavingsMs?: number };
+  details?: { type?: string; overallSavingsMs?: number; items?: Array<{ url?: unknown; transferSize?: unknown; resourceType?: unknown }> };
 }
 
 interface PageSpeedResponse {
@@ -258,9 +288,29 @@ function parseField(payload: PageSpeedResponse): PageSpeedField | null {
   return field;
 }
 
+/** How many downloaded files are kept per run: the heaviest, which are the ones to act on. */
+const RESOURCE_LIMIT = 30;
+
+/** Lighthouse's `network-requests` audit: one entry per file the page load asked for. */
+function parseResources(audits: Record<string, LighthouseAudit> | undefined): PageSpeedResource[] {
+  return (audits?.['network-requests']?.details?.items ?? [])
+    .flatMap((item): PageSpeedResource[] => {
+      const type = typeof item.resourceType === 'string' ? item.resourceType.toLowerCase() : '';
+      const bytes = numeric(item.transferSize);
+      if (type !== 'script' && type !== 'stylesheet' && type !== 'font') return [];
+      // An inline `data:` file costs no request, and a size of zero came from the browser's cache.
+      if (typeof item.url !== 'string' || !/^https?:\/\//i.test(item.url) || item.url.length > 600 || bytes === null || bytes <= 0) return [];
+      return [{ url: item.url, bytes, type }];
+    })
+    .sort((a, b) => b.bytes - a.bytes)
+    .slice(0, RESOURCE_LIMIT);
+}
+
 function parseLab(audits: Record<string, LighthouseAudit> | undefined): PageSpeedLab {
   const value = (id: string) => numeric(audits?.[id]?.numericValue);
+  const resources = parseResources(audits);
   return {
+    ...(resources.length > 0 ? { resources } : {}),
     lcpMs: value('largest-contentful-paint'),
     cls: value('cumulative-layout-shift'),
     tbtMs: value('total-blocking-time'),
@@ -308,14 +358,14 @@ function parseOpportunities(audits: Record<string, LighthouseAudit> | undefined)
  * quotes the url back, and for quota errors reads as though the merchant's site were at fault.
  * The mapping is on Google's STATUS, which is stable, rather than on its prose.
  */
-function describeApiFailure(status: number, googleStatus: string | undefined): string {
+function describeApiFailure(status: number, googleStatus: string | undefined, subject: string): string {
   if (status === 429 || googleStatus === 'RESOURCE_EXHAUSTED') {
     return pagespeedKeyed()
       ? 'Google’s PageSpeed Insights quota for this server’s API key is exhausted. Measurements resume when the quota resets.'
       : 'Google rate-limited this measurement. This server calls PageSpeed Insights without an API key, which shares a small anonymous quota — set PAGESPEED_API_KEY to get a quota of its own.';
   }
   if (status === 400 || googleStatus === 'INVALID_ARGUMENT') {
-    return 'Google could not load your storefront to measure it. It must be reachable from the public internet — check that it is not password-protected, blocked to bots, or behind a redirect loop.';
+    return `Google could not load ${subject} to measure it. It must be reachable from the public internet — check that it is not password-protected, blocked to bots, or behind a redirect loop.`;
   }
   if (status === 403 || googleStatus === 'PERMISSION_DENIED') {
     return 'Google refused this server’s PageSpeed Insights key. Check that the key is valid and that the PageSpeed Insights API is enabled on its Google Cloud project.';
@@ -333,17 +383,17 @@ function describeApiFailure(status: number, googleStatus: string | undefined): s
  * explicitly. Treated as success, it would store a report whose every metric is null and show it
  * as a measurement that found nothing wrong.
  */
-function describeRuntimeError(code: string | undefined): string {
+function describeRuntimeError(code: string | undefined, subject: string): string {
   switch (code) {
     case 'NO_FCP':
-      return 'Google loaded your storefront but nothing ever rendered, so there was nothing to measure. This usually means the page failed to paint within the timeout, or its content is blocked to Google’s browser.';
+      return `Google loaded ${subject} but nothing ever rendered, so there was nothing to measure. This usually means the page failed to paint within the timeout, or its content is blocked to Google’s browser.`;
     case 'ERRORED_DOCUMENT_REQUEST':
     case 'FAILED_DOCUMENT_REQUEST':
-      return 'Google could not load your storefront at all. Check that it is reachable from the public internet and is not refusing requests from Google.';
+      return `Google could not load ${subject} at all. Check that the address exists, is reachable from the public internet and is not refusing requests from Google.`;
     case 'DNS_FAILURE':
       return 'Google could not resolve your storefront’s domain.';
     case 'NO_SPEEDLINE_FRAMES':
-      return 'Google loaded your storefront but captured no frames to measure. Try the measurement again.';
+      return `Google loaded ${subject} but captured no frames to measure. Try the measurement again.`;
     default:
       return 'Google started the measurement but could not complete it. Try again shortly.';
   }
@@ -359,6 +409,18 @@ function isPasswordGate(url: string | null): boolean {
   }
 }
 
+/** The product or collection a URL names, ignoring host, language prefix, query and trailing slash. */
+function resourceOf(url: string): string | null {
+  try {
+    const match = /\/(products|collections)\/([^/]+)\/?$/.exec(new URL(url).pathname);
+    return match ? `${match[1]}/${decodeURIComponent(match[2]!).toLowerCase()}` : null;
+  } catch {
+    return null;
+  }
+}
+
+const samePage = (requested: string, final: string) => resourceOf(requested) !== null && resourceOf(requested) === resourceOf(final);
+
 /** A failed run, carrying the sentence the merchant should read. */
 class PageSpeedRunError extends Error {}
 
@@ -370,6 +432,7 @@ class PageSpeedRunError extends Error {}
  * report a measurement that was about to succeed as a failure.
  */
 async function measure(url: string, strategy: PageSpeedStrategy): Promise<PageSpeedReport> {
+  const subject = pageKindOf(url) === 'home' ? 'your storefront' : 'that page';
   const endpoint = new URL(ENDPOINT);
   endpoint.searchParams.set('url', url);
   endpoint.searchParams.set('strategy', strategy);
@@ -398,12 +461,12 @@ async function measure(url: string, strategy: PageSpeedStrategy): Promise<PageSp
   if (!response.ok) {
     // The key travels in the query string, so nothing from this request is ever logged whole.
     console.error(`[scorelo-pagespeed] ${strategy} run failed: HTTP ${response.status} ${payload.error?.status ?? ''}`.trim());
-    throw new PageSpeedRunError(describeApiFailure(response.status, payload.error?.status));
+    throw new PageSpeedRunError(describeApiFailure(response.status, payload.error?.status, subject));
   }
 
   const lighthouse = payload.lighthouseResult;
   if (lighthouse?.runtimeError?.code) {
-    throw new PageSpeedRunError(describeRuntimeError(lighthouse.runtimeError.code));
+    throw new PageSpeedRunError(describeRuntimeError(lighthouse.runtimeError.code, subject));
   }
   if (!lighthouse) {
     throw new PageSpeedRunError('Google returned no Lighthouse result for your storefront.');
@@ -420,10 +483,16 @@ async function measure(url: string, strategy: PageSpeedStrategy): Promise<PageSp
     );
   }
 
+  // A product that has gone, or a URL redirect, would otherwise file another page's numbers as this one's.
+  if (pageKindOf(url) !== 'home' && finalUrl && !samePage(url, finalUrl)) {
+    throw new PageSpeedRunError(`Google was redirected to ${finalUrl}, so it did not measure the page you gave. Use the address that page has now.`);
+  }
+
   const score = numeric(lighthouse.categories?.performance?.score);
 
   return {
     strategy,
+    page: pageKindOf(url),
     requestedUrl: url,
     finalUrl,
     // Lighthouse reports the category as a 0–1 fraction; 0–100 is how it is read everywhere else.
@@ -463,6 +532,7 @@ async function storefrontUrlFor(storeId: number): Promise<string | null> {
 function rowToReport(row: typeof pagespeedReports.$inferSelect): PageSpeedReport {
   return {
     strategy: row.strategy as PageSpeedStrategy,
+    page: pageKindOf(row.requestedUrl),
     requestedUrl: row.requestedUrl,
     finalUrl: row.finalUrl,
     performanceScore: row.performanceScore,
@@ -481,7 +551,7 @@ function rowToReport(row: typeof pagespeedReports.$inferSelect): PageSpeedReport
 }
 
 /**
- * The newest measurement for each strategy.
+ * The newest measurement of the HOME PAGE for each strategy.
  *
  * One query per strategy rather than a window function: the table is append-only and the index is
  * (store, strategy, fetched_at), so each of these is a single index seek, and it keeps the audit
@@ -493,13 +563,52 @@ export async function latestPageSpeedReports(storeId: number): Promise<PageSpeed
       const [row] = await db
         .select()
         .from(pagespeedReports)
-        .where(and(eq(pagespeedReports.storeId, storeId), eq(pagespeedReports.strategy, strategy)))
+        .where(and(
+          eq(pagespeedReports.storeId, storeId),
+          eq(pagespeedReports.strategy, strategy),
+          // A product or collection run is not the storefront's own reading.
+          notLike(pagespeedReports.requestedUrl, '%/products/%'),
+          notLike(pagespeedReports.requestedUrl, '%/collections/%'),
+        ))
         .orderBy(desc(pagespeedReports.fetchedAt))
         .limit(1);
       return row ?? null;
     }),
   );
   return rows.filter((row): row is NonNullable<typeof row> => row !== null).map(rowToReport);
+}
+
+/**
+ * The newest product-page and collection-page readings per strategy — of THIS storefront only, so a
+ * page of a shop that was connected earlier is never shown as one of this shop's.
+ */
+export async function latestPageReports(storeId: number, storefrontUrl: string): Promise<PageSpeedReport[]> {
+  const found = await Promise.all(
+    (['products', 'collections'] as const).map(async (folder) => {
+      const rows = await db
+        .select()
+        .from(pagespeedReports)
+        .where(and(eq(pagespeedReports.storeId, storeId), like(pagespeedReports.requestedUrl, `${storefrontUrl}/${folder}/%`)))
+        .orderBy(desc(pagespeedReports.fetchedAt))
+        .limit(10);
+      const latest = PAGESPEED_STRATEGIES.map((strategy) => rows.find((row) => row.strategy === strategy));
+      // Both devices of one page: the other device's older reading of a different page is not shown beside it.
+      const page = rows[0]?.requestedUrl;
+      return latest.filter((row): row is NonNullable<typeof row> => row !== undefined && row.requestedUrl === page);
+    }),
+  );
+  return found.flat().map(rowToReport);
+}
+
+/** What an audit reads: every stored measurement of the storefront and why the last home-page run failed. */
+export async function pageSpeedInputs(storeId: number): Promise<{ reports: PageSpeedReport[]; pageReports: PageSpeedReport[]; lastError: string | null }> {
+  const storefrontUrl = await storefrontUrlFor(storeId);
+  const [reports, pageReports, connector] = await Promise.all([
+    latestPageSpeedReports(storeId),
+    storefrontUrl ? latestPageReports(storeId, storefrontUrl) : Promise.resolve([]),
+    readConnectorRow(storeId, 'pagespeed'),
+  ]);
+  return { reports, pageReports, lastError: connector?.notice ?? null };
 }
 
 // ─── The two operations the connector offers ─────────────────────────
@@ -515,6 +624,7 @@ export async function getPageSpeedStatus(storeId: number): Promise<PageSpeedStat
     keyed: pagespeedKeyed(),
     storefrontUrl,
     reports,
+    pageReports: storefrontUrl ? await latestPageReports(storeId, storefrontUrl) : [],
     // From the rows themselves, so a stored measurement and the time attributed to it can never
     // disagree — rather than from the connector row, which is display state.
     lastMeasuredAt: reports.reduce(
@@ -525,26 +635,10 @@ export async function getPageSpeedStatus(storeId: number): Promise<PageSpeedStat
   };
 }
 
-/**
- * Measures the storefront on both strategies and stores what Google returned.
- *
- * BOTH ARE ATTEMPTED INDEPENDENTLY and a partial result is kept. Mobile and desktop are separate
- * measurements of separate emulated devices; one failing says nothing about the other, and
- * discarding a good mobile measurement because desktop hit a quota limit would throw away the
- * more important of the two.
- */
-export async function runPageSpeedMeasurement(storeId: number): Promise<PageSpeedStatus> {
-  const storefrontUrl = await storefrontUrlFor(storeId);
-  if (!storefrontUrl) {
-    throw new ApiError(
-      409,
-      'No storefront to measure. Connect your Shopify store first — PageSpeed Insights measures the public storefront.',
-      'PAGESPEED_NO_STOREFRONT',
-    );
-  }
-
+/** Runs one URL on both strategies and stores whatever Google returned. */
+async function measureAndStore(storeId: number, url: string): Promise<{ measured: number; failures: string[] }> {
   const settled = await Promise.allSettled(
-    PAGESPEED_STRATEGIES.map((strategy) => measure(storefrontUrl, strategy)),
+    PAGESPEED_STRATEGIES.map((strategy) => measure(url, strategy)),
   );
 
   const measured: PageSpeedReport[] = [];
@@ -577,21 +671,225 @@ export async function runPageSpeedMeasurement(storeId: number): Promise<PageSpee
     );
   }
 
+  return { measured: measured.length, failures };
+}
+
+/** The home page run, recorded on the connector's row as well. */
+async function measureStorefront(storeId: number, storefrontUrl: string) {
+  const outcome = await measureAndStore(storeId, storefrontUrl);
+  const { measured, failures } = outcome;
+
   // The row records exactly what happened: a clean run clears the notice, a partial run keeps the
   // half that failed on screen beside the half that worked, and a total failure says so.
-  if (measured.length === PAGESPEED_STRATEGIES.length) {
+  if (measured === PAGESPEED_STRATEGIES.length) {
     await markConnectorSynced(storeId, 'pagespeed', storefrontUrl);
-  } else if (measured.length > 0) {
+  } else if (measured > 0) {
     await markConnectorSynced(storeId, 'pagespeed', storefrontUrl, failures.join(' '));
   } else {
     await markConnectorState(storeId, 'pagespeed', 'needs_attention', failures.join(' '));
   }
+  return outcome;
+}
 
-  if (measured.length === 0) {
+async function requireStorefront(storeId: number): Promise<string> {
+  const storefrontUrl = await storefrontUrlFor(storeId);
+  if (!storefrontUrl) {
+    throw new ApiError(
+      409,
+      'No storefront to measure. Connect your Shopify store first — PageSpeed Insights measures the public storefront.',
+      'PAGESPEED_NO_STOREFRONT',
+    );
+  }
+  return storefrontUrl;
+}
+
+/**
+ * Measures the storefront on both strategies and stores what Google returned.
+ *
+ * BOTH ARE ATTEMPTED INDEPENDENTLY and a partial result is kept. Mobile and desktop are separate
+ * measurements of separate emulated devices; one failing says nothing about the other, and
+ * discarding a good mobile measurement because desktop hit a quota limit would throw away the
+ * more important of the two.
+ */
+export async function runPageSpeedMeasurement(storeId: number): Promise<PageSpeedStatus> {
+  const { measured, failures } = await measureStorefront(storeId, await requireStorefront(storeId));
+
+  if (measured === 0) {
     // Every strategy failed for the same underlying reason often enough that relaying one of them
     // is more useful than a generic line. 502: Rankvora AI is fine, Google's answer was not.
     throw new ApiError(502, failures[0] ?? 'The measurement could not be completed.', 'PAGESPEED_RUN_FAILED');
   }
 
   return getPageSpeedStatus(storeId);
+}
+
+// ─── One product page, one collection page ───────────────────────────
+
+const bareHost = (host: string) => host.toLowerCase().replace(/^www\./, '');
+
+/**
+ * The storefront URL of the product or collection the merchant named.
+ *
+ * The merchant may paste a whole address or just its path, but only the HANDLE is taken from it:
+ * the URL measured is built on the store's own storefront, and an address on any other site is
+ * refused, so a "your store's performance" number can never be aimed somewhere else.
+ */
+async function pageUrlFor(storeId: number, storefrontUrl: string, kind: 'product' | 'collection', address: string): Promise<string> {
+  const invalid = (message: string) => new ApiError(422, message, 'PAGESPEED_PAGE_INVALID');
+  const example = kind === 'product' ? '/products/your-product' : '/collections/your-collection';
+
+  let parsed: URL;
+  try {
+    const typed = address.trim();
+    // "www.store.com/products/x" is how an address is often copied; read it as the full address it means.
+    parsed = new URL(/^[^/]+\.[a-z]{2,}\//i.test(typed) ? `https://${typed}` : typed, storefrontUrl);
+  } catch {
+    throw invalid(`Enter the address of a ${kind} page on your store, such as ${example}.`);
+  }
+
+  const own = new Set([bareHost(new URL(storefrontUrl).host)]);
+  const [connection] = await db
+    .select({ shopDomain: shopifyConnections.shopDomain })
+    .from(shopifyConnections)
+    .where(and(eq(shopifyConnections.storeId, storeId), isNull(shopifyConnections.uninstalledAt)))
+    .limit(1);
+  if (connection) own.add(bareHost(connection.shopDomain));
+  if (!own.has(bareHost(parsed.host))) throw invalid(`That address is not on your store. Enter a ${kind} page of ${storefrontUrl}.`);
+
+  // Shopify also serves a product under its collection, and every page under a language prefix.
+  const path = kind === 'product'
+    ? /^(?:\/[a-z]{2}(?:-[a-z]{2})?)?(?:\/collections\/[^/]+)?\/products\/([^/]+)\/?$/i
+    : /^(?:\/[a-z]{2}(?:-[a-z]{2})?)?\/collections\/([^/]+)\/?$/i;
+  const segment = path.exec(parsed.pathname)?.[1];
+  let handle = '';
+  try {
+    handle = segment ? decodeURIComponent(segment) : '';
+  } catch {
+    handle = '';
+  }
+  if (!handle || handle.length > 255 || /[\s/?#\\]/.test(handle)) {
+    throw invalid(`That is not a ${kind} page address. It looks like ${example}.`);
+  }
+  return `${storefrontUrl}/${kind}s/${encodeURIComponent(handle)}`;
+}
+
+/** Measures one product or collection page on both strategies. */
+export async function runPageSpeedPageMeasurement(storeId: number, kind: 'product' | 'collection', address: string): Promise<PageSpeedStatus> {
+  const storefrontUrl = await requireStorefront(storeId);
+  const url = await pageUrlFor(storeId, storefrontUrl, kind, address);
+  // The connector's own verdict is about the storefront; a page that cannot be measured is told to the caller.
+  const { measured, failures } = await measureAndStore(storeId, url);
+  if (measured === 0) throw new ApiError(502, failures[0] ?? 'The measurement could not be completed.', 'PAGESPEED_RUN_FAILED');
+  return getPageSpeedStatus(storeId);
+}
+
+// ─── Keeping readings current around an analysis ─────────────────────
+
+/** A reading older than this is taken again when the store is next analysed. */
+export const PAGESPEED_REFRESH_AFTER_MS = 24 * 60 * 60 * 1000;
+
+/** When the app last tried on its own — so a run that fails is not retried by every analysis (quota). */
+const AUTO_ATTEMPT_DOCUMENT = 'pagespeed-auto';
+
+export type PageSpeedRefreshOutcome = 'not-needed' | 'measured' | 'failed';
+
+export interface PageSpeedRefresh {
+  /** Settles when the home page has been dealt with. Never rejects. */
+  home: Promise<PageSpeedRefreshOutcome>;
+  /** Settles when every run this refresh started has finished. Never rejects. */
+  done: Promise<void>;
+}
+
+/**
+ * The pages whose readings are older than a day: the home page (also when it has never been
+ * measured), and the product and collection pages the merchant chose to measure.
+ */
+async function stalePages(storeId: number, now: number): Promise<{ page: PageSpeedPageKind; url: string }[]> {
+  const storefrontUrl = await storefrontUrlFor(storeId);
+  if (!storefrontUrl) return [];
+  const [home, pages] = await Promise.all([latestPageSpeedReports(storeId), latestPageReports(storeId, storefrontUrl)]);
+  const freshSince = new Date(now - PAGESPEED_REFRESH_AFTER_MS).toISOString();
+  const stale = (reports: PageSpeedReport[]) =>
+    PAGESPEED_STRATEGIES.some((strategy) => !reports.some((report) => report.strategy === strategy && report.fetchedAt > freshSince));
+
+  const targets: { page: PageSpeedPageKind; url: string }[] = [];
+  if (stale(home)) targets.push({ page: 'home', url: storefrontUrl });
+  for (const page of ['product', 'collection'] as const) {
+    const readings = pages.filter((report) => report.page === page);
+    if (readings[0] && stale(readings)) targets.push({ page, url: readings[0].requestedUrl });
+  }
+  return targets;
+}
+
+/**
+ * Starts re-measuring whatever is stale and returns at once. Failure is recorded the way a manual
+ * run records it and otherwise only logged — an analysis must never fail, or wait long, for Google.
+ *
+ * Pages are measured one after another (two devices at a time), so the refresh holds at most two of
+ * a Worker's six simultaneous connections while the analysis is reading the store.
+ */
+export function startPageSpeedRefresh(storeId: number): PageSpeedRefresh {
+  let homeSettled!: (outcome: PageSpeedRefreshOutcome) => void;
+  const home = new Promise<PageSpeedRefreshOutcome>((resolve) => { homeSettled = resolve; });
+  const failed = (error: unknown) =>
+    console.warn(`[scorelo-pagespeed] refresh for store ${storeId} did not complete — ${describeError(error)}`);
+
+  const done = (async () => {
+    const now = Date.now();
+    const targets = await stalePages(storeId, now);
+    if (targets.length === 0) return;
+    const last = await readDocument<{ attemptedAt?: string }>(storeId, AUTO_ATTEMPT_DOCUMENT);
+    if (last?.attemptedAt && now - Date.parse(last.attemptedAt) < PAGESPEED_REFRESH_AFTER_MS) return;
+    await writeDocument(storeId, AUTO_ATTEMPT_DOCUMENT, { attemptedAt: new Date(now).toISOString() });
+
+    if (targets[0]!.page !== 'home') homeSettled('not-needed');
+    for (const target of targets) {
+      try {
+        if (target.page === 'home') {
+          const { measured } = await measureStorefront(storeId, target.url);
+          homeSettled(measured > 0 ? 'measured' : 'failed');
+        } else {
+          await measureAndStore(storeId, target.url);
+        }
+      } catch (error) {
+        failed(error);
+        if (target.page === 'home') homeSettled('failed');
+      }
+    }
+  })()
+    .catch(failed)
+    // Whatever happened above, nobody is left waiting. A promise settles once; this is a no-op after the first.
+    .finally(() => homeSettled('not-needed'));
+
+  return { home, done };
+}
+
+/** How long an analysis that is otherwise ready waits for a measurement already under way. */
+export const PAGESPEED_GRACE_MS = 10_000;
+
+/**
+ * The readings an analysis should score while a refresh runs beside it: what the refresh stored, if
+ * it gets there within `graceMs`; otherwise `current`, marked as still being measured. Never throws.
+ */
+export async function settledPageSpeed(
+  storeId: number,
+  current: SnapshotPageSpeed | undefined,
+  refresh: PageSpeedRefresh,
+  graceMs = PAGESPEED_GRACE_MS,
+): Promise<SnapshotPageSpeed | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const outcome = await Promise.race([
+    refresh.home,
+    new Promise<'pending'>((resolve) => { timer = setTimeout(() => resolve('pending'), graceMs); }),
+  ]);
+  clearTimeout(timer);
+
+  if (outcome === 'pending') return current && { ...current, measuring: true };
+  if (outcome === 'not-needed') return current;
+  try {
+    return await pageSpeedInputs(storeId);
+  } catch (error) {
+    console.warn(`[scorelo-pagespeed] store ${storeId}: the new reading could not be read back — ${describeError(error)}`);
+    return current;
+  }
 }

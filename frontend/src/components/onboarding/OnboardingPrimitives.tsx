@@ -137,13 +137,11 @@ function ProgressBar({ completed, total, className = '' }: { completed: number; 
 }
 
 /**
- * The guide for wide screens: a soft lavender panel holding the brand, how far setup has got, and
- * every step on one vertical line.
+ * The guide for wide screens.
  *
- * It is tinted rather than white, so it reads as the "map" beside the white "form" while staying as
- * light as the rest of the page. The line between the markers fills green as steps are completed, so
- * progress reads as one continuous stroke, and the number at the top says it in the plainest way
- * there is.
+ * A card holding the brand, how far setup has got, and every step on one vertical line. The line
+ * between the markers fills green as steps are completed, so progress reads as one continuous stroke,
+ * and the number at the top says it in the plainest way there is.
  */
 export function StepRail({
   current,
@@ -161,17 +159,13 @@ export function StepRail({
   return (
     <nav
       aria-label="Setup progress"
-      className="relative flex flex-col overflow-hidden rounded-[22px] bg-gradient-to-b from-brand-50 via-brand-50/60 to-surface-0 p-4 shadow-[0_36px_70px_-44px_var(--c-shadow-lg),0_10px_28px_-18px_var(--c-shadow-md)] ring-1 ring-inset ring-brand-100"
+      className="flex flex-col rounded-xl border border-surface-200 bg-surface-0 shadow-[0_1px_2px_var(--c-shadow-sm)] p-4"
     >
-      {/* A soft light and a hairline, so the panel has a little depth instead of being a flat tint. */}
-      <div aria-hidden="true" className="pointer-events-none absolute -left-16 -top-24 h-64 w-64 rounded-full bg-brand-200/50 blur-[80px]" />
-      <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-brand-300/70 to-transparent" />
-
       <div className="relative flex flex-1 flex-col">
         <RankvoraLogo />
 
         <div className="mt-5">
-          <p className="text-balance text-[18px] font-semibold leading-[1.15] tracking-[-0.03em] text-surface-950">Let’s set up your store</p>
+          <p className="text-balance text-[13px] font-semibold text-surface-950">Let’s set up your store</p>
         </div>
 
         <div className="mt-3">
@@ -209,21 +203,21 @@ export function StepRail({
                   disabled={!reachable}
                   onClick={() => reachable && !isCurrent && onJump(entry.step)}
                   aria-current={isCurrent ? 'step' : undefined}
-                  className={`group relative flex w-full items-start gap-3.5 rounded-xl py-1.5 pr-2 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 focus-visible:ring-offset-brand-50 ${
+                  className={`group relative flex w-full items-start gap-3.5 rounded-xl py-1.5 pr-2 text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 focus-visible:ring-offset-surface-0 ${
                     reachable && !isCurrent ? 'cursor-pointer' : isCurrent ? 'cursor-default' : 'cursor-not-allowed'
                   }`}
                 >
                   <StepBadge entry={entry} isCurrent={isCurrent} />
                   <span className="min-w-0 pt-0.5">
                     <span
-                      className={`block text-[14px] font-semibold leading-tight tracking-[-0.01em] transition-colors ${
+                      className={`block text-[13px] font-semibold leading-tight transition-colors ${
                         isCurrent ? 'text-surface-950' : reachable ? 'text-surface-700 group-hover:text-surface-950' : 'text-surface-400'
                       }`}
                     >
                       {entry.title}
                     </span>
                     <span
-                      className={`mt-1 block text-[12px] leading-tight ${isCurrent ? 'text-brand-700' : 'text-surface-500'} ${
+                      className={`mt-1 block text-[11px] leading-tight ${isCurrent ? 'text-brand-700' : 'text-surface-500'} ${
                         !isCurrent && entry.status !== 'complete' && !entry.optional ? 'sr-only' : ''
                       }`}
                     >
@@ -236,7 +230,7 @@ export function StepRail({
           })}
         </ol>
 
-        <p className="mt-auto flex items-start gap-2 border-t border-brand-100 pt-3 text-pretty text-[11.5px] leading-[1.45] text-surface-500">
+        <p className="mt-auto flex items-start gap-2 border-t border-surface-200 pt-3 text-pretty text-[11.5px] leading-[1.45] text-surface-500">
           <ShieldCheck size={16} strokeWidth={1.8} className="mt-px flex-shrink-0 text-success-600" aria-hidden="true" />
           <span>Nothing changes without your approval.</span>
         </p>
@@ -303,12 +297,8 @@ export function Stepper({
 }
 
 /**
- * The step's own heading: its mark, where it sits in the sequence, a display-size title and — only
- * where the title is not enough — one line saying what it is for.
- *
- * A very large, very faint numeral sits behind the top-right corner. It is decoration only
- * (`aria-hidden`): the real "Step 2 of 5" is in the text, and the numeral just gives each step a
- * face of its own as the sheet changes.
+ * The step's own heading: its mark, where it sits in the sequence, its title and — only where the
+ * title is not enough — one line saying what it is for.
  */
 export function StepHeader({
   step,
@@ -325,15 +315,9 @@ export function StepHeader({
 }) {
   return (
     <header className="relative px-5 pb-0 pt-3.5 sm:px-6 sm:pt-4">
-      <span
-        aria-hidden="true"
-        className="pointer-events-none absolute right-6 top-1 select-none text-[64px] font-semibold leading-none tracking-[-0.06em] text-surface-100 tabular-nums sm:right-6 sm:text-[68px]"
-      >
-        {String(step).padStart(2, '0')}
-      </span>
       <div className="relative flex items-center gap-3">
         {Icon && (
-          <span className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-brand-600 text-surface-0 shadow-[0_10px_22px_-12px_var(--c-brand-600)]">
+          <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-700">
             <Icon size={18} strokeWidth={1.8} aria-hidden="true" />
           </span>
         )}
@@ -341,12 +325,12 @@ export function StepHeader({
           <p className="text-[12px] font-medium tabular-nums leading-tight text-surface-500">
             Step {step} of {total}
           </p>
-          <h1 className="mt-0.5 text-balance text-[21px] font-semibold leading-[1.1] tracking-[-0.03em] text-surface-950 sm:text-[24px]">
+          <h1 className="mt-0.5 text-balance text-[20px] font-semibold leading-tight tracking-[-0.02em] text-surface-950">
             {title}
           </h1>
         </div>
       </div>
-      {purpose && <p className="relative mt-1.5 max-w-[64ch] text-pretty text-[13px] leading-[1.45] text-surface-500">{purpose}</p>}
+      {purpose && <p className="relative mt-1.5 max-w-[68ch] text-pretty text-[12px] leading-relaxed text-surface-600">{purpose}</p>}
     </header>
   );
 }
@@ -506,12 +490,11 @@ export function FormSection({
 }
 
 /**
- * Setup's buttons: 48px, the size of a comfortable thumb target, because this is the one thing a
- * merchant is meant to press.
+ * Setup's buttons, in the look of the app's own: a dark primary, an outlined secondary and a quiet
+ * ghost. A little taller on a phone, where a thumb has to hit the one thing a merchant is meant to
+ * press.
  *
- * The primary is the brand colour: the same one that marks what is chosen and how far along setup
- * is, so there is a single accent in the whole flow. `text-surface-0` inverts with the theme, which
- * keeps its label readable on the brand fill in both.
+ * `text-surface-0` on `bg-surface-950` inverts with the theme, so the label stays readable in both.
  */
 export function ActionButton({
   children,
@@ -530,8 +513,7 @@ export function ActionButton({
   className?: string;
 }) {
   const tone = {
-    primary:
-      'bg-brand-600 text-surface-0 shadow-[0_1px_2px_var(--c-shadow-md),inset_0_1px_0_rgba(255,255,255,0.2)] hover:bg-brand-500 hover:shadow-[0_14px_26px_-14px_var(--c-brand-600)]',
+    primary: 'bg-surface-950 text-surface-0 shadow-[0_1px_2px_var(--c-shadow-sm)] hover:bg-surface-800',
     secondary:
       'bg-surface-0 text-surface-800 ring-1 ring-inset ring-surface-200 shadow-[0_1px_2px_var(--c-shadow-sm)] hover:bg-surface-50 hover:text-surface-950 hover:ring-surface-300',
     ghost: 'bg-transparent text-surface-600 hover:bg-surface-100 hover:text-surface-950',
@@ -543,7 +525,7 @@ export function ActionButton({
       onClick={onClick}
       disabled={disabled || loading}
       aria-busy={loading || undefined}
-      className={`inline-flex h-10 items-center justify-center gap-2 whitespace-nowrap rounded-xl px-5 text-[14px] font-semibold tracking-[-0.01em] transition-[background-color,box-shadow,transform,color] duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 focus-visible:ring-offset-surface-0 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none motion-reduce:active:scale-100 ${tone} ${className}`}
+      className={`inline-flex h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-4 text-[13px] font-semibold transition-[background-color,box-shadow,transform,color] sm:h-9 duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 focus-visible:ring-offset-surface-0 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none motion-reduce:active:scale-100 ${tone} ${className}`}
     >
       {loading && <Loader2 size={16} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />}
       {children}
@@ -560,7 +542,7 @@ export function ActionButton({
  */
 export function FactTile({ label, value, icon: Icon, missing = 'Not reported by Shopify', hint }: { label: string; value: string | null; icon?: LucideIcon; missing?: string; hint?: string }) {
   return (
-    <div className="min-w-0 rounded-xl bg-surface-50 px-2.5 py-1.5 ring-1 ring-inset ring-surface-200/70" title={hint}>
+    <div className="min-w-0 rounded-lg border border-surface-200 bg-surface-50 px-2.5 py-1.5" title={hint}>
       <p className="flex items-center gap-1.5 text-[11px] font-medium text-surface-500">
         {Icon && <Icon size={12} strokeWidth={2} className="flex-shrink-0" aria-hidden="true" />}
         <span className="truncate">{label}</span>
@@ -1267,10 +1249,10 @@ export { ToastStack, type ToastMessage } from '../Toast';
 // ─── Choice tiles ────────────────────────────────────────────────────
 
 function cardClasses(selected: boolean, className = '') {
-  return `group relative flex h-full cursor-pointer items-center gap-3 rounded-xl p-3 ring-1 ring-inset transition-[background-color,box-shadow,transform] duration-200 motion-safe:hover:-translate-y-px ${
+  return `group relative flex h-full cursor-pointer items-center gap-3 rounded-xl p-3 ring-1 ring-inset transition-[background-color,box-shadow] duration-200 ${
     selected
-      ? 'bg-brand-50/70 ring-2 ring-brand-500 shadow-[0_10px_20px_-18px_var(--c-brand-600)]'
-      : 'bg-surface-0 ring-surface-200 hover:bg-surface-50/70 hover:ring-surface-300 hover:shadow-[0_12px_26px_-20px_var(--c-shadow-lg)]'
+      ? 'bg-brand-50/70 ring-2 ring-brand-500'
+      : 'bg-surface-0 ring-surface-200 hover:bg-surface-50/70 hover:ring-surface-300'
   } ${className}`;
 }
 
@@ -1742,7 +1724,7 @@ export function PriorityList({
     'flex h-9 w-9 items-center justify-center rounded-lg text-surface-500 ring-1 ring-inset ring-surface-200 transition-[background-color,color,transform] hover:bg-surface-100 hover:text-surface-950 active:scale-95 disabled:cursor-not-allowed disabled:opacity-35 disabled:hover:bg-transparent focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 motion-reduce:active:scale-100';
 
   return (
-    <ol className="divide-y divide-surface-100 overflow-hidden rounded-2xl bg-surface-0 ring-1 ring-inset ring-surface-200">
+    <ol className="divide-y divide-surface-200/60 overflow-hidden rounded-xl border border-surface-200 bg-surface-0">
       {items.map((item, index) => {
         const Icon = item.icon;
         return (

@@ -1,4 +1,4 @@
-import { and, count, desc, eq, isNull } from 'drizzle-orm';
+import { and, count, desc, eq, isNull, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { auditScores, audits, findings, shopifyConnections } from '../db/schema.js';
 import { ApiError } from '../middleware/error.js';
@@ -80,6 +80,15 @@ export function auditedShopOf(audit: typeof audits.$inferSelect): string | null 
 }
 
 /**
+ * Only the audits that recorded `shop` (lower-cased, as auditedShopOf gives it), so that a change is
+ * never measured between two shops' audits: a store keeps its history across Disconnect, and the
+ * next audit can be of another shop. No condition when the audit being compared records none.
+ */
+export function auditsOfShop(shop: string | null): SQL | undefined {
+  return shop ? sql`lower(json_extract(${audits.metadata}, '$.shopDomain')) = ${shop}` : undefined;
+}
+
+/**
  * False only when the engine recorded that it measured nothing (`overallAvailable: false`). Its
  * overall_score is then a NOT-NULL placeholder zero (runner.ts), not a score — so it must never be
  * plotted on a trend or used as the "previous" value a change is measured against.
@@ -103,18 +112,24 @@ export function isMeasuredAudit(audit: typeof audits.$inferSelect): boolean {
 export async function assertAuditOfConnectedShop(storeId: number, audit: typeof audits.$inferSelect) {
   const auditedShop = auditedShopOf(audit);
   if (typeof auditedShop !== 'string' || !auditedShop) return;
+  const connected = await connectedShopOf(storeId);
+  if (connected && connected !== auditedShop) {
+    throw new ApiError(
+      404,
+      `The latest audit was of ${auditedShop}, not ${connected}, the Shopify store connected now. Run an audit to see results for this store.`,
+      'AUDIT_STALE_STORE',
+    );
+  }
+}
+
+/** The shop this store is connected to now, lower-cased. Null with no live connection. */
+export async function connectedShopOf(storeId: number): Promise<string | null> {
   const [connection] = await db
     .select({ shopDomain: shopifyConnections.shopDomain })
     .from(shopifyConnections)
     .where(and(eq(shopifyConnections.storeId, storeId), isNull(shopifyConnections.uninstalledAt)))
     .limit(1);
-  if (connection && connection.shopDomain.toLowerCase() !== auditedShop.toLowerCase()) {
-    throw new ApiError(
-      404,
-      `The latest audit was of ${auditedShop}, not ${connection.shopDomain}, the Shopify store connected now. Run an audit to see results for this store.`,
-      'AUDIT_STALE_STORE',
-    );
-  }
+  return connection ? connection.shopDomain.toLowerCase() : null;
 }
 
 interface FindingDetails {

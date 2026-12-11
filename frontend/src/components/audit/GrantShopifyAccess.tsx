@@ -16,7 +16,7 @@ import Button from '../../components/polaris/Button';
  * Shared by both sub-pillar templates. It used to live inside the SEO page alone, so a Content,
  * Speed, CRO or AI Discovery check waiting on a permission had no way to ask for it.
  */
-export default function GrantShopifyAccess({ scope }: { scope: string }) {
+export default function GrantShopifyAccess({ scope, className = 'mt-4' }: { scope: string; className?: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -39,7 +39,7 @@ export default function GrantShopifyAccess({ scope }: { scope: string }) {
   };
 
   return (
-    <div className="mt-4 flex flex-col items-center gap-2">
+    <div className={`flex flex-col items-center gap-2 ${className}`.trim()}>
       <p className="text-[11.5px] text-surface-500">
         Needs the Shopify permission <span className="font-mono text-surface-700">{scope}</span>.
       </p>
@@ -47,7 +47,7 @@ export default function GrantShopifyAccess({ scope }: { scope: string }) {
         {busy ? 'Opening Shopify…' : 'Grant access in Shopify'}
       </Button>
       {error && (
-        <p className="flex items-center gap-1.5 text-[12px] text-critical-700" role="alert">
+        <p className="flex items-center gap-1.5 text-[12px] text-viz-critical-ink" role="alert">
           <AlertCircle size={14} aria-hidden="true" />
           {error}
           {error.includes('Integrations') && <Link to="/integrations" className="font-semibold underline underline-offset-2">Go to Integrations</Link>}

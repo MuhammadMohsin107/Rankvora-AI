@@ -1,13 +1,21 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertCircle, CheckCircle2, Loader2, Sparkles } from 'lucide-react';
 import type { EvidenceRow, RowStatus } from '../../../data/seo/subpillar.model';
-import { applyFixes, fetchAiFixStatus, planAiFixes } from '../../../data/findings.repository';
+import {
+  APPLY_BATCH_SIZE,
+  applyFixes,
+  fetchAiFixStatus,
+  planAiFixes,
+  type ApplyFixInput,
+  type ApplyFixResult,
+} from '../../../data/findings.repository';
+import { startAuditRun } from '../../../data/audits.repository';
 import { followAuditRun } from '../../../data/useAuditRun';
-import { titleFieldBounds } from '../../../data/fixBounds';
+import { FIELD_LENGTHS, titleFieldBounds, valueProblem } from '../../../data/fixBounds';
 import { ApiError } from '../../../lib/api';
-import { card } from './tone';
 import Button from '../../../components/polaris/Button';
 import { TextAreaField } from '../../polaris/fields';
+import { fieldLabel } from './tone';
 
 interface AppliedUpdate {
   id: string;
@@ -45,6 +53,8 @@ interface Props {
   leftOutCount?: number;
   /** Characters the theme appends to every rendered title, as the audit measured them. */
   titleSuffixLength?: number;
+  /** The sub-pillar's slug, which decides the lengths a value must fall between. */
+  subPillar?: string;
   onClose: () => void;
   onApply: (updates: AppliedUpdate[]) => void;
 }
@@ -55,40 +65,57 @@ const DEFAULT_BATCH = 15;
 /** Only a numeric id is a real database finding the planner can work from. */
 const isPersistedFinding = (id: string | undefined): id is string => Boolean(id && /^\d+$/.test(id));
 
-const MIN_TITLE_LENGTH = 30;
-const MAX_TITLE_LENGTH = 60;
+/** Apply requests the server accepts in a quarter of an hour (routes/ai-fixes.ts). */
+const APPLY_REQUESTS_PER_WINDOW = 20;
 
 /**
- * What the merchant may type, given what the theme will append.
- *
- * The audit scores the RENDERED title — this field plus the theme's suffix, which it measures
- * from the pages it loaded — so both ends of the field's range move with the suffix, exactly as the
- * server judges it (data/fixBounds.ts). Only the maximum used to move: with a 30-character suffix
- * that left 30-30, refusing every title but one length.
+ * Starts the analysis that follows a save made in several requests: none of them queued one, so that
+ * it could not read the store while the rest were still being written.
  */
-function validate(row: EvidenceRow, value: string, mode: 'title-tags' | 'generic', bounds: { minLength: number; maxLength: number }) {
-  const current = row.current?.value ?? '';
-  const trimmed = value.trim();
-  if (!trimmed) return 'Recommendation is empty';
-  if (mode === 'title-tags' && (trimmed.length < bounds.minLength || trimmed.length > bounds.maxLength)) {
-    return `Use ${bounds.minLength}-${bounds.maxLength} characters`;
+async function analyseAfterSaving(): Promise<'queued' | 'already-running' | 'failed'> {
+  try {
+    followAuditRun((await startAuditRun()).id);
+    return 'queued';
+  } catch (error) {
+    return error instanceof ApiError && error.status === 409 ? 'already-running' : 'failed';
   }
-  if (trimmed === current) return 'Same as the current value';
-  return null;
 }
 
 export default function BulkFixWorkflow({
-  rows,
+  rows: openedRows,
   mode,
   generator = 'ai',
-  findingIdByRowId,
+  findingIdByRowId: openedFindingIds,
   titleSuffixLength = 0,
-  leftOutCount = 0,
+  leftOutCount: openedLeftOut = 0,
+  subPillar,
   onClose,
   onApply,
 }: Props) {
-  const titleBounds = titleFieldBounds(MIN_TITLE_LENGTH, MAX_TITLE_LENGTH, titleSuffixLength);
-  const maxTitleLength = titleBounds.maxLength;
+  // The items are the ones the review was opened on. The table behind changes as items are saved and
+  // when a new analysis lands, and must not swap them out from under what is being written.
+  const [{ rows: allRows, findingIdByRowId, leftOutCount }] = useState(() => ({ rows: openedRows, findingIdByRowId: openedFindingIds, leftOutCount: openedLeftOut }));
+  /** Items this review has saved, which leave the list. */
+  const [savedIds, setSavedIds] = useState<ReadonlySet<string>>(new Set());
+  const rows = useMemo(() => allRows.filter((row) => !savedIds.has(row.id)), [allRows, savedIds]);
+
+  const area = subPillar ?? (mode === 'title-tags' ? 'title-tags' : undefined);
+  /** The server's own bounds for this field; the copy kept here until it answers. */
+  const [served, setServed] = useState<{ minLength: number; maxLength: number } | null>(null);
+  useEffect(() => {
+    let active = true;
+    fetchAiFixStatus()
+      .then((status) => {
+        const field = status.fields?.find((candidate) => candidate.subPillar === area);
+        if (active && field) setServed({ minLength: field.minLength, maxLength: field.maxLength });
+      })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, [area]);
+  const lengths = served ?? (area ? FIELD_LENGTHS[area] : undefined);
+  // A title's field range depends on what the theme appends to it (data/fixBounds.ts).
+  const bounds = lengths && area === 'title-tags' ? titleFieldBounds(lengths.minLength, lengths.maxLength, titleSuffixLength) : lengths;
+
   const fromTemplate = generator === 'template';
   /** One vocabulary for the whole panel, so no corner of it can claim the wrong engine. */
   const words = fromTemplate
@@ -110,9 +137,13 @@ export default function BulkFixWorkflow({
   /** Per-row failure text from Shopify after an apply, keyed by row id. */
   const [applyErrors, setApplyErrors] = useState<Record<string, string>>({});
   const [applyNotice, setApplyNotice] = useState<string | null>(null);
+  const [applyIncomplete, setApplyIncomplete] = useState(false);
   const [isApplying, setIsApplying] = useState(false);
+  /** How far a save of several requests has got. */
+  const [saveProgress, setSaveProgress] = useState<{ done: number; total: number } | null>(null);
   const [applied, setApplied] = useState<AppliedUpdate[]>([]);
-  const [showHistory, setShowHistory] = useState(false);
+  /** What the last save said about the analysis that follows it. */
+  const [afterNote, setAfterNote] = useState('');
   /** What AI actually managed to do, stated plainly rather than implied by a filled box. */
   const [aiNotice, setAiNotice] = useState<string | null>(null);
   const [aiModel, setAiModel] = useState<string | null>(null);
@@ -261,10 +292,9 @@ export default function BulkFixWorkflow({
    * Writing a value is now always a deliberate act: type it, or press the fill button.
    */
   useEffect(() => {
-    if (applied.length > 0) return;
-    setDrafts(Object.fromEntries(rows.map((row) => [row.id, ''])));
+    setDrafts(Object.fromEntries(allRows.map((row) => [row.id, ''])));
     setIsGenerating(false);
-  }, [applied.length, rows]);
+  }, [allRows]);
 
   /** The explicit action: draft every selected row from the resources' own content. */
   const redraftWithAi = async () => {
@@ -292,11 +322,10 @@ export default function BulkFixWorkflow({
     setDrafts(Object.fromEntries(rows.map((row) => [row.id, ''])));
   };
 
-  const reviews = useMemo(
-    () => rows.map((row) => ({ row, value: drafts[row.id] ?? '', error: validate(row, drafts[row.id] ?? '', mode, titleBounds) })),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [drafts, titleBounds.minLength, titleBounds.maxLength, mode, rows],
-  );
+  const reviews = rows.map((row) => {
+    const value = drafts[row.id] ?? '';
+    return { row, value, error: valueProblem(value, row.current?.value ?? '', bounds) };
+  });
   const ready = reviews.filter((item) => !item.error);
   const needsReview = reviews.length - ready.length;
 
@@ -326,98 +355,113 @@ export default function BulkFixWorkflow({
    * The table is now updated from what the SERVER confirmed, not from what was submitted. A row
    * Shopify rejected keeps its old value and shows the reason, because showing it as fixed would
    * be the same lie in a new place.
+   *
+   * SENT IN BATCHES, one after another: the server takes only so many in a request. A request that
+   * fails stops the run, and what had already been saved stays saved and is reported as such.
    */
   const handleApply = async () => {
     if (writable.length === 0 || isApplying) return;
     setIsApplying(true);
     setApplyNotice(null);
+    setApplyIncomplete(false);
     setApplyErrors({});
 
-    try {
-      // The EDITED text is sent, not the drafted text — the merchant's correction is the point of
-      // an editable preview. The server re-checks it against the same bounds either way.
-      const result = await applyFixes(
-        writable.map(({ row, value }) =>
-          proposalIds[row.id] !== undefined
-            ? { proposalId: proposalIds[row.id]!, value: value.trim() }
-            // No proposal yet — the server creates one from this text, anchored to the finding's
-            // own evidence so the ref cannot point at a resource the audit never saw.
-            : { findingId: Number(findingIdByRowId[row.id]), resourceRef: row.id, value: value.trim() },
-        ),
-      );
+    // The EDITED text is sent, not the drafted text — the merchant's correction is the point of
+    // an editable preview. The server re-checks it against the same bounds either way.
+    const sending = writable.map(({ row, value }) => ({
+      row,
+      value: value.trim(),
+      input: (proposalIds[row.id] !== undefined
+        ? { proposalId: proposalIds[row.id]!, value: value.trim() }
+        // No proposal yet — the server creates one from this text, anchored to the finding's
+        // own evidence so the ref cannot point at a resource the audit never saw.
+        : { findingId: Number(findingIdByRowId[row.id]), resourceRef: row.id, value: value.trim() }) as ApplyFixInput,
+    }));
+    const split = sending.length > APPLY_BATCH_SIZE;
+    const results: ApplyFixResult[] = [];
+    let reaudit: 'queued' | 'already-running' | 'not-needed' | 'failed' = 'not-needed';
+    let stopped: string | null = null;
+    let answered = 0;
 
-      // Matched by REF, not by proposal id: a manual fix has no id until the server creates one, so
-      // the id alone could not identify which row an outcome belongs to.
-      // The re-audit the save queued is followed like any analysis: the banner shows it, and the
-      // page reloads its results when it finishes.
-      if (result.reauditJobId) followAuditRun(result.reauditJobId);
-
-      const byRef = new Map(result.results.map((entry) => [entry.resourceRef, entry]));
-      const failures: Record<string, string> = {};
-      const updates: AppliedUpdate[] = [];
-
-      for (const { row, value } of writable) {
-        const outcome = byRef.get(row.id);
-        if (outcome?.status === 'applied') {
-          updates.push({
-            id: row.id,
-            before: row.current?.value ?? '',
-            after: value.trim(),
-            beforeStatus: row.status,
-            status: 'Healthy',
-          });
-        } else if (outcome) {
-          failures[row.id] = outcome.detail ?? 'Shopify did not accept this change.';
-        }
-      }
-
-      setApplyErrors(failures);
-      if (updates.length > 0) {
-        onApply(updates);
-        setApplied(updates);
-      }
-
-      // The re-audit is what actually moves the score, so it is stated rather than left implied —
-      // a merchant who sees "12 saved" and an unchanged score would reasonably assume a bug.
-      const reaudit =
-        result.reaudit === 'queued'
-          ? ' Scores update after the new audit.'
-          : result.reaudit === 'already-running'
-            ? ' The running audit will pick these up.'
-            : '';
-
-      // The reasons are carried IN the notice rather than promised somewhere else on screen. Every
-      // distinct reason is shown once — twenty rows refused for one missing scope is one sentence,
-      // not twenty.
-      const distinct = [...new Set(Object.values(failures))];
-      const why = distinct.length > 0 ? ` ${distinct.join(' ')}` : '';
-
-      setApplyNotice(
-        result.applied === 0
-          ? `Nothing was saved to Shopify.${why}`
-          : `Saved ${result.applied} change${result.applied === 1 ? '' : 's'} to Shopify.${reaudit}${
-              result.failed + result.skipped > 0 ? ` ${result.failed + result.skipped} could not be saved.${why}` : ''
-            }`,
-      );
-    } catch (error) {
-      setApplyNotice(
-        error instanceof ApiError && [400, 403, 409, 429, 502].includes(error.status)
+    if (split) setSaveProgress({ done: 0, total: sending.length });
+    while (answered < sending.length) {
+      const batch = sending.slice(answered, answered + APPLY_BATCH_SIZE);
+      try {
+        const result = await applyFixes(batch.map((item) => item.input), split ? { reaudit: false } : {});
+        results.push(...result.results);
+        reaudit = result.reaudit;
+        // The re-audit the save queued is followed like any analysis: the banner shows it, and the
+        // page reloads its results when it finishes.
+        if (result.reauditJobId) followAuditRun(result.reauditJobId);
+      } catch (error) {
+        stopped = error instanceof ApiError && [400, 403, 409, 429, 502].includes(error.status)
           ? error.message
-          : 'Could not save to Shopify. Try again.',
-      );
-    } finally {
-      setIsApplying(false);
+          : 'Could not save to Shopify. Try again.';
+        break;
+      }
+      answered += batch.length;
+      if (split) setSaveProgress({ done: answered, total: sending.length });
     }
+
+    // Matched by REF, not by proposal id: a manual fix has no id until the server creates one, so
+    // the id alone could not identify which row an outcome belongs to.
+    const byRef = new Map(results.map((entry) => [entry.resourceRef, entry]));
+    const failures: Record<string, string> = {};
+    const updates: AppliedUpdate[] = [];
+
+    for (const { row, value } of sending) {
+      const outcome = byRef.get(row.id);
+      if (outcome?.status === 'applied') {
+        updates.push({ id: row.id, before: row.current?.value ?? '', after: value, beforeStatus: row.status, status: 'Healthy' });
+      } else if (outcome) {
+        failures[row.id] = outcome.detail ?? 'Shopify did not accept this change.';
+      }
+    }
+    if (split && updates.length > 0) reaudit = await analyseAfterSaving();
+
+    setApplyErrors(failures);
+    if (updates.length > 0) {
+      onApply(updates);
+      setApplied((earlier) => [...earlier, ...updates]);
+      setSavedIds((earlier) => new Set([...earlier, ...updates.map((update) => update.id)]));
+    }
+    setSaveProgress(null);
+    setIsApplying(false);
+
+    // The re-audit is what actually moves the score, so it is stated rather than left implied —
+    // a merchant who sees "12 saved" and an unchanged score would reasonably assume a bug.
+    const after = reaudit === 'queued'
+      ? ' Scores update after the new audit.'
+      : reaudit === 'already-running'
+        ? ' The running audit will pick these up.'
+        : reaudit === 'failed'
+          ? ' Press Re-analyze to update the scores.'
+          : '';
+    setAfterNote(after);
+    const refused = sending.length - updates.length - (sending.length - answered);
+    // The reasons are carried IN the notice rather than promised somewhere else on screen. Every
+    // distinct reason is shown once — twenty rows refused for one missing scope is one sentence,
+    // not twenty.
+    const why = [...new Set(Object.values(failures))].join(' ');
+    const parts = [
+      updates.length === 0 ? 'Nothing was saved to Shopify.' : `Saved ${updates.length} change${updates.length === 1 ? '' : 's'} to Shopify.${after}`,
+      refused > 0 ? `${refused} could not be saved. ${why}`.trim() : '',
+      stopped ?? '',
+      // An unanswered request may still have been carried out in part, so it is not called "not saved".
+      stopped && answered < sending.length && updates.length > 0 ? `${sending.length - answered} were not confirmed as saved. Press Save to send them again.` : '',
+    ];
+    const incomplete = updates.length < sending.length;
+    setApplyIncomplete(incomplete);
+    setApplyNotice(parts.filter(Boolean).join(' '));
   };
 
-  // handleUndo is deliberately gone. It swapped the before/after values back in this table and
-  // touched nothing else, which was honest while the whole flow was in-memory. Now that Save writes
-  // to Shopify, a local undo would revert only the display and leave the storefront changed — worse
-  // than having no undo at all, because the merchant would believe they had rolled it back.
+  // There is no undo here: swapping values back in this table would leave the storefront changed.
+  // The Fix Center's history undoes a save on the store itself.
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center" role="presentation">
-      <button type="button" className="absolute inset-0 cursor-default bg-surface-950/25" onClick={onClose} aria-label="Close bulk fix review" />
+      {/* Not closable while saving: closing would hide a run that is still writing to the store. */}
+      <button type="button" className="absolute inset-0 cursor-default bg-surface-950/25" onClick={onClose} disabled={isApplying} aria-label="Close bulk fix review" />
       <section role="dialog" aria-modal="true" aria-labelledby="bulk-fix-title" className="relative flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-t-xl bg-surface-0 shadow-2xl sm:rounded-xl">
         <header className="flex items-start justify-between gap-3 border-b border-surface-200 px-4 py-2.5">
           <div>
@@ -425,10 +469,10 @@ export default function BulkFixWorkflow({
                 now writes to the merchant's live store, so it says so BEFORE the button is
                 pressed — "test mode" above a control that edits a real storefront is the most
                 expensive kind of wrong wording. */}
-            <h2 id="bulk-fix-title" className="text-[15px] font-semibold tracking-tight text-surface-950">Review fixes</h2>
-            <p className="text-[11px] text-surface-500">Saving writes to your live store.</p>
+            <h2 id="bulk-fix-title" className="text-[14px] font-semibold tracking-[-0.01em] text-surface-950">Review fixes</h2>
+            <p className="mt-0.5 text-[11.5px] text-surface-500">Saving writes to your live store.</p>
           </div>
-          <Button variant="ghost" onClick={onClose} accessibilityLabel="Close review" icon="x" />
+          <Button variant="ghost" onClick={onClose} disabled={isApplying} accessibilityLabel="Close review" icon="x" />
         </header>
 
         {isGenerating ? (
@@ -436,30 +480,27 @@ export default function BulkFixWorkflow({
             <Loader2 size={18} className="animate-spin text-brand-600" />
             Drafting…
           </div>
-        ) : applied.length > 0 ? (
+        ) : applied.length > 0 && !applyIncomplete && !isApplying ? (
           <div className="flex flex-col items-center justify-center gap-2 px-4 py-8 text-center">
-            <CheckCircle2 size={24} className="text-success-600" />
-            <h3 className="text-[15px] font-semibold text-surface-950">
+            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-viz-good/10 text-viz-good-ink" aria-hidden="true">
+              <CheckCircle2 size={18} />
+            </span>
+            <h3 className="text-[13px] font-semibold text-surface-950">
               {applied.length} change{applied.length === 1 ? '' : 's'} saved to Shopify
             </h3>
-            {/* THE UNDO BUTTON IS GONE, and its absence is the point. It only ever reverted this
-                table; now that the value is genuinely on the storefront, a control labelled "Undo"
-                that leaves Shopify untouched would tell a merchant they had rolled back a change
-                that is still live. There is no safe local undo for a remote write, so the screen
-                says where the real one is instead of faking one. */}
-            <p className="max-w-md text-[12.5px] text-surface-600">
-              Now live on your store. To change one back, edit it in Shopify admin.
+            <p className="max-w-md text-[12px] leading-relaxed text-surface-600">
+              Now live on your store.{afterNote} You can undo a change from the Fix Center history.
             </p>
             <div className="mt-1 flex flex-wrap justify-center gap-1.5">
-              <Button variant="ghost" onClick={() => setShowHistory((value) => !value)}>What changed</Button>
+              <Button variant="ghost" to="/fix-center?tab=history">Open fix history</Button>
               <Button variant="primary" onClick={onClose}>Done</Button>
             </div>
-            {showHistory && <p className={`${card} mt-2 px-3 py-2 text-left text-[11.5px] text-surface-600`}>{applied.length} resource{applied.length === 1 ? '' : 's'} updated on Shopify.</p>}
           </div>
         ) : (
           <>
-            <div className="flex flex-wrap items-center gap-2.5 border-b border-surface-200 bg-surface-50/60 px-4 py-1.5 text-[11.5px]">
+            <div className="flex flex-wrap items-center gap-2.5 border-b border-surface-200 px-4 py-2 text-[11.5px]">
               <span className="font-semibold text-surface-800">{rows.length} to fix</span>
+              {applied.length > 0 && <span className="font-semibold text-success-700">{applied.length} saved</span>}
               {leftOutCount > 0 && (
                 <span className="text-surface-500" title="Rows the latest analysis found nothing wrong with have nothing to fix.">
                   {leftOutCount} healthy {leftOutCount === 1 ? 'row' : 'rows'} left out
@@ -482,13 +523,13 @@ export default function BulkFixWorkflow({
                   from the resources' own content. Neither happens on its own: a value the
                   merchant did not ask for is not a recommendation, it is a surprise. */}
               <div className="ml-auto flex items-center gap-1.5">
-                <div className="inline-flex gap-0.5 rounded-md border border-surface-200 bg-surface-100/70 p-0.5" role="group" aria-label="How to fill the recommendations">
+                <div className="inline-flex gap-0.5 rounded-lg border border-surface-200/70 bg-surface-50 p-0.5" role="group" aria-label="How to fill the recommendations">
                   <button
                     type="button"
                     onClick={switchToManual}
                     aria-pressed={fillMode === 'manual'}
-                    className={`cursor-pointer rounded px-2 py-0.5 text-[11.5px] font-medium transition-colors ${
-                      fillMode === 'manual' ? 'bg-surface-0 text-surface-950 shadow-[0_1px_2px_var(--c-shadow-md)]' : 'text-surface-500 hover:text-surface-800'
+                    className={`cursor-pointer rounded-md px-2 py-0.5 text-[11.5px] font-medium transition-colors ${
+                      fillMode === 'manual' ? 'bg-surface-0 text-surface-950 shadow-[0_1px_2px_var(--c-shadow-md)] ring-1 ring-surface-200' : 'text-surface-600 hover:text-surface-900'
                     }`}
                   >
                     Write manually
@@ -498,8 +539,8 @@ export default function BulkFixWorkflow({
                     onClick={() => void redraftWithAi()}
                     aria-pressed={fillMode === 'ai'}
                     disabled={isDrafting}
-                    className={`inline-flex cursor-pointer items-center gap-1 rounded px-2 py-0.5 text-[11.5px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
-                      fillMode === 'ai' ? 'bg-surface-0 text-brand-700 shadow-[0_1px_2px_var(--c-shadow-md)]' : 'text-surface-500 hover:text-surface-800'
+                    className={`inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-0.5 text-[11.5px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${
+                      fillMode === 'ai' ? 'bg-surface-0 text-brand-700 shadow-[0_1px_2px_var(--c-shadow-md)] ring-1 ring-surface-200' : 'text-surface-600 hover:text-surface-900'
                     }`}
                   >
                     {isDrafting
@@ -525,7 +566,7 @@ export default function BulkFixWorkflow({
 
             {/* Stated, not implied. An empty box with no explanation reads as a broken feature. */}
             {aiNotice && (
-              <p className="flex items-start gap-1.5 border-b border-warning-100 bg-warning-50 px-4 py-2 text-[11.5px] leading-[1.45] text-warning-800">
+              <p className="flex items-start gap-1.5 border-b border-warning-100 bg-warning-50 px-4 py-2 text-[11.5px] leading-[1.45] text-warning-700">
                 <AlertCircle size={12} className="mt-0.5 flex-shrink-0" aria-hidden="true" />
                 {aiNotice}
               </p>
@@ -533,7 +574,7 @@ export default function BulkFixWorkflow({
             <div className="overflow-y-auto px-4 py-2.5">
               <div className="space-y-2">
                 {reviews.map(({ row, value, error }) => (
-                  <article key={row.id} className="rounded-md border border-surface-200 p-2.5">
+                  <article key={row.id} className="rounded-lg border border-surface-200 p-2.5">
                     <div className="flex flex-col gap-2.5 lg:flex-row lg:items-start">
                       <div className="min-w-0 flex-1">
                         {/* WHICH RESOURCE THIS BOX WILL CHANGE, said plainly and first.
@@ -550,14 +591,14 @@ export default function BulkFixWorkflow({
                         <p className="truncate font-mono text-[10.5px] text-surface-500" title={String(row.cells.url ?? '')}>
                           {String(row.cells.path ?? row.cells.url ?? '')}
                         </p>
-                        <p className="mt-1.5 text-[9.5px] font-semibold uppercase tracking-[0.1em] text-surface-400">Current value</p>
-                        <p className="mt-0.5 text-[12.5px] leading-[1.45] text-surface-700">{row.current?.value || 'No current value'}</p>
+                        <p className={`mt-1.5 ${fieldLabel}`}>Current value</p>
+                        <p className="mt-0.5 text-[12px] leading-[1.5] text-surface-700">{row.current?.value || 'No current value'}</p>
                       </div>
                       <div className="min-w-0 flex-1">
                         <TextAreaField id={`bulk-fix-${row.id}`} label="Recommended value" rows={2} value={value} onChange={(next) => updateDraft(row.id, next)} />
                         <div className="mt-0.5 flex items-center justify-between gap-2 text-[10.5px]">
                           <span className={error ? 'text-warning-700' : 'text-success-700'}>{error ?? 'Ready to apply'}</span>
-                          <span className="tabular-nums text-surface-400">{mode === 'title-tags' ? `${value.length}/${maxTitleLength}` : `${value.length} characters`}</span>
+                          <span className="tabular-nums text-surface-400">{bounds ? `${value.length}/${bounds.maxLength}` : `${value.length} characters`}</span>
                         </div>
                         {/* WHY THIS ROW IS BLANK, on the row itself. "Recommendation is empty"
                             describes the box; it does not answer the only question the merchant
@@ -583,8 +624,19 @@ export default function BulkFixWorkflow({
                     only rewriting the table — the wording was accurate and the behaviour was the
                     problem. Both are fixed: this writes to Shopify, and it says so. */}
                 {applyNotice && (
-                  <p role="status" className={`text-[11px] leading-[1.4] ${applyErrorCount > 0 ? 'text-critical-700' : 'text-success-700'}`}>
+                  <p role="status" className={`text-[11px] leading-[1.4] ${applyIncomplete || applyErrorCount > 0 ? 'text-critical-700' : 'text-success-700'}`}>
                     {applyNotice}
+                  </p>
+                )}
+                {saveProgress && (
+                  <div className="w-full sm:w-72">
+                    <p className="text-right text-[11px] tabular-nums text-surface-600">Saving {saveProgress.done} of {saveProgress.total}. Keep this page open.</p>
+                    <progress className="mt-0.5 h-1.5 w-full accent-brand-600" max={saveProgress.total} value={saveProgress.done} aria-label="Items saved to Shopify" />
+                  </div>
+                )}
+                {writable.length > APPLY_BATCH_SIZE * APPLY_REQUESTS_PER_WINDOW && (
+                  <p className="text-[11px] leading-[1.4] text-surface-500">
+                    Up to {(APPLY_BATCH_SIZE * APPLY_REQUESTS_PER_WINDOW).toLocaleString()} can be saved every 15 minutes. Save the rest afterwards.
                   </p>
                 )}
                 {ready.length > writable.length && (
@@ -594,7 +646,7 @@ export default function BulkFixWorkflow({
                   </p>
                 )}
                 <div className="flex justify-end gap-1.5">
-                  <Button variant="secondary" onClick={onClose}>Cancel</Button>
+                  <Button variant="secondary" onClick={onClose} disabled={isApplying}>{applied.length > 0 ? 'Close' : 'Cancel'}</Button>
                   <Button variant="primary" onClick={() => void handleApply()} disabled={writable.length === 0 || isApplying}>
                     {isApplying ? 'Saving to Shopify…' : `Save ${writable.length} to Shopify`}
                   </Button>

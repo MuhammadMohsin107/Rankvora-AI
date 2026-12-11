@@ -16,14 +16,17 @@ export default function EmbeddedUnavailable() {
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-surface-50 px-4" role="alert">
-      <div className="w-full max-w-md rounded-lg border border-surface-200 bg-surface-0 p-5 text-center">
-        <AlertCircle size={22} className="mx-auto text-critical-600" aria-hidden="true" />
-        <h1 className="mt-2 text-[15px] font-semibold text-surface-900">Rankvora AI could not open</h1>
-        <p className="mt-1.5 text-[12.5px] leading-[1.5] text-surface-600">{describeOpenFailure(openFailure)}</p>
-        <Button variant="secondary" onClick={() => window.location.reload()} className="mt-3">
-          
-          Try again
-        </Button>
+      <div className="w-full max-w-md rounded-xl border border-surface-200 bg-surface-0 shadow-[0_1px_2px_var(--c-shadow-sm)] p-5 text-center">
+        <span className="mx-auto flex h-10 w-10 items-center justify-center rounded-xl bg-critical-50 text-critical-700">
+          <AlertCircle size={20} aria-hidden="true" />
+        </span>
+        <h1 className="mt-3 text-[13px] font-semibold text-surface-950">Rankvora AI could not open</h1>
+        <p className="mt-1 text-[12px] leading-relaxed text-surface-600">{describeOpenFailure(openFailure)}</p>
+        <div className="mt-3">
+          <Button variant="secondary" onClick={() => window.location.reload()}>
+            Try again
+          </Button>
+        </div>
       </div>
     </div>
   );

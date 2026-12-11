@@ -1,7 +1,8 @@
 import type { Request, Response } from 'express';
 import { optionalStoreId, requireUserId } from '../lib/requestContext.js';
 import { getCurrentStoreId } from '../services/store.service.js';
-import { getPageSpeedStatus, runPageSpeedMeasurement } from '../services/pagespeed.service.js';
+import { getPageSpeedStatus, runPageSpeedMeasurement, runPageSpeedPageMeasurement } from '../services/pagespeed.service.js';
+import type { PageSpeedPageInput } from '../schemas/pagespeed.schema.js';
 
 /**
  * ─── PageSpeed Insights endpoints ────────────────────────────────────
@@ -30,4 +31,11 @@ export async function getPagespeedStatus(req: Request, res: Response) {
 export async function postPagespeedRun(req: Request, res: Response) {
   const storeId = await getCurrentStoreId(requireUserId(req), optionalStoreId(req));
   res.json({ data: await runPageSpeedMeasurement(storeId) });
+}
+
+/** Measures the product or collection page the merchant named. */
+export async function postPagespeedPageRun(req: Request, res: Response) {
+  const storeId = await getCurrentStoreId(requireUserId(req), optionalStoreId(req));
+  const { page, address } = req.body as PageSpeedPageInput;
+  res.json({ data: await runPageSpeedPageMeasurement(storeId, page, address) });
 }

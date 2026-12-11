@@ -162,7 +162,7 @@ export const schemaCheck: AuditCheck = {
         resolutionType: 'theme',
         problem: `${formatCount(noSchemaAtAll.length)} of the ${formatCount(analyzed)} pages loaded emit no JSON-LD.`,
         why: 'Without structured data a search engine has to infer what the page is from its prose. That rules the page out of rich results — star ratings, prices, availability — and out of the feeds AI shopping assistants read.',
-        recommendation: 'Add JSON-LD to the affected templates. Most modern Shopify themes include it; if yours does not, a schema app can add it without a theme edit.',
+        recommendation: 'Add JSON-LD to the affected templates. Most modern Shopify themes include it; if yours does not, Rankvora AI can add it from the Publishing page without a theme edit.',
         evidence: [
           `${formatCount(noSchemaAtAll.length)} of ${formatCount(analyzed)} crawled pages have no JSON-LD.`,
           ...noSchemaAtAll.slice(0, 5).map((page) => `${pageLabel(page)} (${page.pageType}): no structured data.`),

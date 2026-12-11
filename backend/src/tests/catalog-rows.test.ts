@@ -96,6 +96,29 @@ describe('media richness rows — what the Products page reads', () => {
   });
 });
 
+describe('media richness video column', () => {
+  const images = [image('https://cdn.shopify.com/a.jpg')];
+
+  it('reports what was measured, and says so where nothing was', () => {
+    const rows = rowsOf(mediaRichnessCheck, snapshot({
+      products: [product('1', { images, hasVideo: true }), product('2', { images, hasVideo: false }), product('3', { images, hasVideo: null })],
+    }));
+    assert.deepEqual(rows.map((row) => row.cells.video), ['Yes', 'No', 'Not measured']);
+  });
+
+  it('counts videos in the summary without letting them move the score', async () => {
+    const withVideo = await mediaRichnessCheck.execute(snapshot({ products: [product('1', { images, hasVideo: true }), product('2', { images, hasVideo: null })] }));
+    const without = await mediaRichnessCheck.execute(snapshot({ products: [product('1', { images, hasVideo: false }), product('2', { images, hasVideo: false })] }));
+    assert.match(String(withVideo.details.summary), /1 have a video\. Video could not be determined for 1\./);
+    assert.equal(withVideo.score, without.score);
+  });
+
+  it('does not claim a count when no product’s video was measured', async () => {
+    const result = await mediaRichnessCheck.execute(snapshot({ products: [product('1', { images })] }));
+    assert.match(String(result.details.summary), /Video presence was not measured/);
+  });
+});
+
 describe('collection description rows — what the Collections page reads', () => {
   it('records a collection’s featured image, last change and product count', () => {
     const [row] = rowsOf(collectionDescriptionsCheck, snapshot({

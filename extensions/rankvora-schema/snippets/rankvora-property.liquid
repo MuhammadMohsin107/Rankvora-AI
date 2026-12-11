@@ -1,0 +1,31 @@
+{%- comment -%} One property: a nested object, a list, the breadcrumb trail or a single value. {%- endcomment -%}
+{%- if node.o -%}
+  {%- render 'rankvora-object', node: node, product: product, collection: collection, page: page, article: article, blog: blog -%}
+{%- elsif node.a -%}
+  {%- assign count = 0 -%}
+  {%- capture items -%}
+    {%- for item in node.a -%}
+      {%- capture printed -%}
+        {%- if item.o -%}
+          {%- render 'rankvora-object', node: item, product: product, collection: collection, page: page, article: article, blog: blog -%}
+        {%- else -%}
+          {%- render 'rankvora-value', node: item, product: product, collection: collection, page: page, article: article, blog: blog -%}
+        {%- endif -%}
+      {%- endcapture -%}
+      {%- if printed != blank -%}
+        {%- unless count == 0 -%},{%- endunless -%}
+        {{- printed -}}
+        {%- assign count = count | plus: 1 -%}
+      {%- endif -%}
+    {%- endfor -%}
+  {%- endcapture -%}
+  {%- if count == 1 -%}
+    {{- items -}}
+  {%- elsif count > 1 -%}
+    [{{- items -}}]
+  {%- endif -%}
+{%- elsif node.b -%}
+  {%- render 'rankvora-breadcrumb', product: product, collection: collection, page: page, article: article, blog: blog -%}
+{%- else -%}
+  {%- render 'rankvora-value', node: node, product: product, collection: collection, page: page, article: article, blog: blog -%}
+{%- endif -%}

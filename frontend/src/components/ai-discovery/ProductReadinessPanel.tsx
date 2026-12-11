@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertCircle, ChevronDown, ChevronRight, ExternalLink, Loader2, PackageSearch } from 'lucide-react';
+import { ChevronDown, ChevronRight, ExternalLink, PackageSearch, TriangleAlert } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import {
   fetchProductReadiness,
   type ProductReadiness,
@@ -7,8 +8,9 @@ import {
   type ProductRowStatus,
 } from '../../data/aiDiscovery.repository';
 import { ApiError } from '../../lib/api';
-import { cardClass } from '../dashboard/scoreTone';
-import { Button, MetricTile, StatusBadge } from '../workflows/WorkflowPrimitives';
+import Panel from '../dashboard/Panel';
+import StatTile from '../dashboard/StatTile';
+import { Button, StatusBadge } from '../workflows/WorkflowPrimitives';
 import Donut from '../ui/Donut';
 
 /**
@@ -59,6 +61,8 @@ function describeFailure(error: unknown): string {
   return error.message;
 }
 
+const rowLink = 'inline-flex items-center gap-1 text-[11.5px] font-medium text-brand-700 hover:underline';
+
 /** One product, expandable to its three signal verdicts. */
 function ProductRow({ product }: { product: ProductReadiness }) {
   const [open, setOpen] = useState(false);
@@ -66,48 +70,55 @@ function ProductRow({ product }: { product: ProductReadiness }) {
 
   return (
     <>
-      <tr className="border-b border-surface-50 last:border-0 hover:bg-surface-50">
-        <td className="px-3 py-1.5">
+      <tr className="border-b border-surface-200/60 last:border-0 hover:bg-surface-50">
+        <td className="max-w-[22rem] py-2 pr-3">
           <button
+            type="button"
             onClick={() => setOpen((value) => !value)}
-            className="flex w-full items-start gap-1.5 text-left"
+            className="flex w-full cursor-pointer items-start gap-1.5 rounded text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
             aria-expanded={open}
           >
-            <Chevron size={13} className="mt-0.5 flex-shrink-0 text-surface-400" />
+            <Chevron size={13} className="mt-0.5 flex-shrink-0 text-surface-500" aria-hidden="true" />
             <span className="min-w-0">
-              <span className="block truncate text-[12.5px] font-medium text-surface-900">{product.title}</span>
+              <span className="block truncate text-[12px] font-medium text-surface-900">{product.title}</span>
               {(product.vendor || product.productType) && (
-                <span className="block truncate text-[11px] text-surface-400">
+                <span className="block truncate text-[11px] text-surface-500">
                   {[product.vendor, product.productType].filter(Boolean).join(' · ')}
                 </span>
               )}
             </span>
           </button>
         </td>
-        <td className="px-3 py-1.5 whitespace-nowrap">
+        <td className="whitespace-nowrap py-2 pr-3">
           <StatusBadge label={product.status} tone={STATUS_TONE[product.status]} />
         </td>
-        <td className="px-3 py-1.5 whitespace-nowrap text-right text-[12.5px] tabular-nums text-surface-800">
+        <td className="whitespace-nowrap py-2 pr-3 text-right tabular-nums text-surface-800">
           {product.readinessScore}%
           {/* The raw count, so the percentage cannot be mistaken for a weighted model. */}
-          <span className="ml-1.5 text-[11px] text-surface-400">{product.passed} of {product.applicable}</span>
+          <span className="ml-1.5 text-[11px] text-surface-500">{product.passed} of {product.applicable}</span>
         </td>
-        <td className="px-3 py-1.5 text-right">
-          {product.url && (
-            <a
-              href={product.url}
-              target="_blank"
-              rel="noreferrer noopener"
-              className="inline-flex items-center gap-1 text-[11.5px] font-medium text-brand-600 hover:text-brand-700"
-            >
-              View <ExternalLink size={11} />
-            </a>
-          )}
+        <td className="whitespace-nowrap py-2 text-right">
+          <span className="inline-flex items-center gap-3">
+            {/* Rewrites the description in the content studio, where it is reviewed before it is published. */}
+            <Link to={`/content-studio?new=product&target=${product.id}&qa=1`} className={rowLink} aria-label={`Write a Q&A description for ${product.title}`}>
+              Add Q&amp;A
+            </Link>
+            {product.adminUrl && (
+              <a href={product.adminUrl} target="_blank" rel="noreferrer noopener" className={rowLink} aria-label={`Edit ${product.title} in Shopify`}>
+                Edit <ExternalLink size={11} />
+              </a>
+            )}
+            {product.url && (
+              <a href={product.url} target="_blank" rel="noreferrer noopener" className={rowLink} aria-label={`View ${product.title} on your store`}>
+                View <ExternalLink size={11} />
+              </a>
+            )}
+          </span>
         </td>
       </tr>
 
       {open && (
-        <tr className="border-b border-surface-50 bg-surface-50/60">
+        <tr className="border-b border-surface-200/60 bg-surface-50/60">
           <td colSpan={4} className="px-3 py-2">
             <div className="space-y-2">
               {product.signals.map((signal) => (
@@ -172,45 +183,44 @@ export default function ProductReadinessPanel() {
   );
 
   return (
-    <section className={cardClass} aria-labelledby="product-readiness-title">
-      <div className="flex flex-wrap items-start justify-between gap-2.5 border-b border-surface-100 px-3 py-2">
-        <div className="min-w-0">
-          <h2 id="product-readiness-title" className="flex items-center gap-1.5 text-[15px] font-semibold tracking-tight text-surface-950">
-            <PackageSearch size={15} className="text-brand-500" />
-            Product AI readiness
-          </h2>
-        </div>
+    <Panel
+      title="Product AI readiness"
+      actions={
         <Button variant="secondary" onClick={() => void load()} disabled={loading}>
           {loading ? 'Reading catalog…' : hasRun ? 'Re-check' : 'Check my products'}
         </Button>
-      </div>
-
+      }
+    >
       {loading && (
-        <div className="flex items-center gap-2 px-3 py-4 text-[12.5px] text-surface-500">
-          <Loader2 size={14} className="animate-spin" />
-          Reading catalog…
+        <div className="space-y-2 px-4 pb-4 pt-3" role="status" aria-busy="true">
+          <span className="sr-only">Reading catalog…</span>
+          <div className="skeleton h-20 w-full rounded-lg" />
+          {[0, 1, 2].map((line) => <div key={line} className="skeleton h-9 w-full rounded-lg" />)}
         </div>
       )}
 
       {!loading && error && (
-        <div className="flex items-start gap-2 px-3 py-3.5">
-          <AlertCircle size={15} className="mt-0.5 flex-shrink-0 text-warning-600" />
-          <div>
-            <p className="text-[12.5px] leading-[1.5] text-surface-700">{error}</p>
-            <div className="mt-2.5"><Button variant="secondary" onClick={() => void load()}>Retry</Button></div>
-          </div>
+        <div className="flex flex-col items-center px-4 py-8 text-center">
+          <span className="mb-2.5 flex h-9 w-9 items-center justify-center rounded-lg bg-viz-critical/10 text-viz-critical-ink" aria-hidden="true">
+            <TriangleAlert size={18} />
+          </span>
+          <p className="max-w-md text-[12px] leading-relaxed text-surface-700">{error}</p>
+          <div className="mt-3"><Button variant="secondary" onClick={() => void load()}>Retry</Button></div>
         </div>
       )}
 
       {!loading && !error && !data && (
-        <p className="px-3 py-3.5 text-[12.5px] leading-[1.5] text-surface-600">
-          Not checked yet.
-        </p>
+        <div className="flex flex-col items-center px-4 py-8 text-center">
+          <span className="mb-2.5 flex h-9 w-9 items-center justify-center rounded-lg bg-brand-50 text-brand-700" aria-hidden="true">
+            <PackageSearch size={18} />
+          </span>
+          <p className="text-[12px] text-surface-600">Not checked yet.</p>
+        </div>
       )}
 
       {!loading && !error && data && data.summary.analyzed === 0 && (
         // A store with no products is not a failure, and is never shown as 0% ready.
-        <p className="px-3 py-3.5 text-[12.5px] leading-[1.5] text-surface-600">
+        <p className="px-4 py-8 text-center text-[12px] text-surface-500">
           {data.summary.unpublished > 0
             ? 'No published products to assess.'
             : 'No products yet.'}
@@ -219,21 +229,16 @@ export default function ProductReadinessPanel() {
 
       {!loading && !error && data && data.summary.analyzed > 0 && (
         <>
-          <div className="grid items-center gap-2.5 px-3 py-2.5 sm:grid-cols-[minmax(0,14rem)_minmax(0,1fr)]">
-            <MetricTile
+          <div className="grid items-center gap-3 px-4 pb-3 pt-3 @2xl:grid-cols-[minmax(0,14rem)_minmax(0,1fr)]">
+            <StatTile
+              icon={PackageSearch}
+              iconClass="bg-brand-50 text-brand-700"
               label="Average readiness"
               value={data.summary.averageScore === null ? '—' : `${data.summary.averageScore}%`}
-              detail={`${data.summary.analyzed.toLocaleString()} products`}
-              tone={
-                data.summary.averageScore !== null && data.summary.averageScore >= 80
-                  ? 'success'
-                  : data.summary.averageScore !== null && data.summary.averageScore >= 50
-                    ? 'warning'
-                    : 'critical'
-              }
+              caption={`${data.summary.analyzed.toLocaleString()} products`}
             />
             {/* The split of the assessed products, from the same counts the filter below uses. */}
-            <div className="sm:justify-self-center">
+            <div className="@2xl:justify-self-center">
               <Donut
                 label="Products by AI readiness"
                 size={96}
@@ -241,28 +246,30 @@ export default function ProductReadinessPanel() {
                 center={data.summary.analyzed.toLocaleString()}
                 sub="products"
                 segments={[
-                  { label: 'Ready', value: data.summary.healthy, color: 'var(--c-success-600)' },
-                  { label: 'Needs work', value: data.summary.needsWork, color: 'var(--c-warning-500)' },
-                  { label: 'Critical', value: data.summary.critical, color: 'var(--c-critical-600)' },
+                  { label: 'Ready', value: data.summary.healthy, color: 'var(--c-viz-good)' },
+                  { label: 'Needs work', value: data.summary.needsWork, color: 'var(--c-viz-high)' },
+                  { label: 'Critical', value: data.summary.critical, color: 'var(--c-viz-critical)' },
                 ]}
               />
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5 border-t border-surface-100 px-3 py-1.5">
+          <div className="flex flex-wrap items-center gap-1.5 px-4 pb-2">
             {FILTERS.map((option) => (
               <button
                 key={option}
+                type="button"
+                aria-pressed={filter === option}
                 onClick={() => { setFilter(option); setShown(PAGE_SIZE); }}
-                className={`rounded-md border px-2 py-0.5 text-[11.5px] font-medium transition ${
+                className={`cursor-pointer rounded-md border px-2 py-1 text-[11.5px] font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 ${
                   filter === option
-                    ? 'border-brand-200 bg-brand-50 text-brand-700'
+                    ? 'border-brand-500 bg-brand-50 text-brand-700'
                     : 'border-surface-200 bg-surface-0 text-surface-600 hover:bg-surface-50'
                 }`}
               >
                 {option}
                 {option !== 'All' && (
-                  <span className="ml-1 tabular-nums text-surface-400">
+                  <span className="ml-1 tabular-nums text-surface-500">
                     {option === 'Critical' ? data.summary.critical : option === 'Needs Work' ? data.summary.needsWork : data.summary.healthy}
                   </span>
                 )}
@@ -270,14 +277,14 @@ export default function ProductReadinessPanel() {
             ))}
           </div>
 
-          <div className="overflow-x-auto border-t border-surface-100">
-            <table className="w-full text-left">
+          <div className="overflow-x-auto px-4">
+            <table className="w-full min-w-[34rem] text-left text-[12px]">
               <thead>
-                <tr className="border-b border-surface-100 text-[10.5px] font-semibold uppercase tracking-[0.1em] text-surface-500">
-                  <th className="px-3 py-1.5">Product</th>
-                  <th className="px-3 py-1.5">Status</th>
-                  <th className="px-3 py-1.5 text-right">Readiness</th>
-                  <th className="px-3 py-1.5 text-right">Storefront</th>
+                <tr className="whitespace-nowrap border-b border-surface-200 text-[11px] text-surface-500">
+                  <th scope="col" className="py-1.5 pr-3 font-medium">Product</th>
+                  <th scope="col" className="py-1.5 pr-3 font-medium">Status</th>
+                  <th scope="col" className="py-1.5 pr-3 text-right font-medium">Readiness</th>
+                  <th scope="col" className="py-1.5 text-right font-medium">Fix or view</th>
                 </tr>
               </thead>
               <tbody>
@@ -287,7 +294,7 @@ export default function ProductReadinessPanel() {
           </div>
 
           {filtered.length > shown && (
-            <div className="border-t border-surface-100 px-3 py-1.5">
+            <div className="px-4 py-1.5">
               <Button variant="ghost" onClick={() => setShown((value) => value + PAGE_SIZE)}>
                 Show {Math.min(PAGE_SIZE, filtered.length - shown)} more of {filtered.length.toLocaleString()}
               </Button>
@@ -296,7 +303,7 @@ export default function ProductReadinessPanel() {
 
           {/* Coverage, stated. `available: null` means Shopify did not report a total — which is
               unknown, not "all of them", and this never implies otherwise. */}
-          <p className="border-t border-surface-100 px-3 py-1.5 text-[11px] leading-[1.5] text-surface-500">
+          <p className="border-t border-surface-200/70 px-4 py-2.5 text-[11px] leading-[1.5] text-surface-500">
             {data.summary.available === null
               ? `${data.summary.analyzed.toLocaleString()} products assessed; catalog total unknown.`
               : `${data.summary.analyzed.toLocaleString()} of ${data.summary.exact === false ? 'at least ' : ''}${data.summary.available.toLocaleString()} products assessed.`}
@@ -306,6 +313,6 @@ export default function ProductReadinessPanel() {
           </p>
         </>
       )}
-    </section>
+    </Panel>
   );
 }

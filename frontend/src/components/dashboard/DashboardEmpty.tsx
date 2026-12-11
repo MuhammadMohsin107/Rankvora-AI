@@ -32,7 +32,7 @@ export default function DashboardEmpty({ notice = null }: Props) {
 
   return (
     <div className="page-shell">
-      <div className="card flex min-h-[280px] flex-col items-center justify-center border border-surface-200 p-6 text-center">
+      <div className="card flex min-h-[280px] flex-col items-center justify-center p-6 text-center">
         <div className="mb-2.5 flex h-12 w-12 items-center justify-center rounded-lg bg-brand-50">
           {running ? (
             <Loader2 size={28} className="animate-spin text-brand-600 motion-reduce:animate-none" />
@@ -41,10 +41,10 @@ export default function DashboardEmpty({ notice = null }: Props) {
           )}
         </div>
 
-        <h2 className="mb-2 text-[15px] font-semibold text-surface-900">
+        <h2 className="mb-1 text-[13px] font-semibold text-surface-950">
           {running ? 'Analyzing your store' : notice ? 'No analysis of this store yet' : 'Start your first analysis'}
         </h2>
-        <p className="mb-2 max-w-md text-[12.5px] text-surface-500">
+        <p className="mb-3 max-w-md text-[12px] text-surface-600">
           {running
             ? 'You can leave this page.'
             : notice ?? 'Nothing is changed in your store.'}

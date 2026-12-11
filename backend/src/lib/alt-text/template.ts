@@ -21,14 +21,14 @@
  */
 
 /**
- * Content types with images Rankvora AI can actually read.
+ * Content types whose image alt text Rankvora AI can write.
  *
- * Products carry `media(first: 20) { ... on MediaImage { alt } }` and articles carry
- * `image { altText }`. Collections have NO image field in the Admin API query, and there is no
- * files/media-library query at all — so neither gets a tab. Adding one would be a control the
- * merchant could configure and Rankvora AI could never act on.
+ * Products only. Their images are named in the audit's evidence and written through fix-apply.
+ * Articles had a template here too, which was saved and then used by nothing: no audit lists
+ * article images and no apply path writes their alt text, so a merchant could configure it and
+ * Rankvora AI could never act on it. Collections and the media library are the same.
  */
-export const ALT_TEXT_CONTENT_TYPES = ['products', 'articles'] as const;
+export const ALT_TEXT_CONTENT_TYPES = ['products'] as const;
 export type AltTextContentType = (typeof ALT_TEXT_CONTENT_TYPES)[number];
 
 export const AUTO_FORMATS = ['none', 'sentence', 'lower', 'upper'] as const;
@@ -56,7 +56,6 @@ export interface PlaceholderDefinition {
 /**
  * The placeholder catalogue, per content type.
  *
- * `shop_name` appears in both because the shop record is always part of a snapshot.
  * `image_position` is the image's 1-based index within its own gallery — the one honest way to
  * distinguish "front view" from "back view" without inventing a description of the photo.
  */
@@ -67,11 +66,6 @@ export const PLACEHOLDERS: Record<AltTextContentType, PlaceholderDefinition[]> =
     { key: 'vendor', label: 'Vendor', hint: 'Shopify vendor / brand, when set' },
     { key: 'shop_name', label: 'Shop name', hint: 'Your store name' },
     { key: 'image_position', label: 'Image number', hint: "The image's position in the gallery" },
-  ],
-  articles: [
-    { key: 'article_title', label: 'Article title', hint: "The article's own title" },
-    { key: 'blog_title', label: 'Blog', hint: 'The blog the article belongs to' },
-    { key: 'shop_name', label: 'Shop name', hint: 'Your store name' },
   ],
 };
 
@@ -109,14 +103,6 @@ export type AltTextConfig = Record<AltTextContentType, AltTextTypeConfig>;
 export const DEFAULT_ALT_TEXT_CONFIG: AltTextConfig = {
   products: {
     template: '{{product_title}} - {{shop_name}}',
-    characterLimit: 125,
-    autoFormat: 'sentence',
-    skipExisting: true,
-    removeDuplicateWords: true,
-    autoGenerate: false,
-  },
-  articles: {
-    template: '{{article_title}} - {{shop_name}}',
     characterLimit: 125,
     autoFormat: 'sentence',
     skipExisting: true,
@@ -183,23 +169,10 @@ export function validateTypeConfig(contentType: AltTextContentType, config: AltT
       if (unknown.length > 0) {
         // Named individually: "unknown placeholder" without saying which one leaves the merchant
         // hunting through their own template.
-        const known = new Set(
-          ALT_TEXT_CONTENT_TYPES.flatMap((type) => (type === contentType ? [] : placeholderKeys(type))),
-        );
-        const wrongType = unknown.filter((key) => known.has(key));
-        const nonexistent = unknown.filter((key) => !known.has(key));
-        if (nonexistent.length > 0) {
-          issues.push({
-            field: 'template',
-            message: `Rankvora AI has no data for ${nonexistent.map((key) => `{{${key}}}`).join(', ')}.`,
-          });
-        }
-        if (wrongType.length > 0) {
-          issues.push({
-            field: 'template',
-            message: `${wrongType.map((key) => `{{${key}}}`).join(', ')} is not available for ${contentType}.`,
-          });
-        }
+        issues.push({
+          field: 'template',
+          message: `Rankvora AI has no data for ${unknown.map((key) => `{{${key}}}`).join(', ')}.`,
+        });
       }
     }
   }
@@ -235,8 +208,6 @@ export interface AltTextContext {
   product_title?: string | null;
   product_type?: string | null;
   vendor?: string | null;
-  article_title?: string | null;
-  blog_title?: string | null;
   shop_name?: string | null;
   image_position?: number | null;
 }

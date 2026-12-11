@@ -20,6 +20,8 @@ import { getFixContext } from './fixability.service.js';
 import { fieldRuleForFinding, resolveManualTarget } from './ai-fix.service.js';
 import { automationConsentFor, writeIsPermitted } from './onboarding.service.js';
 import { judgeProtectedPath, protectedPathsFor, readResourcePath } from './protected-paths.service.js';
+import { fieldTargetKey, readFieldValues } from './fix-values.service.js';
+import { describeError } from '../lib/logger.js';
 
 /**
  * ─── Applying an approved fix to the merchant's store ────────────────
@@ -112,6 +114,12 @@ const SEO_INPUT_KEY: Partial<Record<FixableField, 'title' | 'description'>> = {
   'seo.title': 'title',
   'seo.description': 'description',
 };
+
+/**
+ * Marks an applied row whose `currentValue` was read from the field itself just before the write, so
+ * undo and history can say so. A row without it holds what the analysis had recorded.
+ */
+export const PREVIOUS_VALUE_READ = 'Previous value read from your store just before saving.';
 
 /** The GraphQL type name behind each page-like resource kind, for rebuilding a gid. */
 const GID_TYPE: Record<SeoResourceType, string> = {
@@ -207,10 +215,45 @@ const PRODUCT_MEDIA_MUTATION = `
   }
 `;
 
+const METAFIELD_DELETE_MUTATION = `
+  mutation RankvoraClearSeoMetafield($metafields: [MetafieldIdentifierInput!]!) {
+    metafieldsDelete(metafields: $metafields) {
+      deletedMetafields { key }
+      userErrors { field message }
+    }
+  }
+`;
+
 /** The product an image belongs to, as a gid, or null when the stored image reference is malformed. */
-function imageProductGid(resourceId: string): string | null {
+export function imageProductGid(resourceId: string): string | null {
   const ids = parseProductImageId(resourceId);
   return ids ? `gid://shopify/Product/${ids.productId}` : null;
+}
+
+/**
+ * Puts a field back to what it held before a fix, including back to empty.
+ *
+ * An empty page or article listing is the ABSENCE of its metafield — Shopify refuses a blank
+ * metafield value — so the metafield is deleted. Products, collections and image alt text take an
+ * empty string.
+ */
+export async function restoreField(
+  client: ShopifyClient,
+  resourceType: FixableResourceType,
+  resourceId: string,
+  field: FixableField,
+  previous: string,
+): Promise<{ ok: true } | { ok: false; detail: string }> {
+  const key = METAFIELD_KEY[field];
+  if (previous === '' && key && (resourceType === 'page' || resourceType === 'article')) {
+    return runMutation(client, {
+      query: METAFIELD_DELETE_MUTATION,
+      variables: { metafields: [{ ownerId: toGid(resourceType, resourceId), namespace: SEO_METAFIELD_NAMESPACE, key }] },
+      root: 'metafieldsDelete',
+      errorKey: 'userErrors',
+    });
+  }
+  return writeField(client, resourceType, resourceId, field, previous);
 }
 
 /**
@@ -373,6 +416,8 @@ export async function applyApprovedProposals(
 
   const results: ApplyResult[] = [];
   let client: ShopifyClient | null = null;
+  // What each field holds before this request writes it: what an undo puts back.
+  let held = new Map<string, string>();
   // The rule each finding's values are judged by, read once per finding in this request.
   const fieldRules = new Map<number, FieldRule>();
 
@@ -428,7 +473,7 @@ export async function applyApprovedProposals(
     if (!fieldRules.has(row.findingId)) fieldRules.set(row.findingId, (await fieldRuleForFinding(row.findingId, field)) ?? rule);
     const check = validateProposedValue(fieldRules.get(row.findingId) ?? rule, intended, row.currentValue);
     if (!check.ok) {
-      await markFailed(row.id, check.detail);
+      await markFailed(row.id, check.detail, userId);
       results.push({ proposalId: row.id, resourceRef: ref(row), status: 'failed', detail: check.detail });
       continue;
     }
@@ -441,6 +486,12 @@ export async function applyApprovedProposals(
         const detail = error instanceof Error ? error.message : 'Could not reach Shopify.';
         throw new ApiError(502, detail, 'SHOPIFY_UNAVAILABLE');
       }
+      // Read in one go, before anything is written. A failed read does not stop the fixes: those rows
+      // keep what the analysis recorded, and are marked as such by the missing statusDetail.
+      held = await readFieldValues(client, rows).catch((error: unknown) => {
+        console.warn(`[scorelo-fix] could not read the fields before saving (store ${storeId}): ${describeError(error)}`);
+        return new Map<string, string>();
+      });
     }
 
     // THE PROTECTED-PAGES GATE, immediately before the write and after everything that could
@@ -464,22 +515,26 @@ export async function applyApprovedProposals(
       // `proposedValue` is overwritten with what was ACTUALLY written, so the row is a record of
       // the change rather than of the suggestion that preceded it. Without this, a merchant who
       // edited the draft would later read the model's original wording as though it were live.
+      const before = held.get(fieldTargetKey(row));
       await db
         .update(aiFixProposals)
         .set({
           status: 'applied',
-          statusDetail: null,
+          statusDetail: before === undefined ? null : PREVIOUS_VALUE_READ,
+          ...(before === undefined ? {} : { currentValue: before }),
           proposedValue: check.value,
           decidedAt: new Date(),
           decidedBy: userId,
         })
         .where(eq(aiFixProposals.id, row.id));
+      // A second row for the same field in this request replaces what was just written, not what was there before it.
+      held.set(fieldTargetKey(row), check.value);
       results.push({ proposalId: row.id, resourceRef: ref(row), status: 'applied' });
       // The resource and the field, never the value — a log is read by more people than the
       // database is, and a proposed value can quote merchant copy.
       console.log(`[scorelo-fix] applied ${field} to ${row.resourceType} (store ${storeId})`);
     } else {
-      await markFailed(row.id, outcome.detail);
+      await markFailed(row.id, outcome.detail, userId);
       results.push({ proposalId: row.id, resourceRef: ref(row), status: 'failed', detail: outcome.detail });
       console.warn(`[scorelo-fix] failed ${field} on ${row.resourceType} (store ${storeId}): ${outcome.detail}`);
     }
@@ -579,10 +634,10 @@ async function materializeFixes(
 }
 
 /** Records why a write did not happen, so the UI can show a reason instead of a silent failure. */
-async function markFailed(proposalId: number, detail: string): Promise<void> {
+async function markFailed(proposalId: number, detail: string, userId: number): Promise<void> {
   await db
     .update(aiFixProposals)
-    .set({ status: 'failed', statusDetail: detail.slice(0, 500) })
+    .set({ status: 'failed', statusDetail: detail.slice(0, 500), decidedAt: new Date(), decidedBy: userId })
     .where(eq(aiFixProposals.id, proposalId));
 }
 

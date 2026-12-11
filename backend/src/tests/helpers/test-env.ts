@@ -40,13 +40,17 @@ const TEST_ENVIRONMENT: Record<string, string> = {
   // No test starts a link scan by itself when an audit finishes: a scan requests a real website. The
   // link-scan tests start theirs on purpose, against servers they run themselves.
   LINK_SCAN_AUTO: 'false',
+
+  // A file that does not exist, so the developer's `.env` is never read. Without this, dotenv loads
+  // back every setting removed below, because a removed variable counts as one not yet set.
+  DOTENV_CONFIG_PATH: 'src/tests/helpers/no.env',
 };
 
 for (const [name, value] of Object.entries(TEST_ENVIRONMENT)) process.env[name] = value;
 
 // Real services stay switched off. Removed, not blanked: an empty string is still a value, and a
 // setting written as `process.env.X ?? default` would keep it instead of using its default.
-const REAL_SERVICE_SETTINGS = /^(GOOGLE_|PAGESPEED_|AI_|OPENAI_|GEMINI_|CRAWL_)/;
+const REAL_SERVICE_SETTINGS = /^(GOOGLE_|PAGESPEED_|AI_|OPENAI_|GEMINI_|ANTHROPIC_|PERPLEXITY_|PROMPT_SWEEP_|CRAWL_)/;
 for (const name of Object.keys(process.env)) {
   if (REAL_SERVICE_SETTINGS.test(name)) delete process.env[name];
 }

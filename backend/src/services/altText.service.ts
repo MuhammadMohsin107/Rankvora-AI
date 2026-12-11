@@ -58,7 +58,6 @@ function coerceConfig(raw: unknown): AltTextConfig {
   const stored = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
   return {
     products: coerceTypeConfig(stored.products, DEFAULT_ALT_TEXT_CONFIG.products),
-    articles: coerceTypeConfig(stored.articles, DEFAULT_ALT_TEXT_CONFIG.articles),
   };
 }
 
@@ -98,10 +97,8 @@ function validateConfig(config: AltTextConfig): AltTextValidationError[] {
 /**
  * Saves the whole configuration.
  *
- * Every content type is written together and each one is validated, so a valid Products template
- * can never be persisted alongside an Articles template that would fail — and changing one content
- * type leaves the others exactly as they were, because the caller sends the merged document it
- * loaded.
+ * Every content type is written together and each one is validated, so one valid template can
+ * never be persisted alongside another that would fail.
  */
 export async function saveAltTextConfig(userId: number, raw: unknown, storeId?: number): Promise<AltTextConfigResponse> {
   const resolvedStoreId = await getCurrentStoreId(userId, storeId);

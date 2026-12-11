@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { SearchX } from 'lucide-react';
 import {
   HEALTHY,
   describeIssueUnits,
@@ -14,7 +15,8 @@ import {
 } from '../../../data/seo/subpillar.model';
 import SeverityBadge from './SeverityBadge';
 import BulkFixWorkflow from './BulkFixWorkflow';
-import { card, cardHeader, cardHeadingRow, cardTitle, eyebrow } from './tone';
+import Panel from '../../dashboard/Panel';
+import { severityTone } from '../../dashboard/scoreTone';
 import { scrollChaining } from '../../../lib/scrollChaining';
 import Button from '../../../components/polaris/Button';
 import { SearchField, SelectField } from '../../polaris/fields';
@@ -35,6 +37,8 @@ interface Props {
   bulkFixGenerator?: 'ai' | 'template';
   /** Characters the theme appends to every rendered title, measured by the audit. */
   titleSuffixLength?: number;
+  /** The sub-pillar's slug, so the bulk editor knows the lengths its field allows. */
+  subPillar?: string;
   /**
    * Values saved to the store from outside the table — the investigation drawer — in the order they
    * were confirmed. Shown on their rows exactly as a bulk save is, until the next analysis replaces
@@ -45,8 +49,22 @@ interface Props {
 
 const alignClass = { left: 'text-left', center: 'text-center', right: 'text-right' } as const;
 
+const checkbox = 'h-3.5 w-3.5 cursor-pointer rounded border-surface-300 text-brand-600 focus:ring-brand-500';
+
 /** Rows the table shows before it scrolls inside itself. */
 const VISIBLE_ROWS = 17;
+
+/**
+ * The width a long text column asks for, by how many of them share the table: a modest share of the page
+ * column, so the table fits its card instead of scrolling sideways, and never under a readable width. The
+ * room left over goes to the columns, and the text in them fills it before it is cut off.
+ */
+const textShare = (columns: number) => (
+  columns >= 4 ? 'w-[max(8rem,12cqw)]' : columns === 3 ? 'w-[max(9rem,15cqw)]' : 'w-[max(10rem,22cqw)]'
+);
+
+/** Longer than this, in characters, and a column's text is what decides how wide the table is. */
+const LONG_TEXT = 24;
 
 export default function EvidenceTable({
   evidence,
@@ -60,6 +78,7 @@ export default function EvidenceTable({
   bulkFixMode = 'generic',
   bulkFixGenerator = 'ai',
   titleSuffixLength = 0,
+  subPillar,
   externalUpdates,
 }: Props) {
   const [search, setSearch] = useState('');
@@ -146,6 +165,13 @@ export default function EvidenceTable({
     });
   }, [evidence.columns, evidence.healthyStatus, findings, workingRows]);
 
+  const longColumns = new Set(columns
+    .filter((column) => column.variant !== 'number' && column.variant !== 'status' && workingRows.some((row) => {
+      const value = row.cells[column.key] ?? (column.fallbackKey ? row.cells[column.fallbackKey] : undefined);
+      const second = column.subKey ? row.cells[column.subKey] : undefined;
+      return Math.max(String(value ?? '').length, String(second ?? '').length) > LONG_TEXT;
+    }))
+    .map((column) => column.key));
   const selectedRows = workingRows.filter((row) => selectedIds.includes(row.id));
   // Only rows the audit flagged can be fixed: a healthy row has no finding, so nothing can be drafted
   // or saved for it. Ticking "select all" used to send them too, and they came back as empty boxes.
@@ -234,7 +260,7 @@ export default function EvidenceTable({
     if (column.variant === 'severity') return <SeverityBadge severity={severityForStatus(row.status, findings, evidence.healthyStatus)} />;
     if (column.variant === 'status') {
       const issue = isIssueStatus(row.status, evidence.healthyStatus);
-      return <span className={`text-[12px] ${issue ? 'font-medium text-surface-800' : 'text-surface-400'}`}>{issue ? row.status : '—'}</span>;
+      return <span className={`whitespace-nowrap text-[12px] ${issue ? 'font-medium text-surface-800' : 'text-surface-400'}`}>{issue ? row.status : '—'}</span>;
     }
     if (column.variant === 'action') {
       const finding = findingForRow(row, findings, evidence.healthyStatus);
@@ -252,7 +278,8 @@ export default function EvidenceTable({
 
     const isEmpty = value === '' || value === null || value === undefined;
     const text = isEmpty ? (column.emptyText ?? '—') : String(value);
-    const clamp = column.clamp ?? 'max-w-[18rem]';
+    const long = longColumns.has(column.key);
+    const clamp = long ? '' : column.clamp ?? 'max-w-[18rem]';
     const body = column.variant === 'mono' ? (
       <p className={`${clamp} truncate font-mono text-[11.5px] text-surface-600`} title={text}>{text}</p>
     ) : column.variant === 'number' ? (
@@ -262,62 +289,155 @@ export default function EvidenceTable({
     ) : (
       <p className={`${clamp} truncate text-[12px] ${isEmpty ? 'italic text-surface-400' : 'text-surface-900'}`} title={isEmpty ? undefined : text}>{text}</p>
     );
-    if (sub === undefined || sub === null || sub === '') return body;
-    return <>{body}<p className={`${clamp} truncate text-[10.5px] leading-[1.35] text-surface-400`}>{String(sub)}</p></>;
+    const second = sub !== undefined && sub !== null && sub !== ''
+      ? <p className={`${clamp} truncate text-[10.5px] leading-[1.35] text-surface-400`}>{String(sub)}</p>
+      : null;
+    if (!long) return <>{body}{second}</>;
+    // The outer box asks the table for the column's share; the inner one asks for nothing and fills
+    // whatever the column ends up with.
+    return (
+      <div className={`${textShare(longColumns.size)} min-w-full`}>
+        <div className="w-0 min-w-full">{body}{second}</div>
+      </div>
+    );
+  };
+
+  /** The dot beside a filter: its severity's colour, the same one the findings use. */
+  const filterDot = (status: RowStatus | 'All') => {
+    if (status === 'All') return null;
+    const severity = severityForStatus(status, findings, evidence.healthyStatus);
+    return severity === 'healthy' ? 'bg-viz-good' : severityTone[severity].dot;
   };
 
   return (
-    <section className={`${card} overflow-hidden`} aria-labelledby="sp-evidence-title">
-      <div className={cardHeader}>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className={cardHeadingRow}><p className={eyebrow}>Evidence</p><h2 id="sp-evidence-title" className={cardTitle}>{evidence.title}</h2></div>
-          <p className="text-[11px] text-surface-500">
-            Sample of <span className="font-semibold tabular-nums text-surface-700">{sampleDescription}</span> ·{' '}
-            {issueUnits && issueUnits.length > 0
-              ? <><span className="font-semibold tabular-nums text-surface-700">{describeIssueUnits(issueUnits)}</span> flagged</>
-              : <><span className="font-semibold tabular-nums text-surface-700">{totalIssues.toLocaleString()}</span> flagged store-wide</>}
-          </p>
+    <Panel
+      title={evidence.title}
+      subtitle={(
+        <>
+          Sample of <span className="font-semibold tabular-nums text-surface-700">{sampleDescription}</span> ·{' '}
+          {issueUnits && issueUnits.length > 0
+            ? <><span className="font-semibold tabular-nums text-surface-700">{describeIssueUnits(issueUnits)}</span> flagged</>
+            : <><span className="font-semibold tabular-nums text-surface-700">{totalIssues.toLocaleString()}</span> flagged store-wide</>}
+        </>
+      )}
+    >
+      {/* One row where the card is wide enough: search, the two drop-downs, the issue filters. */}
+      <div className="flex flex-wrap items-center gap-2 px-4 pt-3">
+        <div className="min-w-0 flex-1 basis-52">
+          <SearchField label="Search evidence" placeholder={evidence.searchPlaceholder} value={search} onChange={setSearch} />
         </div>
-        {/* Search, facet, sort and the issue filters share one row from `lg` up: four controls that
-            each fit in 28px have no reason to occupy three stacked bands above the data. */}
-        <div className="mt-2 flex flex-col gap-2 lg:flex-row lg:flex-wrap lg:items-center">
-          <div className="lg:w-56">
-            <SearchField label="Search evidence" placeholder={evidence.searchPlaceholder} value={search} onChange={setSearch} />
+        {evidence.facet && (
+          <div className="w-full @sm:w-44">
+            <SelectField
+              label={evidence.facet.label}
+              labelHidden
+              value={facet}
+              options={['All', ...evidence.facet.values]}
+              optionLabel={(option) => (option === 'All' ? evidence.facet!.allLabel : option)}
+              onChange={setFacet}
+            />
           </div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            {evidence.facet && (
-              <SelectField
-                label={evidence.facet.label}
-                labelHidden
-                value={facet}
-                options={['All', ...evidence.facet.values]}
-                optionLabel={(option) => (option === 'All' ? evidence.facet!.allLabel : option)}
-                onChange={setFacet}
-              />
-            )}
-            {evidence.sorts.length > 0 && (
-              <SelectField
-                label="Sort"
-                labelHidden
-                value={sortKey}
-                options={evidence.sorts.map((option) => option.key)}
-                optionLabel={(key) => evidence.sorts.find((option) => option.key === key)?.label ?? key}
-                onChange={setSortKey}
-              />
-            )}
+        )}
+        {evidence.sorts.length > 0 && (
+          <div className="w-full @sm:w-52">
+            <SelectField
+              label="Sort"
+              labelHidden
+              value={sortKey}
+              options={evidence.sorts.map((option) => option.key)}
+              optionLabel={(key) => evidence.sorts.find((option) => option.key === key)?.label ?? key}
+              onChange={setSortKey}
+            />
           </div>
-          <div className="inline-flex flex-wrap gap-0.5 rounded-md border border-surface-200 bg-surface-100/70 p-0.5" role="group" aria-label="Filter by issue">
-            {statusFilters.map((status) => {
-              const active = statusFilter === status;
-              const count = status === 'All' ? workingRows.length : workingRows.filter((row) => row.status === status).length;
-              return <button key={status} type="button" onClick={() => onStatusFilterChange(status)} aria-pressed={active} className={`inline-flex cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 text-[11.5px] font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 ${active ? 'bg-surface-0 text-surface-950 shadow-[0_1px_2px_var(--c-shadow-md)]' : 'text-surface-500 hover:text-surface-800'}`}>{status}<span className="tabular-nums text-surface-400">{count}</span></button>;
-            })}
-          </div>
+        )}
+        <div className="inline-flex max-w-full flex-wrap gap-0.5 rounded-lg border border-surface-200/70 bg-surface-50 p-0.5" role="group" aria-label="Filter by issue">
+          {statusFilters.map((status) => {
+            const active = statusFilter === status;
+            const count = status === 'All' ? workingRows.length : workingRows.filter((row) => row.status === status).length;
+            const dot = filterDot(status);
+            return (
+              <button
+                key={status}
+                type="button"
+                onClick={() => onStatusFilterChange(status)}
+                aria-pressed={active}
+                className={`inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-0.5 text-[11.5px] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 ${active ? 'bg-surface-0 font-semibold text-surface-950 shadow-[0_1px_2px_var(--c-shadow-md)] ring-1 ring-surface-200' : 'font-medium text-surface-600 hover:text-surface-900'}`}
+              >
+                {dot && <span className={`h-1.5 w-1.5 rounded-full ${dot} ${count === 0 ? 'opacity-40' : ''}`} aria-hidden="true" />}
+                {status}
+                <span className={`tabular-nums ${active ? 'text-surface-500' : 'text-surface-400'}`}>{count}</span>
+              </button>
+            );
+          })}
         </div>
-        {supportsBulkFix && selectedIds.length > 0 && <div className="mt-2 flex flex-col gap-1.5 rounded-md border border-brand-100 bg-brand-50/60 px-2.5 py-1.5 sm:flex-row sm:items-center sm:justify-between"><span className="text-[11.5px] font-semibold text-brand-800">{selectedIds.length} selected</span><div className="flex flex-wrap gap-1.5"><Button variant="primary" onClick={() => setIsBulkFixOpen(true)} disabled={fixableRows.length === 0}>Generate fixes{fixableRows.length !== selectedIds.length ? ` (${fixableRows.length})` : ''}</Button><Button variant="ghost" onClick={() => setSelectedIds([])}>Deselect all</Button></div></div>}
       </div>
 
-      {visible.length === 0 ? <div className="px-4 py-8 text-center"><p className="text-[13px] font-semibold text-surface-900">No matches</p><p className="mt-0.5 text-[11.5px] text-surface-500">Clear the search or pick another issue.</p></div> : <div ref={setTableScroll} style={tableMaxHeight ? { maxHeight: tableMaxHeight } : undefined} className="overflow-auto [scrollbar-color:var(--c-surface-300)_transparent] [scrollbar-width:thin]"><table className="table-compact w-full"><caption className="sr-only">{evidence.caption}</caption><thead className="border-b border-surface-200 bg-surface-0 [&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:bg-surface-0 [&_th]:shadow-[inset_0_-1px_0_var(--c-surface-200)]"><tr>{supportsBulkFix && <th scope="col" className="w-9"><input type="checkbox" checked={allVisibleSelected} ref={(element) => { if (element) element.indeterminate = someVisibleSelected; }} onChange={toggleVisibleSelection} aria-label="Select visible rows" className="h-3.5 w-3.5 cursor-pointer rounded border-surface-300 text-brand-600 focus:ring-brand-500" /></th>}{columns.map((column) => <th key={column.key} scope="col" className={alignClass[column.align ?? 'left']}>{column.header}</th>)}</tr></thead><tbody className="divide-y divide-surface-200">{visible.map((row) => <tr key={row.id} className="transition-colors hover:bg-surface-50">{supportsBulkFix && <td><input type="checkbox" checked={selectedIds.includes(row.id)} onChange={() => toggleRowSelection(row.id)} aria-label={`Select ${String(row.cells.url ?? row.id)}`} className="h-3.5 w-3.5 cursor-pointer rounded border-surface-300 text-brand-600 focus:ring-brand-500" /></td>}{columns.map((column) => <td key={column.key} className={alignClass[column.align ?? 'left']}>{renderCell(row, column)}</td>)}</tr>)}</tbody></table></div>}
+      {supportsBulkFix && selectedIds.length > 0 && (
+        <div className="mx-4 mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-brand-200 bg-brand-50/60 px-2.5 py-1.5">
+          <span className="text-[11.5px] font-semibold text-brand-800">{selectedIds.length} selected</span>
+          <div className="flex flex-wrap gap-1.5">
+            <Button variant="primary" onClick={() => setIsBulkFixOpen(true)} disabled={fixableRows.length === 0}>
+              {`Generate fixes${fixableRows.length !== selectedIds.length ? ` (${fixableRows.length})` : ''}`}
+            </Button>
+            <Button variant="ghost" onClick={() => setSelectedIds([])}>Deselect all</Button>
+          </div>
+        </div>
+      )}
+
+      {visible.length === 0 ? (
+        <div className="flex flex-col items-center px-4 py-8 text-center">
+          <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-surface-100 text-surface-600" aria-hidden="true">
+            <SearchX size={18} />
+          </span>
+          <p className="mt-2.5 text-[13px] font-semibold text-surface-950">No matches</p>
+          <p className="mt-1 text-[12px] text-surface-600">Clear the search or pick another issue.</p>
+        </div>
+      ) : (
+        <div
+          ref={setTableScroll}
+          style={tableMaxHeight ? { maxHeight: tableMaxHeight } : undefined}
+          className="mt-3 overflow-auto rounded-b-xl [scrollbar-color:var(--c-surface-300)_transparent] [scrollbar-width:thin]"
+        >
+          <table className="table-compact w-full [&_td:first-child]:pl-4 [&_td:last-child]:pr-4 [&_th:first-child]:pl-4 [&_th:last-child]:pr-4">
+            <caption className="sr-only">{evidence.caption}</caption>
+            <thead className="[&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:whitespace-nowrap [&_th]:bg-surface-0 [&_th]:shadow-[inset_0_-1px_0_var(--c-surface-200)]">
+              <tr>
+                {supportsBulkFix && (
+                  <th scope="col" className="w-9">
+                    <input
+                      type="checkbox"
+                      checked={allVisibleSelected}
+                      ref={(element) => { if (element) element.indeterminate = someVisibleSelected; }}
+                      onChange={toggleVisibleSelection}
+                      aria-label="Select visible rows"
+                      className={checkbox}
+                    />
+                  </th>
+                )}
+                {columns.map((column) => <th key={column.key} scope="col" className={alignClass[column.align ?? 'left']}>{column.header}</th>)}
+              </tr>
+            </thead>
+            <tbody>
+              {visible.map((row) => (
+                <tr key={row.id} className="h-9 border-b border-surface-200/60 transition-colors last:border-0 hover:bg-surface-50">
+                  {supportsBulkFix && (
+                    <td>
+                      <input
+                        type="checkbox"
+                        checked={selectedIds.includes(row.id)}
+                        onChange={() => toggleRowSelection(row.id)}
+                        aria-label={`Select ${String(row.cells.url ?? row.id)}`}
+                        className={checkbox}
+                      />
+                    </td>
+                  )}
+                  {columns.map((column) => <td key={column.key} className={alignClass[column.align ?? 'left']}>{renderCell(row, column)}</td>)}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
       {supportsBulkFix && isBulkFixOpen && (
         <BulkFixWorkflow
           rows={fixableRows}
@@ -325,6 +445,7 @@ export default function EvidenceTable({
           mode={bulkFixMode}
           generator={bulkFixGenerator}
           titleSuffixLength={titleSuffixLength}
+          subPillar={subPillar}
           // Resolved here rather than inside the workflow: this component already owns the
           // row→finding mapping (it is what the Investigate button uses), and AI planning is
           // scoped to a finding, so the selection has to carry which finding each row came from.
@@ -337,6 +458,6 @@ export default function EvidenceTable({
           onApply={applyUpdates}
         />
       )}
-    </section>
+    </Panel>
   );
 }

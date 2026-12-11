@@ -8,8 +8,8 @@ import {
 
 /**
  * Shape validation only — the request must be a well-formed configuration document before the
- * service looks at it. The MEANING of a template (unknown placeholders, malformed braces, a
- * placeholder belonging to another content type) is judged in lib/alt-text/template.ts, so the
+ * service looks at it. The MEANING of a template (unknown placeholders, malformed braces) is
+ * judged in lib/alt-text/template.ts, so the
  * rules validation applies at the edge and the rules a save applies are provably the same ones.
  */
 
@@ -25,7 +25,9 @@ const typeConfigSchema = z.object({
 export const altTextConfigSchema = z.object({
   config: z.object({
     products: typeConfigSchema,
-    articles: typeConfigSchema,
+    // Sent by a page loaded before the Articles tab was removed. Accepted so that save still
+    // works, and not stored.
+    articles: z.unknown().optional(),
   }).strict(),
 }).strict();
 

@@ -1,0 +1,51 @@
+{%- comment -%}
+  Rankvora AI schema. Reads the configuration the app publishes to its own metafield
+  (rankvora.schema) and prints one JSON-LD script for each enabled type that fits this page.
+  Prints nothing when nothing is published.
+{%- endcomment -%}
+{%- assign config = app.metafields.rankvora.schema.value -%}
+{%- if config and config.templates.size > 0 -%}
+  {%- liquid
+    assign page_context = ''
+    case request.page_type
+      when 'product'
+        assign page_context = 'product'
+      when 'collection'
+        assign page_context = 'collection'
+      when 'page'
+        assign page_context = 'page'
+      when 'article'
+        assign page_context = 'article'
+      when 'index'
+        assign page_context = 'shop'
+    endcase
+  -%}
+  {%- for template in config.templates -%}
+    {%- if template.context == page_context -%}
+      {%- capture members -%}
+        {%- for node in template.props -%}
+          {%- capture printed -%}
+            {%- render 'rankvora-property', node: node, product: product, collection: collection, page: page, article: article, blog: blog -%}
+          {%- endcapture -%}
+          {%- if printed != blank -%},{{ node.k | json | replace: '<', '\u003c' }}:{{ printed }}{%- endif -%}
+        {%- endfor -%}
+      {%- endcapture -%}
+      {%- if members != blank -%}
+<script type="application/ld+json" data-rankvora="{{ template.type | escape }}">{"@context":"https://schema.org","@type":{{ template.type | json }}{{ members }}}</script>
+      {%- endif -%}
+    {%- endif -%}
+  {%- endfor -%}
+{%- endif -%}
+
+{% schema %}
+{
+  "name": "Rankvora AI schema",
+  "target": "head",
+  "settings": [
+    {
+      "type": "paragraph",
+      "content": "Prints the structured data you configure in Rankvora AI. Change types and fields in the app, then publish there."
+    }
+  ]
+}
+{% endschema %}

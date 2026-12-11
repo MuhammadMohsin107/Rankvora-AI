@@ -1,8 +1,8 @@
 /**
  * ─── What the merchant told us about their business ──────────────────
  *
- * Guided setup collects a brand name, industries, a one-line description and the language content
- * is written in. This is where those answers become part of the prompt that drafts titles and
+ * Guided setup collects a brand name, industries, a one-line description, the search terms the
+ * merchant wants to be found for and the language content is written in. This is where those answers become part of the prompt that drafts titles and
  * descriptions — which is the only reason to ask for them. Answers that never reached a draft
  * would be a questionnaire.
  *
@@ -17,6 +17,8 @@ export interface BusinessContext {
   sells: string | null;
   /** A locale code ("en", "fr-CA"), exactly as setup stored it. */
   contentLanguage: string | null;
+  /** The search terms the merchant chose in setup. Absent or empty when they chose none. */
+  targetKeywords?: string[];
 }
 
 export const EMPTY_BUSINESS_CONTEXT: BusinessContext = {
@@ -24,6 +26,7 @@ export const EMPTY_BUSINESS_CONTEXT: BusinessContext = {
   industries: [],
   sells: null,
   contentLanguage: null,
+  targetKeywords: [],
 };
 
 /** One line of merchant free text, kept to a single line and a sensible length before it enters a prompt. */
@@ -61,6 +64,9 @@ export function businessContextLines(context: BusinessContext | undefined): stri
 
   const sells = oneLine(context.sells, 300);
   if (sells) lines.push(`What the store sells (in the merchant's words): ${sells}`);
+
+  const keywords = (context.targetKeywords ?? []).map((keyword) => oneLine(keyword, 60)).filter(Boolean).slice(0, 10);
+  if (keywords.length > 0) lines.push(`Target search terms the merchant chose: ${keywords.join(', ')}`);
 
   const language = languageName(context.contentLanguage);
   if (language) lines.push(`Write in: ${language}. Every value you return must be written in ${language}.`);

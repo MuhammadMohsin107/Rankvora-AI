@@ -6,6 +6,7 @@ import { env } from '../config/env.js';
 import { hasStoreDataSource } from '../audit-engine/store-data/index.js';
 import { pillarLabel } from '../lib/report-labels.js';
 import { describeError } from '../lib/logger.js';
+import { auditedShopOf, auditsOfShop, connectedShopOf, engineAuditsOf } from './audit.service.js';
 import { NOTIFICATION_LINKS, largestPillarMove, pillarScores, safeNotificationLink, type PillarMove } from './notification.service.js';
 
 /**
@@ -25,6 +26,11 @@ import { NOTIFICATION_LINKS, largestPillarMove, pillarScores, safeNotificationLi
  * severity-then-reach order the Fix Center's priority list uses. Only engine audits count: a seeded
  * development fixture is not a measurement of this store. A store that has never been analysed
  * gets no summary at all, because there is nothing true to summarise.
+ *
+ * ONE SHOP. A store keeps its history across Disconnect, and another shop can then be connected. A
+ * summary reads only the audits of the shop its newest audit read, and when that is not the shop
+ * connected now there is none to write until the connected shop is analysed — the dashboard's rule
+ * (assertAuditOfConnectedShop).
  *
  * ONCE PER WEEK, TRACKED ON THE STORE. `stores.weekly_summary_at` records when the last one was
  * written. It cannot be derived from the notifications table: a merchant can delete the notice,
@@ -92,7 +98,7 @@ export function isWeeklySummaryDue(lastWrittenAt: Date | null, now: Date, timeZo
 export interface WeeklySummaryInput {
   /** Engine audits whose run falls in the seven days before now. */
   auditsThisWeek: number;
-  /** The store's newest engine audit, whenever it ran. Null when it has never been analysed. */
+  /** The newest engine audit, whenever it ran. Null when the connected shop has none to report. */
   latest: { overallScore: number; runAt: Date } | null;
   /** The newest engine audit from BEFORE the week — what the week is measured against. */
   baseline: { overallScore: number } | null;
@@ -182,15 +188,6 @@ export function weeklySummaryCopy(input: WeeklySummaryInput): WeeklySummaryCopy 
 /** Reads everything a store's summary is written from, for the seven days before `now`. */
 export async function collectWeeklySummaryInput(storeId: number, timeZone: string, now: Date): Promise<WeeklySummaryInput> {
   const weekStart = new Date(now.getTime() - WEEK_MS);
-  const engineAudits = and(eq(audits.storeId, storeId), eq(audits.source, 'engine'));
-  const auditColumns = { id: audits.id, overallScore: audits.overallScore, runAt: audits.runAt };
-
-  const [[latest], [baseline], [week]] = await Promise.all([
-    db.select(auditColumns).from(audits).where(engineAudits).orderBy(desc(audits.runAt), desc(audits.id)).limit(1),
-    db.select(auditColumns).from(audits).where(and(engineAudits, lt(audits.runAt, weekStart))).orderBy(desc(audits.runAt), desc(audits.id)).limit(1),
-    db.select({ value: count() }).from(audits).where(and(engineAudits, gte(audits.runAt, weekStart))),
-  ]);
-
   const empty: WeeklySummaryInput = {
     auditsThisWeek: 0,
     latest: null,
@@ -200,7 +197,21 @@ export async function collectWeeklySummaryInput(storeId: number, timeZone: strin
     topFinding: null,
     timeZone,
   };
+
+  const [[latest], connected] = await Promise.all([
+    db.select().from(audits).where(engineAuditsOf(storeId)).orderBy(desc(audits.runAt), desc(audits.id)).limit(1),
+    connectedShopOf(storeId),
+  ]);
   if (!latest) return empty;
+  const shop = auditedShopOf(latest);
+  if (shop && connected && shop !== connected) return empty;
+
+  const sameShop = and(engineAuditsOf(storeId), auditsOfShop(shop));
+  const [[baseline], [week]] = await Promise.all([
+    db.select({ id: audits.id, overallScore: audits.overallScore }).from(audits)
+      .where(and(sameShop, lt(audits.runAt, weekStart))).orderBy(desc(audits.runAt), desc(audits.id)).limit(1),
+    db.select({ value: count() }).from(audits).where(and(sameShop, gte(audits.runAt, weekStart))),
+  ]);
 
   const auditsThisWeek = week?.value ?? 0;
   const openFindings = and(eq(findings.auditId, latest.id), inArray(findings.status, OPEN_STATUSES));
@@ -287,7 +298,7 @@ export interface WeeklySummarySweep {
   considered: number;
   /** Summaries actually written this sweep. */
   written: number;
-  /** Due, but not written — no live connection, never analysed, claimed elsewhere, or an error. */
+  /** Due, but not written — no live connection, no analysis of the connected shop, claimed elsewhere, or an error. */
   skipped: number;
 }
 

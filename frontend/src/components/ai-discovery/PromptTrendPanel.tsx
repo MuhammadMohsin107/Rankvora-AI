@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AlertCircle, Loader2, MessageSquare } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { AlertCircle, Loader2 } from 'lucide-react';
 import { fetchPromptHistory, type PromptHistory } from '../../data/aiDiscovery.repository';
 import { ApiError } from '../../lib/api';
 import { AI_DISCOVERY_SETUP_ID } from './AiDiscoverySetupPanel';
-import { cardClass } from '../dashboard/scoreTone';
+import Panel from '../dashboard/Panel';
 import { Button, MetricTile, StatusBadge } from '../workflows/WorkflowPrimitives';
 
 /**
@@ -126,13 +127,13 @@ function TrendChart({ history }: { history: PromptHistory }) {
  * instead of guessing at a fifth reason.
  */
 function EmptyReason({ history }: { history: PromptHistory }) {
-  const line = 'text-[12.5px] leading-[1.5] text-surface-600';
+  const line = 'text-[12px] leading-relaxed text-surface-600';
   // The setup panel is further down this same page, so the link scrolls to it.
   const settings = (
     <button
       type="button"
       onClick={() => document.getElementById(AI_DISCOVERY_SETUP_ID)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
-      className="font-medium text-brand-600 hover:text-brand-700"
+      className="cursor-pointer font-semibold text-brand-700 hover:underline"
     >
       Prompt tracking
     </button>
@@ -141,8 +142,7 @@ function EmptyReason({ history }: { history: PromptHistory }) {
   if (!history.aiConfigured) {
     return (
       <p className={line}>
-        No AI provider configured. An operator must set{' '}
-        <code className="font-mono text-[11.5px] text-surface-800">AI_PROVIDER</code> and its API key.
+        No assistant is set up. An operator must add an API key for ChatGPT, Gemini, Claude or Perplexity.
       </p>
     );
   }
@@ -190,49 +190,43 @@ export default function PromptTrendPanel() {
 
   useEffect(() => { void load(); }, [load]);
 
-  return (
-    <section className={cardClass} aria-labelledby="prompt-trend-title">
-      <div className="flex flex-wrap items-start justify-between gap-2.5 border-b border-surface-100 px-3 py-2">
-        <div className="min-w-0">
-          <h2 id="prompt-trend-title" className="flex items-center gap-1.5 text-[15px] font-semibold tracking-tight text-surface-950">
-            <MessageSquare size={15} className="text-brand-500" />
-            Assistant mentions
-          </h2>
-        </div>
-        {history && history.totalSamples > 0 && (
-          <StatusBadge label={`Last ${history.days} days`} tone="neutral" />
-        )}
-      </div>
+  const th = 'py-1.5 pr-2 font-medium last:pr-0';
+  const headRow = 'whitespace-nowrap border-b border-surface-200 text-[11px] text-surface-500';
+  const bodyRow = 'border-b border-surface-200/60 last:border-0';
 
+  return (
+    <Panel
+      title="Assistant mentions"
+      subtitle="How often AI assistants name your brand when asked your tracked questions."
+      actions={history && history.totalSamples > 0 && <StatusBadge label={`Last ${history.days} days`} tone="neutral" />}
+    >
       {loading && (
-        <div className="flex items-center gap-2 px-3 py-4 text-[12.5px] text-surface-500">
-          <Loader2 size={14} className="animate-spin" />
+        <div className="flex items-center gap-2 px-4 pb-4 pt-3 text-[12px] text-surface-500">
+          <Loader2 size={14} className="animate-spin motion-reduce:animate-none" />
           Loading…
         </div>
       )}
 
       {!loading && error && (
-        <div className="px-3 py-3.5">
-          <div className="flex items-start gap-2">
-            <AlertCircle size={15} className="mt-0.5 flex-shrink-0 text-warning-600" />
-            <div>
-              <p className="text-[12.5px] leading-[1.5] text-surface-700">{error}</p>
-              <div className="mt-2.5"><Button variant="secondary" onClick={() => void load()}>Retry</Button></div>
-            </div>
+        <div className="flex items-start gap-2 px-4 pb-4 pt-3">
+          <AlertCircle size={15} className="mt-0.5 flex-shrink-0 text-warning-700" />
+          <div>
+            <p className="text-[12px] leading-relaxed text-surface-700">{error}</p>
+            <div className="mt-2"><Button variant="secondary" onClick={() => void load()}>Retry</Button></div>
           </div>
         </div>
       )}
 
       {/* Never checked is not zero. A store that has run no sweep gets this, not a flat line. */}
       {!loading && !error && history && history.totalSamples === 0 && (
-        <div className="px-3 py-3.5">
+        <div className="px-4 pb-4 pt-3">
           <EmptyReason history={history} />
         </div>
       )}
 
       {!loading && !error && history && history.totalSamples > 0 && (
-        <>
-          <div className="grid grid-cols-2 gap-2.5 px-3 py-2.5 lg:grid-cols-3">
+        <div className="space-y-3 px-4 pb-4 pt-3">
+          <div className="grid grid-cols-2 gap-2 @2xl:grid-cols-3">
             <MetricTile
               label="Mention rate"
               value={history.overallRate === null ? '—' : formatPercent(history.overallRate)}
@@ -254,33 +248,36 @@ export default function PromptTrendPanel() {
             <MetricTile label="Questions tracked" value={String(history.queries.length)} detail={`${history.queries.filter((query) => query.active).length} active`} />
           </div>
 
+          {/* The chart scales with its width, so its width is capped to keep its labels at text size. */}
           {history.series.length > 0 && (
-            <div className="border-t border-surface-100 px-3 py-2.5">
-              <TrendChart history={history} />
+            <div className="rounded-lg border border-surface-200 px-2.5 py-2">
+              <div className="mx-auto max-w-[640px]">
+                <TrendChart history={history} />
+              </div>
             </div>
           )}
 
-          <div className="border-t border-surface-100 overflow-x-auto">
-            <table className="w-full text-left">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-[12px]">
               <thead>
-                <tr className="border-b border-surface-100 text-[10.5px] font-semibold uppercase tracking-[0.1em] text-surface-500">
-                  <th className="px-3 py-1.5">Question</th>
-                  <th className="px-3 py-1.5 text-right">Mentioned</th>
-                  <th className="px-3 py-1.5 text-right">Rate</th>
-                  <th className="px-3 py-1.5 text-right">Last checked</th>
+                <tr className={headRow}>
+                  <th scope="col" className={th}>Question</th>
+                  <th scope="col" className={`${th} text-right`}>Mentioned</th>
+                  <th scope="col" className={`${th} text-right`}>Rate</th>
+                  <th scope="col" className={`${th} text-right`}>Last checked</th>
                 </tr>
               </thead>
               <tbody>
                 {history.queries.map((query) => (
-                  <tr key={query.queryId} className="border-b border-surface-50 last:border-0">
-                    <td className="px-3 py-1.5">
-                      <span className="text-[12.5px] text-surface-900">{query.query}</span>
-                      {!query.active && <span className="ml-1.5 text-[11px] text-surface-400">paused</span>}
+                  <tr key={query.queryId} className={bodyRow}>
+                    <td className="py-1.5 pr-2">
+                      <span className="text-surface-900">{query.query}</span>
+                      {!query.active && <span className="ml-1.5 text-[11px] text-surface-500">paused</span>}
                     </td>
-                    <td className="px-3 py-1.5 text-right text-[12.5px] tabular-nums text-surface-600">
+                    <td className="py-1.5 pr-2 text-right tabular-nums text-surface-600">
                       {query.mentions} / {query.samples}
                     </td>
-                    <td className="px-3 py-1.5 text-right text-[12.5px] tabular-nums">
+                    <td className="py-1.5 pr-2 text-right tabular-nums">
                       {/* Never checked → em dash. Too few samples → the rate with a caveat, never a
                           bare number that would be read as settled. */}
                       {query.rate === null ? (
@@ -288,10 +285,10 @@ export default function PromptTrendPanel() {
                       ) : query.provisional ? (
                         <span className="text-surface-500">{formatPercent(query.rate)} <span className="text-[10.5px]">(gathering)</span></span>
                       ) : (
-                        <span className="text-surface-800">{formatPercent(query.rate)}</span>
+                        <span className="text-surface-900">{formatPercent(query.rate)}</span>
                       )}
                     </td>
-                    <td className="px-3 py-1.5 text-right text-[11.5px] tabular-nums text-surface-500">
+                    <td className="py-1.5 text-right text-[11px] tabular-nums text-surface-500">
                       {query.lastCheckedAt ? new Date(query.lastCheckedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '—'}
                     </td>
                   </tr>
@@ -304,17 +301,15 @@ export default function PromptTrendPanel() {
               Rendered only when answers actually carried a comparison set. Without one there is no
               standing: "first of one" is the absence of a comparison, not a win. */}
           {history.ranking.configured ? (
-            <div className="border-t border-surface-100">
-              <div className="flex flex-wrap items-baseline justify-between gap-2 px-3 pt-2.5">
-                <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-surface-500">
-                  Competitor standing
-                </p>
+            <div className="space-y-2 border-t border-surface-200/70 pt-3">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h3 className="text-[12px] font-semibold text-surface-950">Competitor standing</h3>
                 <p className="text-[11px] tabular-nums text-surface-500">
                   across {history.ranking.rankedAnswers.toLocaleString()} answers
                 </p>
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5 px-3 py-2 lg:grid-cols-4">
+              <div className="grid grid-cols-2 gap-2 @2xl:grid-cols-4">
                 <MetricTile
                   label="Average placement"
                   value={
@@ -342,25 +337,25 @@ export default function PromptTrendPanel() {
               </div>
 
               {history.ranking.competitors.length > 0 ? (
-                <div className="overflow-x-auto border-t border-surface-100">
-                  <table className="w-full text-left">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-[12px]">
                     <thead>
-                      <tr className="border-b border-surface-100 text-[10.5px] font-semibold uppercase tracking-[0.1em] text-surface-500">
-                        <th className="px-3 py-1.5">Competitor</th>
-                        <th className="px-3 py-1.5 text-right">Named in</th>
-                        <th className="px-3 py-1.5 text-right">Ahead of you</th>
-                        <th className="px-3 py-1.5 text-right">Named, you weren’t</th>
+                      <tr className={headRow}>
+                        <th scope="col" className={th}>Competitor</th>
+                        <th scope="col" className={`${th} text-right`}>Named in</th>
+                        <th scope="col" className={`${th} text-right`}>Ahead of you</th>
+                        <th scope="col" className={`${th} text-right`}>Named, you weren’t</th>
                       </tr>
                     </thead>
                     <tbody>
                       {history.ranking.competitors.map((competitor) => (
-                        <tr key={competitor.term} className="border-b border-surface-50 last:border-0">
-                          <td className="px-3 py-1.5 text-[12.5px] text-surface-900">{competitor.term}</td>
-                          <td className="px-3 py-1.5 text-right text-[12.5px] tabular-nums text-surface-800">
+                        <tr key={competitor.term} className={bodyRow}>
+                          <td className="py-1.5 pr-2 text-surface-900">{competitor.term}</td>
+                          <td className="py-1.5 pr-2 text-right tabular-nums text-surface-900">
                             {competitor.named} of {history.ranking.rankedAnswers}
                           </td>
-                          <td className="px-3 py-1.5 text-right text-[12.5px] tabular-nums text-surface-600">{competitor.aheadOfUs}</td>
-                          <td className={`px-3 py-1.5 text-right text-[12.5px] tabular-nums ${competitor.namedWithoutUs > 0 ? 'text-critical-700' : 'text-surface-600'}`}>
+                          <td className="py-1.5 pr-2 text-right tabular-nums text-surface-600">{competitor.aheadOfUs}</td>
+                          <td className={`py-1.5 text-right tabular-nums ${competitor.namedWithoutUs > 0 ? 'text-viz-critical-ink' : 'text-surface-600'}`}>
                             {competitor.namedWithoutUs}
                           </td>
                         </tr>
@@ -370,22 +365,26 @@ export default function PromptTrendPanel() {
                 </div>
               ) : (
                 // A real result: the comparison set existed and none of them were named.
-                <p className="border-t border-surface-100 px-3 py-2.5 text-[12px] leading-[1.5] text-surface-600">
+                <p className="text-[12px] leading-relaxed text-surface-600">
                   No listed competitor was named in any answer.
                 </p>
               )}
             </div>
           ) : (
-            <p className="border-t border-surface-100 px-3 py-2.5 text-[12px] leading-[1.5] text-surface-600">
-              No competitors set up. Add competitor domains in guided setup to see your standing.
+            <p className="border-t border-surface-200/70 pt-3 text-[12px] leading-relaxed text-surface-600">
+              No competitors set up.{' '}
+              <Link to="/research?view=competitors" className="font-semibold text-brand-700 hover:underline">
+                Add competitor websites
+              </Link>{' '}
+              to see your standing.
             </p>
           )}
 
-          <p className="border-t border-surface-100 px-3 py-1.5 text-[11px] leading-[1.5] text-surface-500">
+          <p className="text-[11px] leading-relaxed text-surface-500">
             Hollow points have fewer than {history.minSamples} samples.
           </p>
-        </>
+        </div>
       )}
-    </section>
+    </Panel>
   );
 }

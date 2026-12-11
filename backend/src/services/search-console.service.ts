@@ -212,6 +212,62 @@ async function queryDimension(
   );
 }
 
+/** One `searchAnalytics.query` request, for readers that need their own dimensions or filters. */
+export interface SearchAnalyticsRequest {
+  startDate: string;
+  endDate: string;
+  dimensions: Array<'query' | 'date'>;
+  /** Only the queries matching this RE2 pattern (Search Console allows 4,096 characters). */
+  queryPattern?: string;
+  rowLimit: number;
+}
+
+export interface SearchAnalyticsRow {
+  /** One value per dimension, in the order asked. */
+  keys: string[];
+  clicks: number;
+  impressions: number;
+  ctr: number;
+  position: number;
+}
+
+/**
+ * Rows for the store's selected property, exactly as Google returns them (most clicks first, or
+ * oldest first when `date` leads). Keyword research is its caller.
+ */
+export async function querySearchAnalytics(storeId: number, requests: SearchAnalyticsRequest[]): Promise<SearchAnalyticsRow[][]> {
+  const connection = await requireConnection(storeId);
+  const siteUrl = connection.siteUrl;
+  if (!siteUrl) {
+    throw new ApiError(409, 'Choose which Search Console property this store reports on.', 'GOOGLE_SITE_NOT_SELECTED');
+  }
+
+  const responses = await Promise.all(requests.map((request) => callApi<QueryResponse>(
+    connection,
+    `/sites/${encodeURIComponent(siteUrl)}/searchAnalytics/query`,
+    {
+      startDate: request.startDate,
+      endDate: request.endDate,
+      dimensions: request.dimensions,
+      ...(request.queryPattern
+        ? { dimensionFilterGroups: [{ filters: [{ dimension: 'query', operator: 'includingRegex', expression: request.queryPattern }] }] }
+        : {}),
+      rowLimit: request.rowLimit,
+      type: 'web',
+    },
+  )));
+
+  await recordSuccessfulRead(connection, storeId);
+
+  return responses.map((response) => (response.rows ?? []).map((row) => ({
+    keys: row.keys ?? [],
+    clicks: row.clicks ?? 0,
+    impressions: row.impressions ?? 0,
+    ctr: row.ctr ?? 0,
+    position: row.position ?? 0,
+  })));
+}
+
 function toRows(response: QueryResponse): SearchConsoleRow[] {
   return (response.rows ?? []).map((row) => ({
     key: row.keys?.[0] ?? '',

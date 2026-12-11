@@ -1,7 +1,8 @@
 import { api } from '../lib/api';
 
 // ─── AI Discovery settings ───────────────────────────────────────────
-// The two merchant-owned inputs the pillar needs, plus the file generator.
+// The two merchant-owned inputs the pillar needs. The agent files are on the Publishing page
+// (data/publishing.repository.ts).
 //
 // There is no mock and no fallback in this file. A store that has configured nothing gets nulls
 // and empty arrays from the API, and the UI renders an empty state from them — it never shows a
@@ -48,39 +49,6 @@ export interface AiDiscoverySettings {
   };
 }
 
-export interface GeneratedFile {
-  path: string;
-  content: string;
-  bytes: number;
-  /** What was really included. */
-  includes: string[];
-  /** Real data the store does not have, which is why those sections are absent. */
-  omitted: string[];
-}
-
-export interface GeneratedAgentFiles {
-  llmsTxt: GeneratedFile;
-  llmsFullTxt: GeneratedFile;
-  agentsMd: GeneratedFile;
-  source: {
-    products: number;
-    collections: number;
-    pages: number;
-    policies: number;
-    productsTruncated: boolean;
-    /** Products read but left out of the files: draft, archived or not on the online store. */
-    unpublishedProducts: number;
-    capturedAt: string;
-  };
-}
-
-export interface PromptSweepResult {
-  checked: number;
-  mentioned: number;
-  failures: Array<{ queryId: number; query: string; detail: string }>;
-  queries: PromptQuery[];
-}
-
 /**
  * ─── DO NOT DESTRUCTURE `.data` FROM AN `api.*` CALL ─────────────────
  *
@@ -123,16 +91,6 @@ export async function setPromptQueryActive(id: number, active: boolean): Promise
 
 export async function deletePromptQuery(id: number): Promise<PromptQuery[]> {
   return api.delete<PromptQuery[]>(`/ai-discovery/prompt-queries/${id}`);
-}
-
-/** Asks every active question once, now. Each answer is recorded as it arrives. */
-export async function runPromptSweep(): Promise<PromptSweepResult> {
-  return api.post<PromptSweepResult>('/ai-discovery/prompt-queries/run');
-}
-
-/** Builds the files from the store as it is right now. Returns content; publishes nothing. */
-export async function fetchAgentFiles(): Promise<GeneratedAgentFiles> {
-  return api.get<GeneratedAgentFiles>('/ai-discovery/agent-files');
 }
 
 /** Mention rate across real observations, or null when there are too few to mean anything. */
@@ -181,42 +139,6 @@ export interface AiReferralPerformance {
 
 export async function fetchAiReferrals(days = 28): Promise<AiReferralPerformance> {
   return api.get<AiReferralPerformance>(`/ai-discovery/referrals?days=${days}`);
-}
-
-// ─── Google index coverage ───────────────────────────────────────────
-// Real URL Inspection results for a sample of the store's own sitemap.
-
-export interface InspectedUrl {
-  url: string;
-  verdict: 'VERDICT_UNSPECIFIED' | 'PASS' | 'PARTIAL' | 'FAIL' | 'NEUTRAL';
-  /** Google's own sentence, e.g. "Crawled — currently not indexed". The one that matters. */
-  coverageState: string | null;
-  robotsTxtState: string | null;
-  indexingState: string | null;
-  pageFetchState: string | null;
-  lastCrawlTime: string | null;
-  googleCanonical: string | null;
-  userCanonical: string | null;
-  indexed: boolean;
-  error: string | null;
-}
-
-export interface IndexCoverage {
-  siteUrl: string;
-  sitemapUrlCount: number;
-  inspectedCount: number;
-  indexedCount: number;
-  notIndexedCount: number;
-  errorCount: number;
-  /** Of the SAMPLE, not the catalogue. Null when no inspection succeeded — never a fabricated 0. */
-  sampledIndexRate: number | null;
-  results: InspectedUrl[];
-  isSample: boolean;
-}
-
-/** Each URL spends one unit of the merchant's own Search Console quota — hence the small default. */
-export async function fetchIndexCoverage(sample = 10): Promise<IndexCoverage> {
-  return api.get<IndexCoverage>(`/ai-discovery/index-coverage?sample=${sample}`);
 }
 
 // ─── Test as a bot ───────────────────────────────────────────────────
@@ -368,6 +290,8 @@ export interface ProductReadiness {
   handle: string;
   /** Null when the store records no primary domain — never a guessed URL. */
   url: string | null;
+  /** The product in the Shopify admin. */
+  adminUrl?: string | null;
   vendor: string;
   productType: string;
   /** Share of applicable checks passed. A count, not a weighted model. */

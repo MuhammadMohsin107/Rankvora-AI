@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { CircleHelp, CornerUpRight, FileText, Globe, Link2, Radar, SearchX, Unlink, type LucideIcon } from 'lucide-react';
+import StatTile from '../../dashboard/StatTile';
 import Badge, { type BadgeTone } from '../../polaris/Badge';
 import Banner from '../../polaris/Banner';
 import Button from '../../polaris/Button';
@@ -23,7 +25,7 @@ import {
   type LinkTally,
   type LinkView,
 } from '../../../data/linkScan.repository';
-import { card, cardHeader, cardHeadingRow, cardTitle, eyebrow } from '../subpillar/tone';
+import { card, cardTitle, fieldLabel } from '../subpillar/tone';
 
 /**
  * ─── The complete link scan, on the Internal Links page ──────────────
@@ -61,6 +63,14 @@ const OUTCOME: Record<LinkOutcome, { label: string; tone: BadgeTone }> = {
 };
 
 const number = (value: number) => value.toLocaleString('en-US');
+
+/** Icon tints for the totals: broken links are red while there are any and green once there are none. */
+const TINT = {
+  brand: 'bg-brand-50 text-brand-700',
+  neutral: 'bg-surface-100 text-surface-600',
+  critical: 'bg-viz-critical/10 text-viz-critical-ink',
+  good: 'bg-viz-good/10 text-viz-good-ink',
+} as const;
 
 /** How many addresses a tab holds for the chosen scope — from the scan's own totals. */
 function countFor(summary: LinkScanSummary, view: LinkView, scope: LinkScope): number {
@@ -229,14 +239,15 @@ export default function LinkScanPanel() {
   const brokenExternal = summary?.external.broken ?? 0;
   const tiles = useMemo(() => {
     if (!summary) return [];
+    const broken = (value: number): keyof typeof TINT => (value > 0 ? 'critical' : 'good');
     return [
-      { label: 'Pages loaded', value: summary.pagesCrawled, onClick: undefined },
-      { label: 'Links found', value: summary.linksFound, note: `${number(summary.urlsChecked)} addresses checked`, onClick: undefined },
-      { label: 'Broken — your store', value: brokenInternal, tone: brokenInternal > 0 ? 'critical' : 'good', onClick: () => choose('broken', 'internal') },
-      { label: 'Broken — other sites', value: brokenExternal, tone: brokenExternal > 0 ? 'critical' : 'good', onClick: () => choose('broken', 'external') },
-      { label: 'Redirected', value: summary.internal.redirect + summary.external.redirect, onClick: () => choose('redirect', 'all') },
-      { label: 'Could not check', value: summary.internal.blocked + summary.internal.unverified + summary.internal.skipped + summary.external.blocked + summary.external.unverified + summary.external.skipped, onClick: () => choose('unverified', 'all') },
-    ] as Array<{ label: string; value: number; note?: string; tone?: 'critical' | 'good'; onClick: (() => void) | undefined }>;
+      { label: 'Pages loaded', value: summary.pagesCrawled, icon: FileText, tint: 'brand', onClick: undefined },
+      { label: 'Links found', value: summary.linksFound, icon: Link2, tint: 'brand', note: `${number(summary.urlsChecked)} addresses checked`, onClick: undefined },
+      { label: 'Broken — your store', value: brokenInternal, icon: Unlink, tint: broken(brokenInternal), onClick: () => choose('broken', 'internal') },
+      { label: 'Broken — other sites', value: brokenExternal, icon: Globe, tint: broken(brokenExternal), onClick: () => choose('broken', 'external') },
+      { label: 'Redirected', value: summary.internal.redirect + summary.external.redirect, icon: CornerUpRight, tint: 'neutral', onClick: () => choose('redirect', 'all') },
+      { label: 'Could not check', value: summary.internal.blocked + summary.internal.unverified + summary.internal.skipped + summary.external.blocked + summary.external.unverified + summary.external.skipped, icon: CircleHelp, tint: 'neutral', onClick: () => choose('unverified', 'all') },
+    ] as Array<{ label: string; value: number; icon: LucideIcon; tint: keyof typeof TINT; note?: string; onClick: (() => void) | undefined }>;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [summary, brokenInternal, brokenExternal]);
 
@@ -249,11 +260,9 @@ export default function LinkScanPanel() {
   );
 
   return (
-    <section aria-label="Complete link scan" className={card}>
-      <div className={`${cardHeader} flex flex-wrap items-center justify-between gap-2`}>
-        <div className={cardHeadingRow}>
-          <h2 className={cardTitle}>Link scan</h2>
-        </div>
+    <section aria-label="Complete link scan" className={`${card} @container`}>
+      <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-3">
+        <h2 className={cardTitle}>Link scan</h2>
         <div className="flex flex-wrap items-center gap-1.5">
           {shown && !running && <Button variant="ghost" onClick={() => void exportCsv()} loading={exporting} disabled={exporting}>Download spreadsheet</Button>}
           {running && <Button variant="ghost" onClick={() => void cancel()} loading={cancelling} disabled={cancelling}>Cancel scan</Button>}
@@ -261,32 +270,35 @@ export default function LinkScanPanel() {
         </div>
       </div>
 
-      <div className="space-y-3 p-3.5">
+      <div className="space-y-3 px-4 pb-4 pt-3">
         {problem && <Banner key={problem} tone="critical" onDismiss={() => setProblem(null)}>{problem}</Banner>}
 
-        {!loaded && <p className="text-[12.5px] text-surface-500">Loading…</p>}
+        {!loaded && <p className="text-[12px] text-surface-500">Loading…</p>}
 
         {loaded && !latest && (
-          <div className="rounded-lg border border-dashed border-surface-300 px-4 py-6 text-center">
-            <p className="text-[13px] font-semibold text-surface-900">Not scanned yet</p>
+          <div className="flex flex-col items-center rounded-lg border border-surface-200 px-4 py-6 text-center">
+            <span className="mb-2 flex h-9 w-9 items-center justify-center rounded-lg bg-brand-50 text-brand-700" aria-hidden="true">
+              <Radar size={18} />
+            </span>
+            <p className="text-[13px] font-semibold text-surface-950">Not scanned yet</p>
           </div>
         )}
 
         {running && latest && (
-          <div className="rounded-lg border border-surface-200 bg-surface-50/60 p-3" role="status" aria-live="polite">
+          <div className="rounded-lg border border-brand-200 bg-brand-50 px-3 py-2.5" role="status" aria-live="polite">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <p className="text-[12.5px] font-semibold text-surface-900">{latest.status === 'queued' ? 'Starting the scan…' : 'Scanning your store'}</p>
-              <p className="text-[11.5px] tabular-nums text-surface-500">{latest.progress}%</p>
+              <p className="text-[12px] font-semibold text-surface-950">{latest.status === 'queued' ? 'Starting the scan…' : 'Scanning your store'}</p>
+              <p className="text-[11px] tabular-nums text-surface-600">{latest.progress}%</p>
             </div>
             <div className="mt-2"><s-progress value={latest.progress} max={100} accessibilityLabel="Link scan progress" /></div>
-            <p className="mt-2 text-[12px] text-surface-600">{latest.stage ?? 'Starting'}</p>
+            <p className="mt-2 text-[12px] text-surface-700">{latest.stage ?? 'Starting'}</p>
             {latest.summary && (
-              <p className="mt-1 text-[11.5px] text-surface-500">
+              <p className="mt-1 text-[11px] text-surface-600">
                 {number(latest.summary.linksFound)} links found so far
                 {latest.summary.internal.broken + latest.summary.external.broken > 0 && ` · ${number(latest.summary.internal.broken + latest.summary.external.broken)} broken`}
               </p>
             )}
-            {shown && <p className="mt-1 text-[11.5px] text-surface-500">Showing the scan of {when(shown.finishedAt)}.</p>}
+            {shown && <p className="mt-1 text-[11px] text-surface-600">Showing the scan of {when(shown.finishedAt)}.</p>}
           </div>
         )}
 
@@ -299,7 +311,7 @@ export default function LinkScanPanel() {
 
         {shown && summary && (
           <>
-            <p className="text-[11.5px] text-surface-500">
+            <p className="text-[11px] text-surface-500">
               Scanned {when(shown.finishedAt)}{shown.origin ? ` · ${shown.origin}` : ''}
               {shown.trigger === 'audit' ? ' · started after an analysis' : ''}
             </p>
@@ -310,25 +322,19 @@ export default function LinkScanPanel() {
               </Banner>
             )}
 
-            <ul className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6" aria-label="Link scan totals">
-              {tiles.map((tile) => {
-                const body = (
-                  <>
-                    <span className="block text-[10.5px] font-semibold uppercase tracking-[0.08em] text-surface-500">{tile.label}</span>
-                    <span className={`mt-0.5 block text-[22px] font-bold leading-tight tabular-nums ${tile.tone === 'critical' ? 'text-critical-700' : tile.tone === 'good' ? 'text-success-700' : 'text-surface-950'}`}>{number(tile.value)}</span>
-                    {tile.note && <span className="block text-[11px] text-surface-500">{tile.note}</span>}
-                  </>
-                );
-                return (
-                  <li key={tile.label}>
-                    {tile.onClick ? (
-                      <button type="button" onClick={tile.onClick} className="block w-full rounded-lg border border-surface-200 bg-surface-0 px-3 py-2 text-left transition-colors hover:border-brand-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500">{body}</button>
-                    ) : (
-                      <div className="rounded-lg border border-surface-200 bg-surface-0 px-3 py-2">{body}</div>
-                    )}
-                  </li>
-                );
-              })}
+            <ul className="grid grid-cols-2 gap-2 @md:grid-cols-3 @4xl:grid-cols-6" aria-label="Link scan totals">
+              {tiles.map((tile) => (
+                <li key={tile.label} className="grid">
+                  <StatTile
+                    icon={tile.icon}
+                    iconClass={TINT[tile.tint]}
+                    label={tile.label}
+                    value={number(tile.value)}
+                    caption={tile.note}
+                    onClick={tile.onClick}
+                  />
+                </li>
+              ))}
             </ul>
 
             {brokenInternal + brokenExternal === 0 && (
@@ -338,7 +344,7 @@ export default function LinkScanPanel() {
             )}
 
             <div ref={resultsRef} className="scroll-mt-3">
-              <div role="tablist" aria-label="Kind of link" className="flex flex-wrap gap-1 border-b border-surface-200">
+              <div role="tablist" aria-label="Kind of link" className="flex flex-wrap gap-x-1 border-b border-surface-200">
                 {VIEWS.map((entry) => {
                   const selected = view === entry.view;
                   return (
@@ -349,7 +355,7 @@ export default function LinkScanPanel() {
                       aria-selected={selected}
                       title={entry.hint}
                       onClick={() => choose(entry.view)}
-                      className={`-mb-px border-b-2 px-2.5 py-1.5 text-[12px] font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 ${selected ? 'border-brand-600 text-brand-700' : 'border-transparent text-surface-600 hover:text-surface-900'}`}
+                      className={`-mb-px cursor-pointer border-b-2 px-2.5 py-1.5 text-[12px] font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 ${selected ? 'border-brand-600 text-surface-950' : 'border-transparent text-surface-500 hover:text-surface-900'}`}
                     >
                       {entry.label} <span className="tabular-nums text-surface-500">{number(countFor(summary, entry.view, scope))}</span>
                     </button>
@@ -357,7 +363,7 @@ export default function LinkScanPanel() {
                 })}
               </div>
 
-              <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_14rem]">
+              <div className="mt-2.5 grid grid-cols-1 gap-2 @lg:grid-cols-[minmax(0,1fr)_14rem]">
                 <SearchField label="Search the links" value={search} onChange={setSearch} placeholder="Search by address…" />
                 <SelectField
                   label="Links to"
@@ -375,23 +381,26 @@ export default function LinkScanPanel() {
                 {rows && rows.items.length > 0 ? (
                   <table className="table-compact w-full">
                     <caption className="sr-only">Links found by the scan</caption>
-                    <thead className="border-b border-surface-200 bg-surface-0">
-                      <tr>
+                    <thead className="border-b border-surface-200">
+                      <tr className="whitespace-nowrap">
                         <th scope="col" className="text-left">Link</th>
                         <th scope="col" className="text-left">Result</th>
                         <th scope="col" className="text-left">What happened</th>
                         <th scope="col" className="text-right">Found on</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-surface-200">
+                    <tbody className="divide-y divide-surface-200/60">
                       {rows.items.map((row) => (
                         <LinkRowView key={row.id} row={row} expanded={open === row.id} sources={sources[row.id]} onToggle={() => toggleSources(row)} />
                       ))}
                     </tbody>
                   </table>
                 ) : (
-                  <div className="px-4 py-8 text-center">
-                    <p className="text-[13px] font-semibold text-surface-900">{rowsLoading ? 'Loading links…' : 'Nothing here'}</p>
+                  <div className="flex flex-col items-center px-4 py-6 text-center">
+                    <span className="mb-2 flex h-8 w-8 items-center justify-center rounded-lg bg-surface-100 text-surface-600" aria-hidden="true">
+                      <SearchX size={16} />
+                    </span>
+                    <p className="text-[13px] font-semibold text-surface-950">{rowsLoading ? 'Loading links…' : 'Nothing here'}</p>
                     {!rowsLoading && (
                       <p className="mt-0.5 text-[11.5px] text-surface-500">
                         {query ? 'No link matches that search.' : view === 'broken' ? 'No broken links for this selection.' : 'No links for this selection.'}
@@ -402,7 +411,7 @@ export default function LinkScanPanel() {
               </div>
 
               {rows && rows.pagination.total > 0 && (
-                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-surface-500">
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-surface-500">
                   <span>
                     Showing {number((rows.pagination.page - 1) * rows.pagination.limit + 1)}–{number(Math.min(rows.pagination.page * rows.pagination.limit, rows.pagination.total))} of {number(rows.pagination.total)}
                   </span>
@@ -435,7 +444,7 @@ function LinkRowView({ row, expanded, sources, onToggle }: RowProps) {
   const count = row.sourceCount ?? 0;
   return (
     <>
-      <tr className="align-top transition-colors hover:bg-surface-50">
+      <tr className="border-surface-200/60 align-top transition-colors hover:bg-surface-50">
         <td>
           <Address url={row.url} />
           <span className="mt-0.5 block text-[10.5px] text-surface-500">
@@ -469,15 +478,15 @@ function LinkRowView({ row, expanded, sources, onToggle }: RowProps) {
         </td>
       </tr>
       {expanded && (
-        <tr className="bg-surface-50/70">
+        <tr className="bg-surface-50">
           <td colSpan={4} className="px-3.5 py-2">
             {sources === 'loading' || sources === undefined ? (
               <p className="text-[12px] text-surface-500">Finding the pages…</p>
             ) : sources === 'error' ? (
-              <p className="text-[12px] text-critical-700">The pages could not be loaded.</p>
+              <p className="text-[12px] text-viz-critical-ink">The pages could not be loaded.</p>
             ) : (
               <>
-                <p className={eyebrow}>Found on</p>
+                <p className={fieldLabel}>Found on</p>
                 <ul className="mt-1 space-y-0.5">
                   {sources.sources.map((source) => (
                     <li key={source.page} className="flex flex-wrap items-baseline gap-x-2 text-[12px]">

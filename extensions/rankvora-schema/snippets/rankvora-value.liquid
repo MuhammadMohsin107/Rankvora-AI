@@ -1,0 +1,154 @@
+{%- comment -%}
+  Prints one value as JSON, or nothing when the record holds nothing, so an empty property never
+  reaches the page. Emptiness is tested with | strip, which turns both nil and blank text into ''. Every string is JSON-encoded and "<" escaped, so merchant text cannot close the
+  script element.
+
+  The field names matched here are STOREFRONT_FIELDS in
+  backend/src/schema-engine/storefront-config.ts; a test keeps the two in step.
+{%- endcomment -%}
+{%- if node.s -%}
+  {%- liquid
+    assign text = nil
+    assign html = nil
+    assign image = nil
+    assign variant = product.selected_or_first_available_variant
+    case node.s
+      when 'shop.name'
+        assign text = shop.name
+      when 'shop.url'
+        assign text = request.origin
+      when 'shop.domain'
+        assign text = shop.permanent_domain
+      when 'shop.email'
+        assign text = shop.email
+      when 'shop.currency'
+        assign text = shop.currency
+      when 'offer.currency'
+        assign text = cart.currency.iso_code
+      when 'shop.country'
+        assign text = shop.address.country_code
+      when 'product.title'
+        assign text = product.title
+      when 'product.description'
+        assign html = product.description
+      when 'product.url'
+        if product.url
+          assign text = request.origin | append: product.url
+        endif
+      when 'product.handle'
+        assign text = product.handle
+      when 'product.vendor'
+        assign text = product.vendor
+      when 'product.type'
+        assign text = product.type
+      when 'product.tags'
+        if product.tags.size > 0
+          echo product.tags | json | replace: '<', '\u003c'
+        endif
+      when 'product.featured_image'
+        assign image = product.featured_image
+      when 'product.images'
+        if product.images.size > 0
+          echo '['
+          for photo in product.images limit: 50
+            unless forloop.first
+              echo ','
+            endunless
+            assign source = photo | image_url: width: 2048 | prepend: 'https:'
+            echo source | json
+          endfor
+          echo ']'
+        endif
+      when 'product.seo_title'
+        assign text = page_title
+      when 'product.seo_description'
+        assign text = page_description
+      when 'product.published_at'
+        assign text = product.published_at | date: '%Y-%m-%dT%H:%M:%S%:z'
+      when 'variant.sku'
+        assign text = variant.sku
+      when 'variant.barcode'
+        assign text = variant.barcode
+      when 'variant.price'
+        if variant
+          echo variant.price | divided_by: 100.0
+        endif
+      when 'variant.availability'
+        if variant
+          if variant.available
+            assign text = 'https://schema.org/InStock'
+          else
+            assign text = 'https://schema.org/OutOfStock'
+          endif
+        endif
+      when 'collection.title'
+        assign text = collection.title
+      when 'collection.description'
+        assign html = collection.description
+      when 'collection.url'
+        if collection.url
+          assign text = request.origin | append: collection.url
+        endif
+      when 'page.title'
+        assign text = page.title
+      when 'page.description'
+        assign html = page.content
+      when 'page.url'
+        if page.url
+          assign text = request.origin | append: page.url
+        endif
+      when 'page.published_at'
+        assign text = page.published_at | date: '%Y-%m-%dT%H:%M:%S%:z'
+      when 'article.title'
+        assign text = article.title
+      when 'article.description'
+        assign html = article.content
+      when 'article.url'
+        if article.url
+          assign text = request.origin | append: article.url
+        endif
+      when 'article.image'
+        assign image = article.image
+      when 'article.published_at'
+        assign text = article.published_at | date: '%Y-%m-%dT%H:%M:%S%:z'
+      when 'article.updated_at'
+        assign text = article.updated_at | date: '%Y-%m-%dT%H:%M:%S%:z'
+    endcase
+
+    if html
+      assign text = html | replace: '<', ' <' | strip_html | replace: '&nbsp;', ' ' | replace: '&amp;', '&' | replace: '&lt;', '<' | replace: '&gt;', '>' | replace: '&quot;', '"' | replace: '&#39;', "'" | replace: '&rsquo;', "'" | split: ' ' | join: ' ' | truncate: 5000
+    endif
+    if image
+      assign text = image | image_url: width: 2048 | prepend: 'https:'
+    endif
+    assign filled = text | strip
+    if filled != ''
+      echo text | json | replace: '<', '\u003c'
+    endif
+  -%}
+{%- elsif node.m -%}
+  {%- liquid
+    case node.m.on
+      when 'product'
+        assign field = product.metafields[node.m.ns][node.m.key]
+      when 'collection'
+        assign field = collection.metafields[node.m.ns][node.m.key]
+      when 'page'
+        assign field = page.metafields[node.m.ns][node.m.key]
+      when 'article'
+        assign field = article.metafields[node.m.ns][node.m.key]
+      else
+        assign field = shop.metafields[node.m.ns][node.m.key]
+    endcase
+    assign field_type = field.type | remove_first: 'list.'
+    case field_type
+      when 'single_line_text_field', 'multi_line_text_field', 'number_integer', 'number_decimal', 'boolean', 'date', 'date_time', 'url', 'color', 'id'
+        assign filled = field.value | strip
+        if filled != ''
+          echo field.value | json | replace: '<', '\u003c'
+        endif
+    endcase
+  -%}
+{%- elsif node.v != nil -%}
+  {{- node.v | json | replace: '<', '\u003c' -}}
+{%- endif -%}

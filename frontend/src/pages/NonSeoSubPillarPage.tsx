@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, Clock3, Radar } from 'lucide-react';
+import { AlertCircle, Radar } from 'lucide-react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { type EvidenceRow, type RowStatus, type SubPillarAnalysis, type SubPillarFinding } from '../data/seo/subpillar.model';
 import { fetchSubPillarAnalysis, isNotAuditedYet } from '../data/seo/subpillar.repository';
@@ -11,7 +11,9 @@ import FindingsList from '../components/seo/subpillar/FindingsList';
 import EvidenceTable from '../components/seo/subpillar/EvidenceTable';
 import InvestigationDrawer from '../components/seo/subpillar/InvestigationDrawer';
 import SubPillarSkeleton from '../components/seo/subpillar/SubPillarSkeleton';
-import { card, eyebrow } from '../components/seo/subpillar/tone';
+import AreaDescription from '../components/seo/subpillar/AreaDescription';
+import Recommendation from '../components/seo/subpillar/Recommendation';
+import EmptyState from '../components/layout/EmptyState';
 import { genericCatalog } from './pillarCatalogs/genericCatalog';
 import { detailCatalog } from './pillarCatalogs/detailCatalog';
 import PageSettingsPanel from '../components/settings/PageSettingsPanel';
@@ -22,11 +24,23 @@ import GrantShopifyAccess from '../components/audit/GrantShopifyAccess';
 import { fetchSubPillarSettings, saveSubPillarSettings } from '../data/pageSettings.repository';
 import { useAuditCompletion, useAuditRun } from '../data/useAuditRun';
 import MissingImagesPanel from '../components/images/MissingImagesPanel';
+import SpeedHelp, { hasSpeedHelp } from '../components/speed/SpeedHelp';
 import Button from '../components/polaris/Button';
 
 /** Where an unrecognised slug is sent. The pillar LABELS that used to sit beside this were only
  * needed by the in-page breadcrumb, which the header now owns on its own. */
 const backRoutes: Record<string, string> = { content: '/content', speed: '/speed', cro: '/cro', 'ai-discovery': '/ai-discovery' };
+
+/**
+ * The line under the title is the catalog's own account of the area's table. These four are worded
+ * there as an instruction for the table's controls, so the same thing is said here about the area.
+ */
+const AREA_ABOUT: Record<string, string> = {
+  'content/product-descriptions': 'Product descriptions, by their status.',
+  'content/collection-descriptions': 'Collection descriptions, by their status.',
+  'content/blog-freshness': 'Blog articles, by their freshness status.',
+  'content/media-richness': 'Products, by their media richness.',
+};
 
 export default function NonSeoSubPillarPage() {
   const location = useLocation();
@@ -113,10 +127,10 @@ export default function NonSeoSubPillarPage() {
     accessibilityLabel: `Re-analyze this store and refresh ${config?.title ?? 'this page'}`,
   };
   const updatePageSetting = (key: string, value: PageSettingValue) => setPageSettings((current) => ({ ...current, [key]: value }));
-  const savePageSettings = () => {
+  // A failed save rejects to the panel, which stays open and says so.
+  const savePageSettings = async () => {
+    await saveSubPillarSettings(routeKey, pageSettings);
     savedSettingsRef.current = pageSettings;
-    saveSubPillarSettings(routeKey, pageSettings)
-      .catch((error) => console.error('Failed to save page settings', error));
     setSettingsOpen(false);
   };
 
@@ -129,17 +143,51 @@ export default function NonSeoSubPillarPage() {
     const pillarKey = routeKey.split('/')[0] ?? '';
     return <Navigate to={backRoutes[pillarKey] ?? '/'} replace />;
   }
-  // Every state sits in the same page frame, so the title bar keeps this area's name while its data
-  // loads, is missing, or fails to load. Re-analyze (and Settings) join it only on the page that has
-  // results to refresh; the other states carry their own "Run the audit" or "Retry".
-  if (state === 'loading') return <AppPage heading={config.title}><SubPillarSkeleton /></AppPage>;
+  // Every state sits in the same page frame, with the area's name and what it looks at, so the page
+  // does not change shape while its data loads, is missing, or fails to load. Re-analyze (and
+  // Settings) join it only on the page that has results to refresh; the other states carry their own
+  // "Run the audit" or "Retry".
+  const about = AREA_ABOUT[routeKey] ?? analysis.evidence.caption;
+  const description = about ? <AreaDescription about={about} /> : undefined;
+
+  if (state === 'loading') {
+    return (
+      <AppPage heading={config.title} description={description}>
+        <SubPillarSkeleton />
+      </AppPage>
+    );
+  }
   // "Not audited yet" is a first-run state, not a failure — the page must not imply a fault,
   // and must not fill its layout with numbers to compensate.
-  if (state === 'empty') return <AppPage heading={config.title}><div className="mx-auto max-w-2xl py-10"><div className={`${card} flex flex-col items-center p-6 text-center`}><Radar size={18} className="text-brand-600" /><h2 className="mt-2.5 text-[15px] font-semibold text-surface-900">No {config.title} audit yet</h2>{implemented === false
-    ? <p className="mt-1 max-w-md text-[12.5px] leading-[1.5] text-surface-500">Rankvora AI does not measure this check yet.</p>
-    : <RunAuditButton />}</div></div></AppPage>;
+  if (state === 'empty') {
+    return (
+      <AppPage heading={config.title} description={description}>
+        <EmptyState
+          icon={Radar}
+          title={`No ${config.title} audit yet`}
+          action={implemented === false ? undefined : <RunAuditButton className="" />}
+        >
+          {implemented === false && <p>Rankvora AI does not measure this check yet.</p>}
+        </EmptyState>
+        {hasSpeedHelp(routeKey) && <SpeedHelp route={routeKey} />}
+      </AppPage>
+    );
+  }
 
-  if (state === 'error' || !data) return <AppPage heading={config.title}><div className="mx-auto max-w-2xl py-10"><div className={`${card} flex flex-col items-center p-6 text-center`}><AlertCircle size={18} className="text-critical-600" /><h2 className="mt-2.5 text-[15px] font-semibold text-surface-900">Unable to load {config.title}</h2><Button variant="primary" onClick={() => load()} className="mt-3">Retry</Button></div></div></AppPage>;
+  if (state === 'error' || !data) {
+    return (
+      <AppPage heading={config.title} description={description}>
+        <EmptyState
+          icon={AlertCircle}
+          tone="critical"
+          title={`Unable to load ${config.title}`}
+          action={<Button variant="primary" onClick={() => load()}>Retry</Button>}
+        />
+      </AppPage>
+    );
+  }
+
+  const analyzedLine = <AreaDescription about={about} lastAnalyzed={data.lastAnalyzed} demo={data.source === 'seed'} />;
 
   /**
    * ─── The check ran, and could not measure anything ─────────────────
@@ -156,40 +204,28 @@ export default function NonSeoSubPillarPage() {
    */
   if (data.status === 'unavailable') {
     return (
-      <AppPage heading={config.title} primaryAction={reanalyzeAction}>
-        <div className="page-shell">
-          {/* When the audit last ran: the title and Re-analyze are in the page frame. */}
-          <div className="flex sm:justify-end">
-            <span className="meta-chip flex-shrink-0">
-              <Clock3 size={12} className="text-surface-400" aria-hidden="true" />
-              Last analyzed <span className="font-medium text-surface-800">{data.lastAnalyzed}</span>
-            </span>
-          </div>
+      <AppPage heading={config.title} description={analyzedLine} primaryAction={reanalyzeAction}>
+        <EmptyState
+          icon={Radar}
+          tone="neutral"
+          title="Not measured"
+          action={data.requiredScope ? <GrantShopifyAccess scope={data.requiredScope} className="" /> : undefined}
+        >
+          <p>{data.unavailableReason ?? 'This check could not be measured.'}</p>
+        </EmptyState>
 
-          <div className={`${card} mt-3 flex flex-col items-center px-4 py-5 text-center`}>
-            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-surface-100 text-surface-500">
-              <Radar size={16} aria-hidden="true" />
-            </span>
-            <h2 className="mt-2 text-[14px] font-semibold text-surface-900">Not measured</h2>
-            <p className="mt-1 max-w-xl text-[12.5px] leading-[1.5] text-surface-600">
-              {data.unavailableReason ?? 'This check could not be measured.'}
-            </p>
-            {data.requiredScope && <GrantShopifyAccess scope={data.requiredScope} />}
-          </div>
+        {hasSpeedHelp(routeKey) && <SpeedHelp route={routeKey} />}
 
-          {data.evidence.rows.length > 0 && (
-            <div className="mt-3">
-              <EvidenceTable
-                evidence={data.evidence}
-                totalIssues={0}
-                statusFilter={statusFilter}
-                onStatusFilterChange={setStatusFilter}
-                findings={data.findings}
-                onInvestigate={(finding, rows) => setInvestigation({ finding, rows })}
-              />
-            </div>
-          )}
-        </div>
+        {data.evidence.rows.length > 0 && (
+          <EvidenceTable
+            evidence={data.evidence}
+            totalIssues={0}
+            statusFilter={statusFilter}
+            onStatusFilterChange={setStatusFilter}
+            findings={data.findings}
+            onInvestigate={(finding, rows) => setInvestigation({ finding, rows })}
+          />
+        )}
       </AppPage>
     );
   }
@@ -222,97 +258,70 @@ export default function NonSeoSubPillarPage() {
   const severityWeight: Record<SubPillarFinding['severity'], number> = { critical: 0, high: 1, medium: 2, low: 3 };
   const leadFinding = [...data.findings].sort((a, b) => severityWeight[a.severity] - severityWeight[b.severity])[0];
 
-  // Same compact shell as the SEO master template: page-shell frame, one header row, a 12-column
-  // grid on a 12px gutter. The two templates render the same components, so they must also agree
-  // on the space around them — a Content sub-pillar and an SEO sub-pillar are the same screen.
+  // The same layout as the SEO template: the two render the same components, so a Content area and
+  // an SEO area are the same screen.
   return (
-    // The area's name, its Settings / image actions and its Re-analyze are in the page frame (AppPage),
-    // drawn by the Shopify admin's title bar. What is left is the content, on the admin's own background.
+    // The area's name, its Settings / image actions and its Re-analyze are in the page frame
+    // (AppPage). The analysis running, finished or failed is shown by the banner above every page
+    // (components/audit/AnalysisBanner.tsx); the results below are the previous audit's until it finishes.
     <AppPage
       heading={config.title}
+      description={analyzedLine}
       primaryAction={reanalyzeAction}
       secondaryActions={[
         ...(settingsAvailable ? [{ label: 'Settings', onClick: () => setSettingsOpen(true), accessibilityLabel: `${config.title} settings` }] : []),
         ...(offersImages ? [{ label: 'Add product images', onClick: () => setImagesOpen(true) }] : []),
       ]}
     >
-      <div className="page-shell">
-        {/* NO in-page breadcrumb, NO second title and NO subtitle: the page frame carries the area's
-            name. What is left is when the audit last ran. */}
-        <div className="flex sm:justify-end">
-          <div className="flex flex-shrink-0 flex-wrap items-center gap-1.5">
-            {/* A seeded fixture is never passed off as a measurement of the merchant's store. */}
-            {data.source === 'seed' && (
-              <span className="inline-flex items-center rounded border border-warning-200 bg-warning-50 px-1.5 py-0.5 text-[10.5px] font-bold text-warning-700">
-                Demo data
-              </span>
-            )}
-            <span className="meta-chip">
-              <Clock3 size={12} className="text-surface-400" aria-hidden="true" />
-              Last analyzed <span className="font-medium text-surface-800">{data.lastAnalyzed}</span>
-            </span>
-          </div>
+      {/* Score beside what the issues are made of, equal in height. */}
+      <div className="grid grid-cols-1 gap-3 @4xl:grid-cols-12">
+        <div className="min-w-0 @4xl:col-span-7">
+          <ScoreCard totals={data.totals} summary={data.summary} healthChip={data.healthChip} />
         </div>
-
-        {/* The analysis running, finished or failed is shown by the banner above every page
-            (components/audit/AnalysisBanner.tsx). The results below are the previous audit's until it finishes. */}
-
-        <div className="mt-3 grid grid-cols-12 gap-3">
-          <div className="col-span-12 xl:col-span-7">
-            <ScoreCard totals={data.totals} summary={data.summary} healthChip={data.healthChip} />
-          </div>
-          <div className="col-span-12 xl:col-span-5">
-            <HealthCard totals={data.totals} findings={data.findings} onSelectIssue={focusEvidence} />
-          </div>
-
-          <div className="col-span-12">
-            <FindingsList
-              findings={data.findings}
-              onInvestigate={(finding) => setInvestigation({ finding, rows: [] })}
-              emptyTitle="No issues found"
-            />
-          </div>
-
-          <div ref={evidenceRef} className="col-span-12 scroll-mt-3">
-            <EvidenceTable
-              evidence={data.evidence}
-              totalIssues={data.totals.issues}
-              issueUnits={data.totals.issueUnits}
-              // Gated on the backend's own write allow-list, not on the analysis config. The
-              // generic page used to pass `true` for every non-SEO sub-pillar, so Catalog / Feed
-              // Readiness offered to "fix" a missing GTIN — an identifier no one can derive.
-              supportsBulkFix={data.supportsBulkFix && fixable}
-              titleSuffixLength={data.titleSuffix?.value.length ?? 0}
-              bulkFixMode={data.bulkFixMode}
-              bulkFixGenerator={data.bulkFixGenerator}
-              statusFilter={statusFilter}
-              onStatusFilterChange={setStatusFilter}
-              findings={data.findings}
-              onInvestigate={(finding, rows) => setInvestigation({ finding, rows })}
-              externalUpdates={drawerSaves}
-            />
-          </div>
-
-          <div className="col-span-12">
-            <p className={eyebrow}>Recommendation</p>
-            <div className="mt-1.5 flex flex-col gap-2 rounded-md border border-brand-100 bg-brand-50/60 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between">
-              <p className="text-[12.5px] leading-[1.5] text-surface-700">
-                {leadFinding?.recommendation ?? 'No issues flagged.'}
-              </p>
-              {/*
-                With a finding, this filters to the rows that caused it. With none, it filters to
-                the HEALTHY rows — which is what "confirm coverage" means, and is a visible change.
-                It used to pass 'All' in that case, which is already the default filter, so on a
-                healthy sub-pillar the button changed nothing at all and read as broken.
-              */}
-              <Button variant="primary" onClick={() => focusEvidence(leadFinding?.issueType ?? data.evidence.healthyStatus ?? 'Healthy')} className="flex-shrink-0">
-                
-                Review evidence
-              </Button>
-            </div>
-          </div>
+        <div className="min-w-0 @4xl:col-span-5">
+          <HealthCard totals={data.totals} findings={data.findings} onSelectIssue={focusEvidence} />
         </div>
       </div>
+
+      <FindingsList
+        findings={data.findings}
+        onInvestigate={(finding) => setInvestigation({ finding, rows: [] })}
+        emptyTitle="No issues found"
+      />
+
+      {hasSpeedHelp(routeKey) && <SpeedHelp route={routeKey} />}
+
+      <div ref={evidenceRef} className="scroll-mt-3">
+        <EvidenceTable
+          evidence={data.evidence}
+          totalIssues={data.totals.issues}
+          issueUnits={data.totals.issueUnits}
+          // Gated on the backend's own write allow-list, not on the analysis config. The
+          // generic page used to pass `true` for every non-SEO sub-pillar, so Catalog / Feed
+          // Readiness offered to "fix" a missing GTIN — an identifier no one can derive.
+          supportsBulkFix={data.supportsBulkFix && fixable}
+          subPillar={routeKey.split('/')[1]}
+          titleSuffixLength={data.titleSuffix?.value.length ?? 0}
+          bulkFixMode={data.bulkFixMode}
+          bulkFixGenerator={data.bulkFixGenerator}
+          statusFilter={statusFilter}
+          onStatusFilterChange={setStatusFilter}
+          findings={data.findings}
+          onInvestigate={(finding, rows) => setInvestigation({ finding, rows })}
+          externalUpdates={drawerSaves}
+        />
+      </div>
+
+      {/*
+        With a finding, this filters to the rows that caused it. With none, it filters to the
+        HEALTHY rows — which is what "confirm coverage" means, and is a visible change. It used to
+        pass 'All' in that case, which is already the default filter, so on a healthy sub-pillar
+        the button changed nothing at all and read as broken.
+      */}
+      <Recommendation
+        text={leadFinding?.recommendation ?? 'No issues flagged.'}
+        onReview={() => focusEvidence(leadFinding?.issueType ?? data.evidence.healthyStatus ?? 'Healthy')}
+      />
 
       <InvestigationDrawer
         finding={investigation?.finding ?? null}

@@ -111,7 +111,7 @@ export default function Dashboard() {
   // data loads, is missing, or fails to load. The main action (Re-analyze) is on the score itself once
   // there is a dashboard to refresh; before that, the empty state carries its own "Start first analysis".
   if (state === 'loading') {
-    return <AppPage heading="Dashboard"><DashboardSkeleton /></AppPage>;
+    return <AppPage heading="Dashboard" headingInContent><DashboardSkeleton /></AppPage>;
   }
 
   if (state === 'empty') {

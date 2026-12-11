@@ -1,25 +1,21 @@
 import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { isEmbedded } from '../../lib/embedded';
+import PageHeader from '../layout/PageHeader';
+import Button from './Button';
 
 /**
  * ─── The frame every page sits in ────────────────────────────────────
  *
- * A Polaris `<s-page>`. Inside the Shopify admin it hands the page's heading and its buttons to the
- * admin's own title bar — the bar above the app, drawn by Shopify, where merchants look for the page's
- * name and its main action — and what is left in the app is the content. Outside the admin (local
- * development) it draws the same heading and buttons itself, above the content.
+ * A Polaris `<s-page>` holding the Dashboard's column: one maximum width, one header (title, a line
+ * under it, actions at the right) and one gap between cards. So a page that uses this draws NO heading
+ * and no outer wrapper of its own — it passes `description` and the actions here and renders its cards.
  *
- * So a page that uses this draws NO heading of its own: not an <h1>, not a title row. A second title
- * inside the frame would repeat the one in the title bar. The one exception says so with
- * `headingInContent` (the dashboard, whose header is a title, a sentence and its actions).
+ * Inside the Shopify admin the heading is also handed to the admin's title bar, as is the "back" link.
+ * The Dashboard passes `headingInContent` and draws its own column and header.
  *
- * Shopify's rules for what goes in which slot, kept here so no page has to remember them:
- *   • ONE primary action, an `s-button` with variant="primary" — the thing the page is for (Re-analyze).
- *   • Any number of secondary actions, `s-button`s that are not primary (Export, Refresh).
- *   • One "back" link on a page that belongs to a list, an `s-link` — the arrow before the title.
- *   • Nothing else is accepted in those slots.
- * The buttons' clicks come back to the handlers given here, wherever the buttons are drawn.
+ * The column is an `@container`: lay cards out by its width (`@md:`, `@2xl:`, `@4xl:`), not by the
+ * window's, because the admin's sidebar takes part of the window.
  */
 export interface PageAction {
   label: string;
@@ -33,28 +29,44 @@ export interface PageAction {
 
 interface AppPageProps {
   heading: string;
-  /** The page draws its own heading. Inside the admin the title bar still gets `heading`; outside it,
-   * where the heading would be drawn directly above the page's own, it is left off. */
+  /** The line under the title: what the page is for. */
+  description?: ReactNode;
+  /** The page draws its own column and header (the Dashboard, a 404 whose card is its heading). */
   headingInContent?: boolean;
+  /** The one thing the page is for (Re-analyze). Drawn last, as the filled button. */
   primaryAction?: PageAction;
   secondaryActions?: PageAction[];
+  /** Anything else that belongs among the header's actions (a link, a picker). Drawn first. */
+  actions?: ReactNode;
   /** The page this one belongs to — a product's page goes back to the products list. */
   back?: { label: string; to: string };
   /**
-   * How wide the page is. The app's pages are dashboards and tables, so "large" (the full width) is the
-   * default; "base" is Polaris's narrower reading width, for a settings-style form.
+   * How wide Polaris's page is. "large" (the default) leaves the width to the app's own column;
+   * "base" is Polaris's narrower reading width, for a settings-style form.
    */
   inlineSize?: 'small' | 'base' | 'large';
   children: ReactNode;
 }
 
-export default function AppPage({ heading, headingInContent = false, primaryAction, secondaryActions, back, inlineSize = 'large', children }: AppPageProps) {
+export default function AppPage({
+  heading,
+  description,
+  headingInContent = false,
+  primaryAction,
+  secondaryActions,
+  actions,
+  back,
+  inlineSize = 'large',
+  children,
+}: AppPageProps) {
   const navigate = useNavigate();
+  const embedded = isEmbedded();
+  const hasActions = Boolean(actions || primaryAction || secondaryActions?.length);
+
   return (
-    <s-page heading={headingInContent && !isEmbedded() ? '' : heading} inlineSize={inlineSize}>
-      {/* In the admin the title bar follows `href` itself. Where the link is drawn by the page (local
-          development) the router takes the click, so the app does not reload to go back. */}
-      {back && (
+    <s-page heading={embedded ? heading : ''} inlineSize={inlineSize}>
+      {/* The admin's title bar follows `href` itself. Outside the admin the header draws the link. */}
+      {back && embedded && (
         <s-link
           slot="breadcrumb-actions"
           href={back.to}
@@ -66,31 +78,44 @@ export default function AppPage({ heading, headingInContent = false, primaryActi
           {back.label}
         </s-link>
       )}
-      {primaryAction && (
-        <s-button
-          slot="primary-action"
-          variant="primary"
-          onClick={primaryAction.onClick}
-          loading={primaryAction.loading ?? false}
-          disabled={primaryAction.disabled ?? false}
-          accessibilityLabel={primaryAction.accessibilityLabel}
-        >
-          {primaryAction.label}
-        </s-button>
+      {headingInContent ? children : (
+        <div className="dashboard-shell @container space-y-3 motion-safe:animate-fade-in">
+          <PageHeader
+            title={heading}
+            description={description}
+            back={embedded ? undefined : back}
+            actions={hasActions ? (
+              <>
+                {actions}
+                {secondaryActions?.map((action) => (
+                  <Button
+                    key={action.label}
+                    variant="secondary"
+                    onClick={action.onClick}
+                    loading={action.loading}
+                    disabled={action.disabled}
+                    accessibilityLabel={action.accessibilityLabel}
+                  >
+                    {action.label}
+                  </Button>
+                ))}
+                {primaryAction && (
+                  <Button
+                    variant="primary"
+                    onClick={primaryAction.onClick}
+                    loading={primaryAction.loading}
+                    disabled={primaryAction.disabled}
+                    accessibilityLabel={primaryAction.accessibilityLabel}
+                  >
+                    {primaryAction.label}
+                  </Button>
+                )}
+              </>
+            ) : undefined}
+          />
+          {children}
+        </div>
       )}
-      {secondaryActions?.map((action) => (
-        <s-button
-          key={action.label}
-          slot="secondary-actions"
-          onClick={action.onClick}
-          loading={action.loading ?? false}
-          disabled={action.disabled ?? false}
-          accessibilityLabel={action.accessibilityLabel}
-        >
-          {action.label}
-        </s-button>
-      ))}
-      {children}
     </s-page>
   );
 }

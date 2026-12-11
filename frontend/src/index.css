@@ -676,6 +676,20 @@
     padding-inline: 0;
   }
 
+  /* A page body that still has a frame of its own inside the page column must not be indented twice. */
+  .dashboard-shell .page-shell,
+  .dashboard-shell .dashboard-shell {
+    max-width: none;
+    margin-inline: 0;
+    padding: 0;
+  }
+
+  /* Polaris draws these as `display: contents`, so a margin never reaches them and a `space-y-*`
+   * stack left no gap under one. Inside such a stack they take a box of their own. */
+  [class*='space-y-'] > :where(s-banner, s-button, s-text-field, s-search-field, s-select, s-switch, s-checkbox, s-text-area) {
+    display: block;
+  }
+
   /* Vertical rhythm between the major blocks of a page. */
   .section-stack {
     @apply space-y-3;
@@ -686,7 +700,7 @@
   }
 
   .section-title {
-    @apply text-[14px] font-semibold tracking-[-0.01em] text-surface-900;
+    @apply text-[13px] font-semibold tracking-[-0.01em] text-surface-900;
   }
 
   .section-subtitle {
@@ -695,7 +709,7 @@
 
   /* Heading inside a card — one step below a section, two below the page. */
   .card-title {
-    @apply text-[12.5px] font-semibold tracking-[-0.01em] text-surface-950;
+    @apply text-[13px] font-semibold tracking-[-0.01em] text-surface-950;
   }
 
   .eyebrow {
@@ -728,18 +742,15 @@
    * ~34px rows at 12px type: about a third more audit rows per screen than the 48px rows this
    * replaces, and still above the 32px floor where scanning starts to hurt. */
   .table-compact th {
-    @apply px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.07em] text-surface-400;
+    @apply px-3 py-1.5 text-[11px] font-medium text-surface-500;
   }
   .table-compact td {
     @apply px-3 py-1.5 text-[12px] align-middle;
   }
 
-  /* Refined Card styling: depth without heavy borders */
+  /* The Dashboard's card (components/dashboard/scoreTone.ts `cardClass`), for markup that uses a class. */
   .card {
-    @apply bg-surface-0 rounded-card shadow-sm transition-shadow duration-200;
-  }
-  .card:hover {
-    @apply shadow-md;
+    @apply bg-surface-0 rounded-xl border border-surface-200 shadow-[0_1px_2px_var(--c-shadow-sm)];
   }
 
     button {

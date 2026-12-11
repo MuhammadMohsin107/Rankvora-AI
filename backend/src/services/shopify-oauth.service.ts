@@ -25,8 +25,6 @@ import { applyShopifyFacts, factsFromShop } from './store-profile.service.js';
  *                     (blog freshness, media richness). Also implicitly grants
  *                     read_online_store_pages, so that scope is NOT requested separately.
  *   read_themes       Online store theme data. Feeds Speed (theme weight, app bloat).
- *   read_metaobjects  Metaobject instances. Feeds Content (metafields/metaobjects) and
- *                     AI Discovery (structured answerable content).
  *   read_legal_policies  Shop policies (refund, shipping, privacy, terms). Feeds CRO (returns
  *                     flow). `shopPolicies` used to be readable under read_content and now
  *                     requires this scope of its own — without it Shopify denies the field
@@ -68,7 +66,9 @@ import { applyShopifyFacts, factsFromShop } from './store-profile.service.js';
  *     with extra security obligations, and until approved Shopify redacts the fields anyway. No
  *     Rankvora AI check reads an order or a customer.
  *   read_product_listings, read_shipping, read_locations, read_price_rules, read_discounts,
- *   read_translations — no code path reads any of them.
+ *   read_translations, read_metaobjects — no code path reads any of them. (read_metaobjects was
+ *   once requested; no query reads a metaobject. Shops that granted it keep working, because
+ *   missingScopes only asks that what is listed here is covered.)
  *
  * Changing this list changes what Shopify asks the merchant to approve. Existing connections keep
  * the scope string they were granted (stored per-connection), so a widened list only takes effect
@@ -78,7 +78,6 @@ const SCOPES = [
   'read_products',
   'read_content',
   'read_themes',
-  'read_metaobjects',
   'read_legal_policies',
   // GraphQL's `urlRedirects` is scoped separately from the legacy REST Redirect resource that
   // `read_content` covers — see the read_online_store_navigation entry in the block above.

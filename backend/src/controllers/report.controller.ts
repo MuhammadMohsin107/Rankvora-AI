@@ -1,5 +1,5 @@
 import type { Request, Response } from 'express';
-import { getReportComparison, getReportCsv, getReportTrend } from '../services/report.service.js';
+import { getReportAudit, getReportAudits, getReportComparison, getReportCsv, getReportTrend } from '../services/report.service.js';
 import { optionalStoreId, requireUserId } from '../lib/requestContext.js';
 
 /**
@@ -14,7 +14,15 @@ export async function getTrend(req: Request, res: Response) {
 }
 
 export async function getComparison(req: Request, res: Response) {
-  res.json({ data: await getReportComparison(requireUserId(req), optionalStoreId(req)) });
+  res.json({ data: await getReportComparison(requireUserId(req), req.query as never, optionalStoreId(req)) });
+}
+
+export async function getAudits(req: Request, res: Response) {
+  res.json({ data: await getReportAudits(requireUserId(req), req.query as never, optionalStoreId(req)) });
+}
+
+export async function getAudit(req: Request, res: Response) {
+  res.json({ data: await getReportAudit(requireUserId(req), Number(req.params.id), req.query as never, optionalStoreId(req)) });
 }
 
 export async function exportReport(req: Request, res: Response) {

@@ -1,4 +1,4 @@
-import { AlertTriangle, Image as ImageIcon, Layers, MousePointerClick, Zap } from 'lucide-react';
+import { Zap } from 'lucide-react';
 import PillarDashboard from '../../components/pillars/PillarDashboard';
 
 /**
@@ -14,12 +14,6 @@ export default function SpeedDashboard() {
       pillar="speed"
       title="Speed"
       icon={Zap}
-      kpiIcons={{
-        'Open Issues': { icon: AlertTriangle, accent: 'warning' },
-        'Critical Issues': { icon: ImageIcon, accent: 'critical' },
-        'High Priority': { icon: MousePointerClick, accent: 'warning' },
-        'Areas Measured': { icon: Layers, accent: 'info' },
-      }}
     />
   );
 }

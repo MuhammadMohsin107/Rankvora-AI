@@ -8,11 +8,18 @@ import type { FetchedResource } from '../../storefront/types.js';
 // check emitting anything outside it produces rows no filter can select and that render with no
 // status colour. The strings matched by luck; they would not have survived a rename.
 import { HEALTHY, NEEDS_WORK, coveragePct } from '../shared/status.js';
+import { isShopifyDefaultAgentFile } from './shopify-default-agent-file.js';
 import { redirectsOffHost, unreadableReason } from './unreadable.js';
 
 /**
  * ─── AI Discovery · agents.md / llms.txt ─────────────────────────────
  * Requests the two agent-facing files at the storefront root and reports what came back.
+ *
+ * SHOPIFY SERVES BOTH BY DEFAULT (May 2026), so a file that answers is not necessarily one the
+ * merchant wrote. Shopify's own file is recognised and named as such. It is still healthy: it is
+ * served, it is complete and an agent can act on it. A theme template (agents.md.liquid,
+ * llms.txt.liquid) replaces it. A missing file is therefore unusual: something is intercepting the
+ * path, or the domain is not served by Shopify's online store.
  *
  * THIS CHECK IS WHERE A PASSWORD-GATED STORE WOULD PRODUCE ITS MOST CONVINCING LIE.
  * Shopify's access gate answers EVERY url with HTTP 200 and the password page — so on a gated
@@ -26,9 +33,9 @@ import { redirectsOffHost, unreadableReason } from './unreadable.js';
  * unavailability — the distinction being that Rankvora AI looked and the server told it.
  *
  * WHAT COUNTS AS PRESENT
- * A 2xx response, not gated, whose body has actual content and is not HTML. A Shopify store with
- * no such file typically serves the 404 page as HTML with a 404 status; some themes answer 200
- * with an HTML error page, which is why content type is checked as well as status.
+ * A 2xx response, not gated, whose body has actual content and is not HTML. A missing file is
+ * typically answered with the 404 page as HTML with a 404 status; some themes answer 200 with an
+ * HTML error page, which is why content type is checked as well as status.
  */
 
 /** Below this a file exists but says nothing an agent could use. */
@@ -55,6 +62,8 @@ interface Assessment {
   recommendation: string;
   /** True when the response could not be interpreted at all — excluded from scoring. */
   unmeasurable: boolean;
+  /** True when the served file is the one Shopify writes itself. */
+  shopifyDefault?: boolean;
 }
 
 function assess(resource: FetchedResource | null, filename: string): Assessment {
@@ -89,7 +98,7 @@ function assess(resource: FetchedResource | null, filename: string): Assessment 
       present: false,
       status: NEEDS_WORK,
       detail: `HTTP ${resource.status} — the file is not published`,
-      recommendation: `Publish /${filename} at your storefront root so AI assistants can read how to use your store.`,
+      recommendation: `Shopify serves /${filename} by default, so find what is stopping it: a domain that does not point at your Shopify online store, or something in front of it. The Publishing page shows what each address returns.`,
       unmeasurable: false,
     };
   }
@@ -99,7 +108,7 @@ function assess(resource: FetchedResource | null, filename: string): Assessment 
       present: false,
       status: NEEDS_WORK,
       detail: `HTTP ${resource.status}`,
-      recommendation: `The server answered /${filename} with HTTP ${resource.status}. Publish the file, or fix the error.`,
+      recommendation: `The server answered /${filename} with HTTP ${resource.status}. Shopify serves this file by default, so something is intercepting the path.`,
       unmeasurable: false,
     };
   }
@@ -112,7 +121,7 @@ function assess(resource: FetchedResource | null, filename: string): Assessment 
       present: false,
       status: NEEDS_WORK,
       detail: 'The server returned an HTML page rather than the file',
-      recommendation: `/${filename} is answering with your theme's HTML, which means the file itself is not published.`,
+      recommendation: `/${filename} is answering with an HTML page instead of a text file. Shopify serves this file by default, so something is intercepting the path.`,
       unmeasurable: false,
     };
   }
@@ -124,15 +133,17 @@ function assess(resource: FetchedResource | null, filename: string): Assessment 
       present: true,
       status: NEEDS_WORK,
       detail: `Published but only ${byteLength(body.trim())} bytes of content`,
-      recommendation: `Expand /${filename} — an almost-empty file gives an agent nothing to act on.`,
+      recommendation: `Expand /${filename} — an almost-empty file gives an agent nothing to act on. The Publishing page has a ready-made template, or delete your theme’s template to get Shopify’s default back.`,
       unmeasurable: false,
     };
   }
 
+  const shopifyDefault = isShopifyDefaultAgentFile(body);
   return {
     present: true,
     status: HEALTHY,
-    detail: `Published, ${byteLength(body)} bytes`,
+    detail: shopifyDefault ? `Published — Shopify’s default file, ${byteLength(body)} bytes` : `Published, ${byteLength(body)} bytes`,
+    shopifyDefault,
     // Empty, not an em dash. The dash is how a missing value is DISPLAYED — the evidence table
     // already renders one for an absent cell — and writing the character into the audit's own
     // data put a presentation decision inside the measurement, then shipped it through the API.
@@ -198,6 +209,10 @@ export const agentsMdCheck: AuditCheck = {
     }));
 
     const analyzed = measurable.length;
+    const defaults = measurable.filter((entry) => entry.assessment.shopifyDefault).map((entry) => `/${entry.filename}`);
+    const defaultNote = defaults.length > 0
+      ? ` Shopify’s own default is being served for ${defaults.join(' and ')}; you can replace it from the Publishing page.`
+      : '';
     const healthy = measurable.filter((entry) => entry.assessment.status === HEALTHY).length;
     const absent = measurable.filter((entry) => !entry.assessment.present);
     const findings: SubPillarFindingResult[] = [];
@@ -215,9 +230,9 @@ export const agentsMdCheck: AuditCheck = {
         affectedLabel: absent.length === 1 ? 'file' : 'files',
         scoreLift: Math.round((absent.length / analyzed) * 100),
         resolutionType: 'content',
-        problem: `${absent.map((entry) => `/${entry.filename}`).join(' and ')} ${absent.length === 1 ? 'is' : 'are'} not published at your storefront root.`,
+        problem: `${absent.map((entry) => `/${entry.filename}`).join(' and ')} ${absent.length === 1 ? 'is' : 'are'} not served at your storefront root.`,
         why: 'AI shopping assistants increasingly look for a plain-text file at a known path describing what a site sells and how it may be used. Without one they fall back to guessing from your HTML, which gives you no say in how your store is represented.',
-        recommendation: 'Publish a short llms.txt (and optionally agents.md) at your storefront root covering what you sell, your key collections, shipping and returns, and how you want AI assistants to describe you.',
+        recommendation: 'Shopify serves these files by default, so first find what is stopping them (the domain, or something in front of your store). To replace them with your own wording, copy a template from the Publishing page into your theme.',
         evidence: absent.map((entry) => `${crawl.origin}/${entry.filename}: ${entry.assessment.detail}.`),
         evidenceRows: rows,
         details: { issueType: NEEDS_WORK },
@@ -235,7 +250,7 @@ export const agentsMdCheck: AuditCheck = {
         resolutionType: 'content',
         problem: `${thin.map((entry) => `/${entry.filename}`).join(' and ')} exists but contains almost no content.`,
         why: 'An empty file is worse than none: it signals the convention is supported while giving an agent nothing to read.',
-        recommendation: 'Describe what you sell, your main collections, and your shipping and returns terms.',
+        recommendation: 'Describe what you sell, your main collections, and your shipping and returns terms. The Publishing page builds a template from your catalogue.',
         evidence: thin.map((entry) => `${crawl.origin}/${entry.filename}: ${entry.assessment.detail}.`),
         details: { issueType: NEEDS_WORK },
       });
@@ -285,7 +300,7 @@ export const agentsMdCheck: AuditCheck = {
       healthyCount: healthy,
       details: {
         status: 'ok',
-        summary: `${healthy} of ${analyzed} agent-readable ${analyzed === 1 ? 'file was' : 'files were'} found at your storefront root.${skipped.length > 0 ? ` ${skipped.map((entry) => `/${entry.filename}`).join(' and ')} could not be checked.` : ''} Rankvora AI requested each file directly rather than inferring it.`,
+        summary: `${healthy} of ${analyzed} agent-readable ${analyzed === 1 ? 'file was' : 'files were'} found at your storefront root.${defaultNote}${skipped.length > 0 ? ` ${skipped.map((entry) => `/${entry.filename}`).join(' and ')} could not be checked.` : ''} Rankvora AI requested each file directly rather than inferring it.`,
         // Whole percent. `toFixed(1)` rendered "100.0% healthy" over a denominator of two files —
         // a decimal place implies a precision two measurements cannot carry.
         healthChip: `${coveragePct(healthy, analyzed)}% healthy`,

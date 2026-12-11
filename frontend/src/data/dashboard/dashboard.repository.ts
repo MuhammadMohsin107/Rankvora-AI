@@ -89,7 +89,7 @@ function buildAreas(scores: AuditScoreRow[], findingRows: FindingRow[], issues: 
   }));
 }
 
-function toHistoryPoint(audit: TrendAuditRow): HistoryPoint {
+export function toHistoryPoint(audit: TrendAuditRow): HistoryPoint {
   return {
     id: audit.id,
     runAt: audit.runAt,

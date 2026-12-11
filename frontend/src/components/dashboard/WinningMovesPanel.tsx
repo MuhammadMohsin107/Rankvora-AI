@@ -3,7 +3,7 @@ import { AlertCircle, Trophy, X } from 'lucide-react';
 import type { DashboardData } from '../../data/dashboard/dashboard.types';
 import { fetchDashboardData } from '../../data/dashboard/dashboard.repository';
 import PriorityIssues from './PriorityIssues';
-import { SCORE_TARGET, statusTone } from './scoreTone';
+import { SCORE_TARGET, cardClass, statusTone } from './scoreTone';
 import Button from '../../components/polaris/Button';
 
 interface Props {
@@ -56,11 +56,11 @@ export default function WinningMovesPanel({ open, onClose }: Props) {
       <aside className="absolute right-0 top-0 flex h-full w-full max-w-[480px] flex-col border-l border-surface-200 bg-surface-50 shadow-2xl">
         <div className="flex items-start justify-between gap-2 border-b border-surface-200 bg-surface-0 px-4 py-3">
           <div className="flex min-w-0 items-center gap-2.5">
-            <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg bg-success-50 text-success-700 ring-1 ring-inset ring-success-100" aria-hidden="true">
-              <Trophy size={15} />
+            <span className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-lg bg-viz-good/10 text-viz-good-ink" aria-hidden="true">
+              <Trophy size={14} />
             </span>
             <div className="min-w-0">
-              <h2 id="winning-moves-panel-title" className="text-[15px] font-semibold leading-tight tracking-tight text-surface-950">Winning moves</h2>
+              <h2 id="winning-moves-panel-title" className="text-[14px] font-semibold leading-tight tracking-[-0.01em] text-surface-950">Winning moves</h2>
               {state === 'ready' && data && (
                 <p className="text-[11.5px] text-surface-500">
                   {`${data.priorityIssues.length.toLocaleString()} ${data.priorityIssues.length === 1 ? 'move' : 'moves'}`}
@@ -73,45 +73,47 @@ export default function WinningMovesPanel({ open, onClose }: Props) {
           </button>
         </div>
 
-        {/* The score the moves are working towards, as a bar against the target. */}
-        {state === 'ready' && score && tone && (
-          <div className="border-b border-surface-200 bg-surface-0 px-4 py-3">
-            <div className="flex items-baseline justify-between gap-2">
-              <span className="text-[12px] font-medium text-surface-600">Store health score</span>
-              {score.measured ? (
-                <span className="text-[13px] font-semibold tabular-nums text-surface-950">
-                  {score.score}<span className="text-[11px] font-medium text-surface-400">/100</span>
-                  <span className={`ml-1.5 text-[11px] font-semibold ${tone.text}`}>{score.statusLabel}</span>
-                </span>
-              ) : (
-                <span className="text-[12px] font-semibold text-surface-500">Not measured</span>
+        <div className="flex min-h-0 flex-1 flex-col gap-3 p-3">
+          {/* The score the moves are working towards, as a bar against the target. */}
+          {state === 'ready' && score && tone && (
+            <div className={`${cardClass} flex-shrink-0 px-4 py-3`}>
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="text-[12px] text-surface-600">Store health score</span>
+                {score.measured ? (
+                  <span className="text-[13px] font-semibold tabular-nums text-surface-950">
+                    {score.score}<span className="text-[11px] font-medium text-surface-400">/100</span>
+                    <span className={`ml-1.5 text-[11px] font-semibold ${tone.text}`}>{score.statusLabel}</span>
+                  </span>
+                ) : (
+                  <span className="text-[12px] font-semibold text-surface-500">Not measured</span>
+                )}
+              </div>
+              <div className="relative mt-2 h-1.5 w-full rounded-full bg-surface-100" aria-hidden="true">
+                {score.measured && <div className={`h-full rounded-full ${tone.bar}`} style={{ width: `${Math.max(0, Math.min(100, score.score))}%` }} />}
+                <span className="absolute -top-[3px] h-3 w-0.5 rounded-full bg-surface-900" style={{ left: `calc(${SCORE_TARGET}% - 1px)` }} />
+              </div>
+              {score.measured && (
+                <p className="mt-1.5 text-[10.5px] tabular-nums text-surface-500">
+                  {score.score >= SCORE_TARGET ? 'On target' : `${SCORE_TARGET - score.score} pts to target ${SCORE_TARGET}`}
+                </p>
               )}
             </div>
-            <div className="relative mt-2 h-2 w-full rounded-full bg-surface-200/70" aria-hidden="true">
-              {score.measured && <div className={`h-full rounded-full ${tone.bar}`} style={{ width: `${Math.max(0, Math.min(100, score.score))}%` }} />}
-              <span className="absolute -top-[3px] h-3.5 w-0.5 rounded-full bg-surface-900" style={{ left: `calc(${SCORE_TARGET}% - 1px)` }} />
-            </div>
-            {score.measured && (
-              <p className="mt-1.5 text-[11px] tabular-nums text-surface-500">
-                {score.score >= SCORE_TARGET ? 'On target' : `${SCORE_TARGET - score.score} pts to target ${SCORE_TARGET}`}
-              </p>
-            )}
-          </div>
-        )}
+          )}
 
-        <div className="flex min-h-0 flex-1 flex-col p-3">
           {state === 'loading' || state === 'idle' ? (
-            <div className="space-y-2" aria-busy="true" aria-label="Loading winning moves">
-              {Array.from({ length: 6 }).map((_, i) => <div key={i} className="skeleton h-16 w-full rounded-xl" />)}
+            <div className={`${cardClass} space-y-2 p-4`} aria-busy="true" aria-label="Loading winning moves">
+              {Array.from({ length: 6 }).map((_, i) => <div key={i} className="skeleton h-14 w-full rounded-lg" />)}
             </div>
           ) : state === 'error' || !data ? (
-            <div className="flex flex-col items-center gap-2 px-4 py-10 text-center">
-              <span className="flex h-10 w-10 items-center justify-center rounded-full bg-critical-50 text-critical-600"><AlertCircle size={18} /></span>
+            <div className={`${cardClass} flex flex-col items-center gap-2 px-4 py-10 text-center`}>
+              <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-viz-critical/10 text-viz-critical-ink"><AlertCircle size={18} aria-hidden="true" /></span>
               <p className="text-[12.5px] font-semibold text-surface-900">Winning moves could not be loaded</p>
               <Button variant="primary" onClick={() => void load()} className="mt-1">Retry</Button>
             </div>
           ) : (
-            <PriorityIssues issues={data.priorityIssues} heading="Most severe first" height="panel" />
+            <div className="min-h-0 flex-1">
+              <PriorityIssues issues={data.priorityIssues} heading="Most severe first" height="panel" />
+            </div>
           )}
         </div>
       </aside>

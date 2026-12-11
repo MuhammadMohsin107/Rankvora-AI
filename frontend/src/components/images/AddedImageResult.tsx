@@ -74,8 +74,8 @@ export default function AddedImageResult({ result, productTitle, onAddAnother, o
           : ready
             ? <CheckCircle2 size={18} className="mt-0.5 flex-shrink-0 text-success-600" aria-hidden="true" />
             : <Loader2 size={18} className="mt-0.5 flex-shrink-0 animate-spin text-info-600 motion-reduce:animate-none" aria-hidden="true" />}
-        <div className="min-w-0 text-[12.5px] leading-[1.5]">
-          <p className={`font-semibold ${failed ? 'text-critical-800' : ready ? 'text-success-800' : 'text-info-800'}`}>
+        <div className="min-w-0 text-[12px] leading-[1.5]">
+          <p className={`font-semibold ${failed ? 'text-critical-700' : ready ? 'text-success-700' : 'text-info-700'}`}>
             {failed
               ? 'Shopify could not process this image'
               : ready

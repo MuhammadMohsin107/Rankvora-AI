@@ -3,7 +3,7 @@ import { and, desc, eq, sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { isUniqueViolation } from '../db/errors.js';
 import { aiDiscoverySettings, promptChecks, promptQueries, stores } from '../db/schema.js';
-import { aiConfigured } from '../config/env.js';
+import { anyEngineConfigured } from '../lib/ai/engines/index.js';
 import { ApiError } from '../middleware/error.js';
 import type {
   SnapshotAiDiscovery,
@@ -249,6 +249,6 @@ export async function loadAiDiscoveryInputs(storeId: number): Promise<SnapshotAi
     indexNowKey: config.indexNowKey,
     indexNowKeySetAt: config.indexNowKeySetAt,
     promptQueries: promptQueryList,
-    aiConfigured: aiConfigured(),
+    aiConfigured: anyEngineConfigured(),
   };
 }

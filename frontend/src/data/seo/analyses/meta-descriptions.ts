@@ -10,6 +10,7 @@ import { sortByCell, type SubPillarAnalysis } from '../subpillar.model';
 export const metaDescriptionsAnalysis: SubPillarAnalysis = {
   slug: 'meta-descriptions',
   title: 'Meta Descriptions',
+  supportsBulkFix: true,
   summary: '',
   healthChip: '',
   totals: {

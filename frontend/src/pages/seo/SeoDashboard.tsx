@@ -1,4 +1,4 @@
-import { AlertOctagon, AlertTriangle, FileSearch, Flag, Search } from 'lucide-react';
+import { Search } from 'lucide-react';
 import PillarDashboard from '../../components/pillars/PillarDashboard';
 
 /**
@@ -15,12 +15,6 @@ export default function SeoDashboard() {
       pillar="seo"
       title="SEO"
       icon={Search}
-      kpiIcons={{
-        'Open Issues': { icon: AlertTriangle, accent: 'warning' },
-        'Critical Issues': { icon: AlertOctagon, accent: 'critical' },
-        'High Priority': { icon: Flag, accent: 'warning' },
-        'Areas Measured': { icon: FileSearch, accent: 'info' },
-      }}
     />
   );
 }

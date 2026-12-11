@@ -2,6 +2,7 @@ import { api } from '../lib/api';
 import type { FindingRow } from './api.types';
 import { findingPillarScopes } from './findings.repository';
 import { pillarList, pillarMeta } from './pillarMeta';
+import { TOOL_PAGES } from './toolPages';
 import type { PillarKey } from './dashboard/dashboard.types';
 
 /**
@@ -62,6 +63,8 @@ const STATIC_PAGES: Destination[] = [
   { title: 'Blog articles', detail: 'Every blog article the latest audit checked, with what it is missing', to: '/blog-articles', keywords: ['blog', 'article', 'articles', 'post', 'posts', 'content'] },
   { title: 'Integrations', detail: 'Shopify, Search Console, Analytics and PageSpeed', to: '/integrations', keywords: ['connect', 'shopify', 'google', 'api', 'pagespeed'] },
   { title: 'Guided setup', detail: 'Review or change your setup answers', to: '/onboarding', keywords: ['onboarding', 'wizard', 'setup'] },
+  { title: 'Help', detail: 'How-to guides for each tool and what it needs', to: '/help', keywords: ['guide', 'how to', 'documentation', 'docs', 'troubleshooting'] },
+  ...TOOL_PAGES.map(({ to, label, detail, keywords }) => ({ title: label, detail, to, keywords })),
 ];
 
 const PILLAR_PAGES: Destination[] = pillarList.flatMap((pillar) => [

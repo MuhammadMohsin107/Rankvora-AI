@@ -4,6 +4,8 @@ import { optionalStoreId, requireUserId } from '../lib/requestContext.js';
 import { aiRecommendationStatus, getAiRecommendation } from '../services/ai-recommendation.service.js';
 import { aiFixStatus, decideFixProposal, decideFixProposals, listFixProposals, planAiFixes, planAiFixesForFindings } from '../services/ai-fix.service.js';
 import { applyApprovedProposals } from '../services/fix-apply.service.js';
+import { listFixHistory } from '../services/fix-history.service.js';
+import { revertAppliedFix } from '../services/fix-revert.service.js';
 import { getCurrentStoreId } from '../services/store.service.js';
 import { createAuditJob } from '../services/job.service.js';
 import { ApiError } from '../middleware/error.js';
@@ -104,22 +106,40 @@ export async function postApplyFixes(req: Request, res: Response) {
   const userId = requireUserId(req);
   const storeId = await getCurrentStoreId(userId, optionalStoreId(req));
   const summary = await applyApprovedProposals(storeId, req.body.fixes, userId);
+  const changed = summary.applied > 0 && req.body.reaudit !== false;
+  res.json({ data: { ...summary, ...(await queueReaudit(userId, storeId, changed)) } });
+}
 
+/** Best-effort re-audit after the store was changed — see postApplyFixes. */
+async function queueReaudit(userId: number, storeId: number, changed: boolean) {
   let reaudit: 'queued' | 'already-running' | 'not-needed' | 'failed' = 'not-needed';
   // The queued job's id, so the app can follow that run like one it started itself — show its
   // progress and reload the pages when it finishes. Null whenever no job was queued here.
   let reauditJobId: number | null = null;
-  if (summary.applied > 0) {
+  if (changed) {
     try {
       reauditJobId = (await createAuditJob(userId, storeId)).id;
       reaudit = 'queued';
     } catch (error) {
       reaudit = error instanceof ApiError && error.statusCode === 409 ? 'already-running' : 'failed';
-      console.warn(`[scorelo-fix] re-audit not queued after apply (store ${storeId}): ${reaudit}`);
+      console.warn(`[scorelo-fix] re-audit not queued after a store change (store ${storeId}): ${reaudit}`);
     }
   }
+  return { reaudit, reauditJobId };
+}
 
-  res.json({ data: { ...summary, reaudit, reauditJobId } });
+/** What has been saved to the store, refused or undone. */
+export async function getFixHistory(req: Request, res: Response) {
+  const storeId = await getCurrentStoreId(requireUserId(req), optionalStoreId(req));
+  res.json({ data: await listFixHistory(storeId, req.query as never) });
+}
+
+/** Writes one applied fix's previous value back, then re-audits like applying does. */
+export async function postRevertFix(req: Request, res: Response) {
+  const userId = requireUserId(req);
+  const storeId = await getCurrentStoreId(userId, optionalStoreId(req));
+  const result = await revertAppliedFix(storeId, Number(req.params.id), userId);
+  res.json({ data: { ...result, ...(await queueReaudit(userId, storeId, result.written)) } });
 }
 
 export async function getAiFixStatus(_req: Request, res: Response) {

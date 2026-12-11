@@ -10,6 +10,8 @@ import { sortByCell, type SubPillarAnalysis } from '../subpillar.model';
 export const sitemapAnalysis: SubPillarAnalysis = {
   slug: 'sitemap',
   title: 'Sitemap & Indexability',
+  // Shopify generates the sitemap and robots.txt; there is no field here Rankvora AI can write.
+  supportsBulkFix: false,
   summary: '',
   healthChip: '',
   totals: {

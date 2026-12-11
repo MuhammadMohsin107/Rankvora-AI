@@ -46,6 +46,7 @@ export const speedTables: Record<string, GenericSubPillarDetails> = {
       statusClass: { Poor: bad, 'Needs Improvement': warn, Good: good },
       columns: [
         { key: 'metric', header: 'Metric' },
+        { key: 'page', header: 'Page', variant: 'muted' },
         { key: 'device', header: 'Device', variant: 'muted' },
         { key: 'source', header: 'Measured from', variant: 'muted' },
         { key: 'value', header: 'Value', align: 'center', variant: 'number' },
@@ -104,17 +105,19 @@ export const speedTables: Record<string, GenericSubPillarDetails> = {
   'speed/theme-weight': {
     table: {
       title: 'Theme Asset Audit',
-      subtitle: 'Theme assets by stored size, read from the Admin API',
-      searchPlaceholder: 'Search by asset…',
-      filters: ['All', 'Heavy Script', 'Heavy Stylesheet', 'Heavy Font', 'Lean'],
+      subtitle: 'Theme files by stored size, and lazy loading on the storefront pages loaded',
+      searchPlaceholder: 'Search by asset or page…',
+      filters: ['All', 'Heavy Script', 'Heavy Stylesheet', 'Heavy Font', 'Over Budget', 'Eager Images', 'Lean'],
       statusClass: {
         'Heavy Script': bad,
         'Heavy Stylesheet': warn,
         'Heavy Font': warn,
+        'Over Budget': warn,
+        'Eager Images': warn,
         Lean: good,
       },
       columns: [
-        { key: 'title', header: 'Asset' },
+        { key: 'title', header: 'Asset or page' },
         { key: 'pageType', header: 'Kind', variant: 'muted' },
         { key: 'length', header: 'Size (KB)', align: 'center', variant: 'number' },
         { key: 'url', header: 'Path', variant: 'mono' },

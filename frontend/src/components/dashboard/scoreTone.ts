@@ -1,15 +1,13 @@
 import { AlertCircle, AlertTriangle, Info, Target, type LucideIcon } from 'lucide-react';
 import type { ScoreStatus, Severity } from '../../data/dashboard/dashboard.types';
 import type { BadgeTone } from '../polaris/Badge';
+import { SCORE_BANDS, scoreToStatus } from '../../data/pillarMeta';
 
-/** Score thresholds shared across the dashboard. */
-export const SCORE_TARGET = 90; // "Excellent" threshold, shown as a target marker on bars
+/** The "Excellent" threshold, shown as a target marker on bars. */
+export const SCORE_TARGET = SCORE_BANDS.excellent;
 
 export function statusFromScore(score: number): ScoreStatus {
-  if (score >= SCORE_TARGET) return 'excellent';
-  if (score >= 75) return 'good';
-  if (score >= 50) return 'needs-work';
-  return 'critical';
+  return scoreToStatus(score).status;
 }
 
 /** What a score's status looks like as a Polaris badge. An unmeasured pillar is neutral on purpose. */

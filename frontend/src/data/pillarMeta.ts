@@ -159,11 +159,17 @@ export function subPillarLabel(pillar: PillarKey, slug: string): string {
   return pillarMeta[pillar]?.subPillars.find((subPillar) => subPillar.id === slug)?.label ?? slug;
 }
 
+/** The lowest score in each band; below `needsWork` a score is Critical. The one definition of what a
+ * score is called: every label, badge, colour, gauge arc and target mark is derived from these. */
+export const SCORE_BANDS = { excellent: 90, good: 75, needsWork: 50 } as const;
+
+export type ScoreLabel = 'Excellent' | 'Good' | 'Needs Work' | 'Critical';
+
 /** Derives a status enum + label from a real 0-100 score — no fixed per-pillar narrative to go stale. */
-export function scoreToStatus(score: number): { status: ScoreStatus; statusLabel: string } {
-  if (score >= 90) return { status: 'excellent', statusLabel: 'Excellent' };
-  if (score >= 75) return { status: 'good', statusLabel: 'Good' };
-  if (score >= 50) return { status: 'needs-work', statusLabel: 'Needs Work' };
+export function scoreToStatus(score: number): { status: Exclude<ScoreStatus, 'not-measured'>; statusLabel: ScoreLabel } {
+  if (score >= SCORE_BANDS.excellent) return { status: 'excellent', statusLabel: 'Excellent' };
+  if (score >= SCORE_BANDS.good) return { status: 'good', statusLabel: 'Good' };
+  if (score >= SCORE_BANDS.needsWork) return { status: 'needs-work', statusLabel: 'Needs Work' };
   return { status: 'critical', statusLabel: 'Critical' };
 }
 

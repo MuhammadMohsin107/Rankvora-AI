@@ -1,7 +1,7 @@
 import { useLocation } from 'react-router-dom';
 import { Compass } from 'lucide-react';
 import AppPage from '../components/polaris/AppPage';
-import { card } from '../components/seo/subpillar/tone';
+import EmptyState from '../components/layout/EmptyState';
 import Button from '../components/polaris/Button';
 
 /**
@@ -19,21 +19,20 @@ export default function NotFound() {
   const { pathname } = useLocation();
 
   return (
-    <AppPage heading="Page not found">
-    <div className="mx-auto max-w-2xl py-10">
-      <div className={`${card} flex flex-col items-center p-6 text-center`}>
-        <span className="flex h-9 w-9 items-center justify-center rounded-full bg-surface-100 text-surface-500">
-          <Compass size={18} />
-        </span>
-        <h2 className="mt-4 text-lg font-semibold text-surface-900">Page not found</h2>
-        <p className="mt-1.5 max-w-md text-sm text-surface-500">
-          Nothing at <span className="break-all font-mono text-[13px] text-surface-700">{pathname}</span>.
-        </p>
-        <Button variant="primary" to="/" className="mt-6">
-          Back to dashboard
-        </Button>
+    // The card is the page's heading, so the frame draws none of its own.
+    <AppPage heading="Page not found" headingInContent>
+      <div className="dashboard-shell @container py-10 motion-safe:animate-fade-in">
+        <div className="mx-auto max-w-xl">
+          <EmptyState
+            icon={Compass}
+            tone="neutral"
+            title="Page not found"
+            action={<Button variant="primary" to="/">Back to dashboard</Button>}
+          >
+            Nothing at <span className="break-all font-mono text-[12px] text-surface-800">{pathname}</span>.
+          </EmptyState>
+        </div>
       </div>
-    </div>
     </AppPage>
   );
 }

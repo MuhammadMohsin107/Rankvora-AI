@@ -11,7 +11,11 @@ import { unavailableResult, type AuditCheck, type PillarKey, type SubPillarResul
 import { notifyAnalysisFailed, notifyAuditOutcome, notifyScoreMovement } from '../services/notification.service.js';
 import { runPromptSweep } from '../services/prompt-tracking.service.js';
 import { startAutoLinkScan } from '../services/link-scan.service.js';
+import { submitToIndexNowAfterAnalysis } from '../services/indexnow.service.js';
 import { applyShopifyFacts, factsFromShop } from '../services/store-profile.service.js';
+import { findingKey, loadCarriedStatuses } from '../services/finding-carryover.service.js';
+import { loadCheckSettings } from '../services/check-settings.service.js';
+import { settledPageSpeed, startPageSpeedRefresh, type PageSpeedRefresh } from '../services/pagespeed.service.js';
 import { describeError } from '../lib/logger.js';
 
 /** Seams for integration tests to drive the worker without a live Shopify shop.
@@ -19,6 +23,8 @@ import { describeError } from '../lib/logger.js';
 export interface RunnerDeps {
   resolveProvider?: (storeId: number) => Promise<StoreDataProvider>;
   checks?: AuditCheck[];
+  /** Calls Google, so a run with a stand-in provider does not start one unless a stand-in is given. */
+  refreshPageSpeed?: (storeId: number) => PageSpeedRefresh;
 }
 
 const PILLAR_ORDER: PillarKey[] = ['seo', 'content', 'speed', 'cro', 'ai-discovery'];
@@ -171,6 +177,8 @@ async function persistAudit(storeId: number, outcomes: PillarOutcome[], snapshot
 
   const scoreRows: SQLiteInsertValue<typeof auditScores>[] = [];
   const findingRows: SQLiteInsertValue<typeof findings>[] = [];
+  // An issue the merchant ignored or marked reviewed is the same issue when this audit finds it again.
+  const decisions = await loadCarriedStatuses(storeId, snapshot.shop.domain);
 
   for (const [index, outcome] of outcomes.entries()) {
     const pillarScore = pillarScores[index];
@@ -198,7 +206,10 @@ async function persistAudit(storeId: number, outcomes: PillarOutcome[], snapshot
       });
 
       for (const finding of result.findings) {
+        const decision = decisions.get(findingKey({ pillar: outcome.pillar, subPillar: result.subPillar, title: finding.title }));
         findingRows.push({
+          status: decision?.status ?? 'open',
+          statusChangedAt: decision?.statusChangedAt ?? null,
           auditId,
           pillar: outcome.pillar,
           subPillar: result.subPillar,
@@ -295,6 +306,9 @@ export async function runAuditJob(jobId: number, deps: RunnerDeps = {}): Promise
   const [job] = await db.select().from(jobs).where(eq(jobs.id, jobId)).limit(1);
   if (!job) return;
 
+  const refreshPageSpeed = deps.refreshPageSpeed ?? (deps.resolveProvider ? undefined : startPageSpeedRefresh);
+  let speed: PageSpeedRefresh | undefined;
+
   try {
     await db.update(jobs).set({ status: 'running', startedAt: new Date(), progress: 0, stage: 'Starting' }).where(eq(jobs.id, jobId));
     const writeProgress = progressWriter(jobId);
@@ -322,7 +336,7 @@ export async function runAuditJob(jobId: number, deps: RunnerDeps = {}): Promise
         log('audit.prompt_sweep', { jobId, storeId: job.storeId, checked: sweep.checked, mentioned: sweep.mentioned, failed: sweep.failures.length });
       }
       if (sweep.failures.length > 0) {
-        promptWarning = `prompt tracking: ${sweep.failures.length} question(s) could not be asked and were not recorded.`;
+        promptWarning = `prompt tracking: ${sweep.failures.length} answer(s) could not be collected and were not recorded.`;
       }
     } catch (error) {
       // Thrown only when no AI provider is configured, which the check reports on its own.
@@ -331,6 +345,9 @@ export async function runAuditJob(jobId: number, deps: RunnerDeps = {}): Promise
 
     // Fetch once, normalize once, reuse across every check (master prompt: PERFORMANCE).
     const provider = await resolveProvider(job.storeId);
+    // A PageSpeed reading over a day old is taken again beside the analysis, once the store is known to
+    // be connected. It cannot fail the run, and is waited for only briefly before the checks.
+    speed = refreshPageSpeed?.(job.storeId);
     let currentStep: SnapshotStep | null = null;
     const snapshot = await provider.buildSnapshot(async (update: SnapshotProgress) => {
       const [start, end] = STEP_BANDS[update.step];
@@ -340,6 +357,8 @@ export async function runAuditJob(jobId: number, deps: RunnerDeps = {}): Promise
     });
     // Surfaced in audit metadata beside every other non-fatal problem, rather than disappearing.
     if (promptWarning) snapshot.warnings.push(promptWarning);
+    // What the merchant set in the pages' Settings panels — the lengths and thresholds checks use.
+    snapshot.settings = await loadCheckSettings(job.storeId);
 
     // The audit just read the shop's identity, so the workspace is kept current from it — never
     // overwriting a value the merchant edited. Best-effort: a failed write here must not cost the
@@ -367,6 +386,8 @@ export async function runAuditJob(jobId: number, deps: RunnerDeps = {}): Promise
       articles: snapshot.articles.length,
       warnings: snapshot.warnings.length,
     });
+
+    if (speed) snapshot.pageSpeed = await settledPageSpeed(job.storeId, snapshot.pageSpeed, speed);
 
     const [checksStart, checksEnd] = CHECKS_BAND;
     const outcomes = await runChecks(snapshot, jobId, checks, async (done, total) => {
@@ -409,6 +430,10 @@ export async function runAuditJob(jobId: number, deps: RunnerDeps = {}): Promise
     // waiting on the Internal Links page without anyone pressing a button. It runs on its own — this audit is
     // already complete — and never throws.
     await startAutoLinkScan(job.storeId);
+
+    // Opt-in: pages changed since the last submission are sent to IndexNow. Does nothing unless the
+    // merchant switched it on, records what happened, and never throws.
+    await submitToIndexNowAfterAnalysis(job.storeId);
   } catch (error) {
     // "CODE: message" for a StoreDataError as before, and for a database failure the SQL and the
     // driver's reason rather than drizzle's message with every bound value in it.
@@ -422,4 +447,7 @@ export async function runAuditJob(jobId: number, deps: RunnerDeps = {}): Promise
     // analysisFailedNotice for which type, wording and destination each one gets.
     await notifyAnalysisFailed(job.storeId, error instanceof StoreDataError ? 'store-data' : 'other');
   }
+
+  // The run is already recorded; this only keeps a Workflow alive until a measurement still under way is stored.
+  await speed?.done;
 }

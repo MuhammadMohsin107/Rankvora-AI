@@ -1,14 +1,17 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, max } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { onboardingState, promptChecks, promptQueries } from '../db/schema.js';
-import { aiConfigured } from '../config/env.js';
-import { aiProvider } from '../lib/ai/index.js';
+import { env } from '../config/env.js';
+import { anyEngineConfigured, askEngine, engineFailureSentence, engineOfModel, type EngineId } from '../lib/ai/engines/index.js';
+import { competitorTerm } from '../lib/competitor-term.js';
 import { ApiError } from '../middleware/error.js';
+import { activeEngines } from './ai-engines.service.js';
 
 /**
  * ─── Prompt tracking · asking, and recording what came back ──────────
- * The one place a tracked question is actually put to a model, and the only writer of
- * `prompt_checks`.
+ * The one place a tracked question is actually put to an assistant, and the only writer of
+ * `prompt_checks`. A question is asked of every engine the store chose (services/ai-engines.service.ts),
+ * with web search where the engine offers it, one row per answer.
  *
  * ─── EVERY ROW IT WRITES IS A REAL ANSWER ────────────────────────────
  * A call that fails writes NOTHING. That matters more than it looks: recording a failed call as
@@ -31,6 +34,9 @@ import { ApiError } from '../middleware/error.js';
 
 /** Context quoted around a mention, so the merchant sees what counted. */
 const CONTEXT_CHARS = 320;
+
+/** The most searches one tracked answer may run. */
+const SEARCHES_PER_ANSWER = 3;
 
 /**
  * The competitor names to look for in an answer, derived from the domains the merchant entered
@@ -66,15 +72,8 @@ async function getCompetitorTerms(storeId: number): Promise<string[]> {
 
   const terms = domains
     .filter((domain): domain is string => typeof domain === 'string')
-    .map((domain) => {
-      const host = domain.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').split('/')[0] ?? '';
-      // The registrable label: everything before the first dot. `shop.aurora-coffee.com` keeps
-      // "shop", which is why onboarding normalises to a bare hostname before storing.
-      const label = host.split('.')[0] ?? '';
-      return label.replace(/[-_]+/g, ' ').trim();
-    })
-    // Two characters cannot identify a brand and would match inside ordinary words.
-    .filter((term) => term.length >= 3);
+    .map(competitorTerm)
+    .filter((term): term is string => term !== null);
 
   return [...new Set(terms)];
 }
@@ -109,6 +108,7 @@ async function getBrandAliases(storeId: number): Promise<string[]> {
 export interface PromptCheckOutcome {
   queryId: number;
   query: string;
+  engine: EngineId;
   mentioned: boolean;
   model: string;
   checkedAt: string;
@@ -120,8 +120,24 @@ export interface PromptCheckOutcome {
 export interface PromptSweepResult {
   checked: number;
   mentioned: number;
-  /** Questions that could not be asked, with why. Never recorded as negative observations. */
-  failures: Array<{ queryId: number; query: string; detail: string }>;
+  /** Answers that could not be got, with why. Never recorded as negative observations. */
+  failures: Array<{ queryId: number; query: string; engine: EngineId; detail: string }>;
+  /** Question-and-engine pairs left for a later run, because of the call cap or the time budget. */
+  skipped: number;
+}
+
+export interface SweepPair {
+  queryId: number;
+  engine: EngineId;
+}
+
+export interface SweepOptions {
+  /** The most engine calls this run may make. Defaults to PROMPT_SWEEP_MAX_CALLS. */
+  maxCalls?: number;
+  /** No new call is started after this long. Defaults to PROMPT_SWEEP_BUDGET_MS. */
+  budgetMs?: number;
+  /** Ask exactly these, instead of every question of every engine. */
+  pairs?: SweepPair[];
 }
 
 /**
@@ -302,35 +318,40 @@ export function placementInAnswer(
 }
 
 /**
- * Asks one tracked question and records the answer.
+ * The answer as a reader sees it: the addresses hidden behind markdown links are removed, so a store is
+ * not counted as named because its name sits inside a link nobody reads.
+ */
+export function readableText(answer: string): string {
+  return answer.replace(/\]\(https?:\/\/[^)\s]+\)/g, ']');
+}
+
+/**
+ * Asks one tracked question of one engine and records the answer.
  *
- * Returns null when the call failed — the caller decides what to report, and nothing is written.
+ * `ok: false` when the call failed — the caller decides what to report, and nothing is written.
  */
 export async function runPromptCheck(
   storeId: number,
   query: { id: number; query: string; brandTerm: string },
+  engine: EngineId,
   competitorTerms: string[] = [],
   brandAliases: string[] = [],
 ): Promise<{ ok: true; outcome: PromptCheckOutcome } | { ok: false; detail: string }> {
-  if (!aiConfigured()) {
-    return { ok: false, detail: 'No AI provider is configured on this Rankvora AI instance.' };
-  }
-
-  const result = await aiProvider().ask(query.query);
+  const result = await askEngine(engine, query.query, { search: true, maxSearches: SEARCHES_PER_ANSWER });
   if (!result.ok) {
     // Deliberately NOT written as a negative observation. See the header.
-    return { ok: false, detail: `The assistant could not be reached (${result.reason}).` };
+    return { ok: false, detail: engineFailureSentence(engine, result.reason) };
   }
 
   // One pass over the answer produces the mention, the position and the competitor placements
   // together, so the three can never describe different readings of the same text.
-  const placement = placementInAnswer(result.text, query.brandTerm, competitorTerms, brandAliases);
+  const placement = placementInAnswer(readableText(result.answer.text), query.brandTerm, competitorTerms, brandAliases);
   const checkedAt = new Date();
 
   await db.insert(promptChecks).values({
     queryId: query.id,
     storeId,
-    model: result.model,
+    model: result.answer.model.slice(0, 64),
     mentioned: placement.mentionContext !== null,
     mentionContext: placement.mentionContext,
     // drizzle's `numeric` column takes and returns a string (SQLite keeps the number itself), so the
@@ -347,8 +368,9 @@ export async function runPromptCheck(
     outcome: {
       queryId: query.id,
       query: query.query,
+      engine,
       mentioned: placement.mentionContext !== null,
-      model: result.model,
+      model: result.answer.model,
       checkedAt: checkedAt.toISOString(),
       brandRank: placement.brandRank,
       brandsNamed: placement.brandsNamed,
@@ -357,20 +379,41 @@ export async function runPromptCheck(
 }
 
 /**
- * Asks every active question for a store, once each.
- *
- * Sequential rather than parallel, on purpose: this is the one feature in Rankvora AI with a real
- * per-call bill, and a burst of concurrent completions is also the shape most likely to hit a
- * provider rate limit — which would turn into a wave of failures rather than a slower sweep.
+ * Every question of every engine, those asked longest ago (or never) first, so that a run cut short by
+ * its cap is made up by the next one instead of always asking the same few.
  */
-export async function runPromptSweep(storeId: number): Promise<PromptSweepResult> {
-  if (!aiConfigured()) {
-    throw new ApiError(
-      400,
-      'No AI provider is configured, so no question can be asked. Set AI_PROVIDER and the matching API key.',
-      'AI_NOT_CONFIGURED',
-    );
+async function pairsByStaleness(storeId: number, queryIds: number[], engines: EngineId[]): Promise<SweepPair[]> {
+  const seen = await db
+    .select({ queryId: promptChecks.queryId, model: promptChecks.model, at: max(promptChecks.checkedAt) })
+    .from(promptChecks)
+    .where(eq(promptChecks.storeId, storeId))
+    .groupBy(promptChecks.queryId, promptChecks.model);
+
+  const latest = new Map<string, number>();
+  for (const row of seen) {
+    const key = `${row.queryId}:${engineOfModel(row.model)}`;
+    latest.set(key, Math.max(latest.get(key) ?? 0, row.at?.getTime() ?? 0));
   }
+
+  return queryIds
+    .flatMap((queryId) => engines.map((engine) => ({ queryId, engine })))
+    .map((pair, order) => ({ pair, order, at: latest.get(`${pair.queryId}:${pair.engine}`) ?? 0 }))
+    .sort((a, b) => a.at - b.at || a.order - b.order)
+    .map((entry) => entry.pair);
+}
+
+const NOTHING_CONFIGURED =
+  'No AI assistant is set up, so no question can be asked. Add an API key for at least one of ChatGPT, Gemini, Claude or Perplexity.';
+
+/**
+ * Asks the store's active questions of its chosen engines, once each, within a cap.
+ *
+ * One lane per engine: a vendor is asked one question at a time, which is what its rate limit expects,
+ * while different vendors are asked side by side. Each answer is recorded as it arrives, so a run that
+ * stops early leaves real rows for what it did ask.
+ */
+export async function runPromptSweep(storeId: number, options: SweepOptions = {}): Promise<PromptSweepResult> {
+  if (!anyEngineConfigured()) throw new ApiError(400, NOTHING_CONFIGURED, 'AI_NOT_CONFIGURED');
 
   const queries = await db
     .select()
@@ -378,23 +421,46 @@ export async function runPromptSweep(storeId: number): Promise<PromptSweepResult
     .where(and(eq(promptQueries.storeId, storeId), eq(promptQueries.active, true)))
     .orderBy(promptQueries.id);
 
+  const result: PromptSweepResult = { checked: 0, mentioned: 0, failures: [], skipped: 0 };
+  if (queries.length === 0) return result;
+
+  const engines = await activeEngines(storeId);
+  if (engines.length === 0) {
+    throw new ApiError(400, 'None of the assistants you chose is set up. Choose another on the AI visibility page.', 'AI_NOT_CONFIGURED');
+  }
+
+  const byId = new Map(queries.map((query) => [query.id, query]));
+  if (options.pairs?.some((pair) => !byId.has(pair.queryId) || !engines.includes(pair.engine))) {
+    throw new ApiError(400, 'A question or assistant in this run is no longer tracked. Reload the page.', 'PAIR_NOT_TRACKED');
+  }
+  const all = options.pairs ?? (await pairsByStaleness(storeId, queries.map((query) => query.id), engines));
+  const planned = all.slice(0, Math.max(0, options.maxCalls ?? env.promptSweepMaxCalls));
+  result.skipped = all.length - planned.length;
+
   // Read once for the whole sweep rather than per question: it is the same list for every query,
   // and a per-question read would be N identical round trips for a value that cannot change
   // mid-sweep.
   const competitorTerms = await getCompetitorTerms(storeId);
   const brandAliases = await getBrandAliases(storeId);
 
-  const result: PromptSweepResult = { checked: 0, mentioned: 0, failures: [] };
-
-  for (const query of queries) {
-    const outcome = await runPromptCheck(storeId, query, competitorTerms, brandAliases);
-    if (!outcome.ok) {
-      result.failures.push({ queryId: query.id, query: query.query, detail: outcome.detail });
-      continue;
+  const deadline = Date.now() + (options.budgetMs ?? env.promptSweepBudgetMs);
+  const lane = async (engine: EngineId) => {
+    for (const pair of planned.filter((entry) => entry.engine === engine)) {
+      if (Date.now() >= deadline) {
+        result.skipped += 1;
+        continue;
+      }
+      const query = byId.get(pair.queryId)!;
+      const outcome = await runPromptCheck(storeId, query, engine, competitorTerms, brandAliases);
+      if (!outcome.ok) {
+        result.failures.push({ queryId: query.id, query: query.query, engine, detail: outcome.detail });
+        continue;
+      }
+      result.checked += 1;
+      if (outcome.outcome.mentioned) result.mentioned += 1;
     }
-    result.checked += 1;
-    if (outcome.outcome.mentioned) result.mentioned += 1;
-  }
+  };
+  await Promise.all(engines.map(lane));
 
   return result;
 }

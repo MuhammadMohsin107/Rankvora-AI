@@ -25,6 +25,7 @@ export async function readBusinessContext(storeId: number): Promise<BusinessCont
         brandName: onboardingState.brandName,
         industries: onboardingState.industries,
         sellsDescription: onboardingState.sellsDescription,
+        targetKeywords: onboardingState.targetKeywords,
       })
       .from(onboardingState)
       .where(eq(onboardingState.storeId, storeId))
@@ -37,6 +38,7 @@ export async function readBusinessContext(storeId: number): Promise<BusinessCont
       industries: strings(row.industries),
       sells: row.sellsDescription?.trim() || null,
       contentLanguage: preferences.contentLanguage,
+      targetKeywords: strings(row.targetKeywords),
     };
   } catch {
     return { ...EMPTY_BUSINESS_CONTEXT };

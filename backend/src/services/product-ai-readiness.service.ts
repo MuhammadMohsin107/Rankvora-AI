@@ -67,6 +67,8 @@ export interface ProductReadiness {
   handle: string;
   /** Null when the store has no primary domain recorded — never a guessed URL. */
   url: string | null;
+  /** The product in the Shopify admin. Null when the shop's domain was not read. */
+  adminUrl: string | null;
   vendor: string;
   productType: string;
   /** Share of applicable checks passed, 0-100. See the header: a count, not a model. */
@@ -174,6 +176,7 @@ function assessProduct(snapshot: StoreSnapshot, product: SnapshotProduct): Produ
     title: product.title,
     handle: product.handle,
     url: productUrl(snapshot, product.handle),
+    adminUrl: snapshot.shop.domain ? `https://${snapshot.shop.domain}/admin/products/${product.id}` : null,
     vendor: product.vendor,
     productType: product.productType,
     // A plain share of checks passed. See the header for why there is no weighting.

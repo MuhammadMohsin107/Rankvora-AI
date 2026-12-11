@@ -1,9 +1,9 @@
 import { createContext, useContext, useMemo, type ReactNode } from 'react';
 import { SelectField, SwitchField, TextField } from '../polaris/fields';
+import { cardClass } from '../dashboard/scoreTone';
 
-/** Card shell — matches Integrations / Reports exactly. */
-export const settingsCard =
-  'rounded-lg border border-surface-200 bg-surface-0 shadow-[0_8px_24px_-20px_rgba(15,23,42,0.45)]';
+/** Card shell — the same one every dashboard card is drawn in. */
+export const settingsCard = cardClass;
 
 /** One settings group: title, description and its fields. */
 export function SettingsCard({
@@ -19,12 +19,12 @@ export function SettingsCard({
 }) {
   return (
     <section className={`${settingsCard} overflow-hidden`}>
-      <div className="border-b border-surface-200 px-3 py-2">
-        <h3 className="text-[12.5px] font-bold tracking-tight text-surface-950">{title}</h3>
-        {description && <p className="mt-0.5 max-w-2xl text-[11.5px] leading-[1.4] text-surface-500">{description}</p>}
+      <div className="px-4 pt-3.5">
+        <h3 className="text-[13px] font-semibold tracking-[-0.01em] text-surface-950">{title}</h3>
+        {description && <p className="mt-0.5 max-w-2xl text-[11.5px] leading-snug text-surface-500">{description}</p>}
       </div>
-      <div className="px-3 py-2">{children}</div>
-      {footer && <div className="border-t border-surface-200 bg-surface-50/60 px-3 py-1.5">{footer}</div>}
+      <div className="px-4 pb-3 pt-2">{children}</div>
+      {footer && <div className="border-t border-surface-200 px-4 py-2">{footer}</div>}
     </section>
   );
 }

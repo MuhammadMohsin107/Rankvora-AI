@@ -28,7 +28,7 @@ export function ReportWindowPicker({
     <div
       role="radiogroup"
       aria-label={label}
-      className="inline-flex items-center gap-0.5 rounded-md border border-surface-200 bg-surface-50 p-0.5"
+      className="inline-flex items-center gap-0.5 rounded-lg border border-surface-200/70 bg-surface-50 p-0.5"
     >
       {REPORT_WINDOWS.map((option) => {
         const selected = option.days === value;
@@ -42,10 +42,10 @@ export function ReportWindowPicker({
             onClick={() => setReportDays(option.days)}
             // The full phrase, because "7d" alone is not something to read aloud.
             aria-label={`Last ${option.days} days`}
-            className={`cursor-pointer rounded px-1.5 py-0.5 text-[10.5px] font-bold tabular-nums transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 disabled:cursor-not-allowed disabled:opacity-60 ${
+            className={`cursor-pointer rounded-md px-2 py-0.5 text-[11px] font-medium tabular-nums transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 disabled:cursor-not-allowed disabled:opacity-60 ${
               selected
-                ? 'bg-surface-0 text-surface-900 shadow-[0_1px_2px_rgba(15,23,42,0.08)]'
-                : 'text-surface-500 hover:text-surface-800'
+                ? 'bg-surface-0 font-semibold text-surface-950 shadow-[0_1px_2px_var(--c-shadow-md)] ring-1 ring-surface-200'
+                : 'text-surface-600 hover:text-surface-900'
             }`}
           >
             {option.label}

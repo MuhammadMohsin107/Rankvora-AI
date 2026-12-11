@@ -19,6 +19,7 @@ import Button from '../../../components/polaris/Button';
 import { TextAreaField } from '../../polaris/fields';
 import TextDiff from '../../ui/TextDiff';
 import SerpPreview from '../../ui/SerpPreview';
+import { fieldLabel } from './tone';
 
 /**
  * ─── The fix itself, for the item being investigated ─────────────────────────────────────────
@@ -134,14 +135,14 @@ function DraftPreview({ field, address, current, draft }: { field: string; addre
       </summary>
       <div className="mt-1.5 space-y-2">
         <div>
-          <p className="text-[9.5px] font-semibold uppercase tracking-[0.1em] text-surface-500">What changes</p>
+          <p className={fieldLabel}>What changes</p>
           {unchanged
             ? <p className="mt-0.5 text-[11.5px] text-surface-500">Same as the current value.</p>
             : <TextDiff before={before} after={after} className="mt-0.5" />}
         </div>
         {(field === 'seo.title' || field === 'seo.description') && (
           <div>
-            <p className="mb-0.5 text-[9.5px] font-semibold uppercase tracking-[0.1em] text-surface-500">In a search result</p>
+            <p className={`mb-0.5 ${fieldLabel}`}>In a search result</p>
             <SerpPreview
               address={address ?? undefined}
               title={field === 'seo.title' ? after : undefined}
@@ -377,7 +378,7 @@ export default function InvestigationFix({ finding, rows, capability, autoGenera
         </Button>
       )}
       {!canDraft && (
-        <p className="rounded-md bg-surface-50 px-2.5 py-2 text-[11.5px] leading-[1.45] text-surface-600 ring-1 ring-inset ring-surface-200">
+        <p className="rounded-lg border border-surface-200 bg-surface-50 px-2.5 py-2 text-[11.5px] leading-[1.45] text-surface-600">
           {UNAVAILABLE_TEXT.off}
         </p>
       )}
@@ -394,24 +395,24 @@ export default function InvestigationFix({ finding, rows, capability, autoGenera
           const length = normalizeValue(item.text).length;
 
           return (
-            <li key={row.id} className="rounded-lg border border-surface-200 bg-surface-0 p-2.5 shadow-sm">
+            <li key={row.id} className="rounded-lg border border-surface-200 bg-surface-0 p-2.5">
               <p className="truncate text-[12.5px] font-semibold text-surface-900" title={rowName(row)}>{rowName(row)}</p>
               {path && <p className="truncate font-mono text-[10.5px] text-surface-500">{path}</p>}
 
               {/* ── Current ── */}
-              <div className="mt-2 rounded-md bg-surface-50 px-2.5 py-2 ring-1 ring-inset ring-surface-200">
-                <p className="text-[9.5px] font-semibold uppercase tracking-[0.1em] text-surface-500">{row.current?.label ?? `Current ${field.label.toLowerCase()}`}</p>
+              <div className="mt-2 rounded-lg border border-surface-200 bg-surface-50 px-2.5 py-2">
+                <p className={fieldLabel}>{row.current?.label ?? `Current ${field.label.toLowerCase()}`}</p>
                 <p className={`mt-0.5 text-[12px] leading-[1.45] ${current ? 'text-surface-800' : 'italic text-surface-400'}`}>{current || 'Not set in Shopify'}</p>
                 {current && <p className="mt-0.5 text-[10.5px] tabular-nums text-surface-400">{current.length} characters</p>}
               </div>
 
               {/* ── The fix ── */}
-              <div className="mt-2 rounded-md border border-brand-200 bg-brand-50/50 px-2.5 py-2">
-                <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[9.5px] font-semibold uppercase tracking-[0.1em] text-brand-700">
+              <div className="mt-2 rounded-lg border border-brand-200 bg-brand-50/50 px-2.5 py-2">
+                <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] font-semibold text-brand-700">
                   {fromTemplate ? <Wand2 size={11} aria-hidden="true" /> : <Sparkles size={11} aria-hidden="true" />}
                   {item.phase === 'applied' ? 'Saved to your store' : item.mode === 'manual' ? `Your ${field.label.toLowerCase()}` : words.section}
                   {item.phase === 'draft' && item.mode === 'view' && (item.model ?? serverModel) && !fromTemplate && (
-                    <span className="ml-auto font-medium normal-case tracking-normal text-surface-500">{item.model ?? serverModel}</span>
+                    <span className="ml-auto font-medium text-surface-500">{item.model ?? serverModel}</span>
                   )}
                 </p>
 
@@ -445,7 +446,7 @@ export default function InvestigationFix({ finding, rows, capability, autoGenera
 
                 {item.phase === 'draft' && item.mode === 'view' && (
                   <>
-                    <p className="mt-1 text-[12.5px] leading-[1.5] text-surface-900">{item.draft}</p>
+                    <p className="mt-1 text-[12px] leading-[1.5] text-surface-900">{item.draft}</p>
                     {/* Checked against the range in force NOW: a draft kept from earlier may have been
                         written for different bounds. */}
                     <p className={`mt-1 text-[10.5px] tabular-nums ${draftProblem ? 'text-warning-700' : 'text-success-700'}`}>
@@ -464,7 +465,7 @@ export default function InvestigationFix({ finding, rows, capability, autoGenera
 
                 {item.phase === 'applied' && item.mode === 'view' && (
                   <>
-                    <p className="mt-1 flex items-start gap-1.5 text-[12.5px] leading-[1.5] text-surface-900">
+                    <p className="mt-1 flex items-start gap-1.5 text-[12px] leading-[1.5] text-surface-900">
                       <CheckCircle2 size={14} className="mt-0.5 flex-shrink-0 text-success-600" aria-hidden="true" />
                       {item.appliedValue}
                     </p>

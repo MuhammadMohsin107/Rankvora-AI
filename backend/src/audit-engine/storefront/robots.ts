@@ -34,8 +34,9 @@ function patternToRegExp(pattern: string): RegExp {
 }
 
 /**
- * Parses robots.txt, keeping the rule group that applies to `userAgent`.
- * A specific group wins over `*`, matching the spec's "most specific group" rule.
+ * Parses robots.txt, keeping the rules that apply to `userAgent`.
+ * A group naming the agent wins over `*`, matching the spec's "most specific group" rule, and
+ * every group naming the same agent counts as one group (RFC 9309 section 2.2.1).
  */
 export function parseRobots(text: string, userAgent: string): Omit<RobotsRules, 'fetched'> {
   const lowerAgent = userAgent.toLowerCase();
@@ -65,7 +66,8 @@ export function parseRobots(text: string, userAgent: string): Omit<RobotsRules, 
         groups.push(current);
         collectingAgents = true;
       }
-      current.agents.push(value.toLowerCase());
+      // A blank name names no crawler. Kept, it would "match" every one of them.
+      if (value) current.agents.push(value.toLowerCase());
       continue;
     }
 
@@ -83,13 +85,16 @@ export function parseRobots(text: string, userAgent: string): Omit<RobotsRules, 
     }
   }
 
-  const specific = groups.find((group) => group.agents.some((agent) => agent !== '*' && lowerAgent.includes(agent)));
-  const wildcard = groups.find((group) => group.agents.includes('*'));
-  const chosen = specific ?? wildcard;
+  // The longest name that occurs in the agent string is the most specific one written for it.
+  const named = groups
+    .flatMap((group) => group.agents)
+    .filter((agent) => agent !== '*' && lowerAgent.includes(agent))
+    .sort((a, b) => b.length - a.length)[0];
+  const chosen = groups.filter((group) => group.agents.includes(named ?? '*'));
 
   return {
-    rules: chosen?.rules ?? [],
-    crawlDelaySeconds: chosen?.crawlDelay ?? null,
+    rules: chosen.flatMap((group) => group.rules),
+    crawlDelaySeconds: chosen.find((group) => group.crawlDelay !== null)?.crawlDelay ?? null,
     sitemaps,
   };
 }

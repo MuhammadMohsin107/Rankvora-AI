@@ -12,6 +12,9 @@ import { sortByCell, type SubPillarAnalysis } from '../subpillar.model';
 export const schemaAnalysis: SubPillarAnalysis = {
   slug: 'schema',
   title: 'Schema / JSON-LD',
+  // The markup on a page comes from the theme and apps. Rankvora AI adds its own through the app embed
+  // (the Publishing page) but cannot edit anyone else's, so there is nothing to bulk-fix here.
+  supportsBulkFix: false,
   summary: '',
   healthChip: '',
   totals: {

@@ -1,4 +1,5 @@
 import type { Ref } from 'react';
+import { SCORE_BANDS } from '../../data/pillarMeta';
 
 /**
  * "How scoring works", in the words of the rules the audit engine applies
@@ -12,7 +13,7 @@ export default function ScoringHelp({ ref }: { ref: Ref<HTMLElementTagNameMap['s
         <li><strong>Pillar score:</strong> the average of that pillar's measured areas.</li>
         <li><strong>Store health:</strong> the average of every pillar that could be measured.</li>
         <li><strong>Not measured</strong> is never counted as zero. It is left out of the averages.</li>
-        <li><strong>Bands:</strong> Excellent 90 and above, Good 75 to 89, Needs Work 50 to 74, Critical below 50.</li>
+        <li><strong>Bands:</strong> Excellent {SCORE_BANDS.excellent} and above, Good {SCORE_BANDS.good} to {SCORE_BANDS.excellent - 1}, Needs Work {SCORE_BANDS.needsWork} to {SCORE_BANDS.good - 1}, Critical below {SCORE_BANDS.needsWork}.</li>
       </ul>
     </s-modal>
   );

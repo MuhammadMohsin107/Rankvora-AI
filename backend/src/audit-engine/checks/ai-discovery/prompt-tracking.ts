@@ -25,10 +25,10 @@ import { HEALTHY, NEEDS_WORK, CRITICAL, coveragePct, type RowStatus } from '../s
  *     different fact from "asked repeatedly and never mentioned", and the two are never merged.
  *
  * ─── WHAT IS AND IS NOT MEASURED ─────────────────────────────────────
- * This measures what the CONFIGURED model says when asked directly, with no system prompt
- * steering it toward the merchant. It does not measure ChatGPT's consumer product, which retrieves
- * live web results this check has no access to. The summary says so rather than letting a merchant
- * read these numbers as their ChatGPT ranking.
+ * This measures what the assistants' APIs answer when asked directly, with no system prompt
+ * steering them toward the merchant, pooled over the engines the merchant chose (some search the
+ * web, see lib/ai/engines). A consumer app can answer differently, and the summary says so rather
+ * than letting a merchant read these numbers as their ChatGPT ranking.
  *
  * Every row here is a real API call that really happened, recorded at the moment it happened by
  * services/prompt-tracking.service.ts. Nothing is interpolated, back-filled or seeded.
@@ -291,7 +291,7 @@ export const promptTrackingCheck: AuditCheck = {
       healthyCount: healthy,
       details: {
         status: 'ok',
-        summary: `${formatCount(healthy)} of ${formatCount(scored.length)} tracked questions name this store in at least ${Math.round(HEALTHY_RATE * 100)}% of checks, across ${formatCount(totalSamples)} real assistant answers.${provisional > 0 ? ` ${formatCount(provisional)} more ${provisional === 1 ? 'question is' : 'questions are'} still gathering and ${provisional === 1 ? 'is' : 'are'} not scored.` : ''} These are rates, not rankings: an assistant’s answer varies between runs, and this measures the model Rankvora AI is configured with rather than ChatGPT’s consumer product, which retrieves live web results.`,
+        summary: `${formatCount(healthy)} of ${formatCount(scored.length)} tracked questions name this store in at least ${Math.round(HEALTHY_RATE * 100)}% of checks, across ${formatCount(totalSamples)} real assistant answers.${provisional > 0 ? ` ${formatCount(provisional)} more ${provisional === 1 ? 'question is' : 'questions are'} still gathering and ${provisional === 1 ? 'is' : 'are'} not scored.` : ''} These are rates, not rankings: an assistant’s answer varies between runs, and these are answers from the assistants’ APIs, which can differ from what their own apps show shoppers.`,
         // Whole percent: a decimal place implies a precision these counts do not carry.
         healthChip: `${coveragePct(healthy, scored.length)}% healthy`,
         contextLabel: 'Answers recorded',

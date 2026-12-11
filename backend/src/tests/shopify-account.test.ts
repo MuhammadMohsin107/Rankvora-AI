@@ -55,21 +55,26 @@ describe('Shopify callback query HMAC', () => {
 });
 
 describe('required Shopify permissions', () => {
-  const ALL = 'read_products,read_content,read_themes,read_metaobjects,read_legal_policies,read_online_store_navigation,write_products,write_content';
+  const ALL = 'read_products,read_content,read_themes,read_legal_policies,read_online_store_navigation,write_products,write_content';
 
   it('accepts a grant that covers every requested scope', () => {
     assert.deepEqual(missingScopes(ALL), []);
   });
 
+  // read_metaobjects is no longer asked for. Shops that approved it before still hold it, and an extra
+  // grant must never read as something missing, or every existing install would be sent to re-approve.
+  it('accepts an earlier grant that holds a scope the app has since stopped asking for', () => {
+    assert.deepEqual(missingScopes(`${ALL},read_metaobjects`), []);
+  });
+
   it('counts a write scope as covering its read scope', () => {
-    const writeOnly = 'read_themes,read_metaobjects,read_legal_policies,read_online_store_navigation,write_products,write_content';
+    const writeOnly = 'read_themes,read_legal_policies,read_online_store_navigation,write_products,write_content';
     assert.deepEqual(missingScopes(writeOnly), []);
   });
 
   it('names every scope the merchant did not grant', () => {
     assert.deepEqual(missingScopes('read_products,read_content'), [
       'read_themes',
-      'read_metaobjects',
       'read_legal_policies',
       'read_online_store_navigation',
       'write_products',

@@ -48,6 +48,10 @@ export interface CrawlImage {
   loading: string | null;
   width: string | null;
   height: string | null;
+  /** A script loads this one later (`data-src` / `data-srcset`), which is lazy loading too. */
+  scriptLazy?: boolean;
+  /** Inside `<noscript>` or `<template>`: a browser running the page does not load it. */
+  inert?: boolean;
 }
 
 export interface CrawlScript {

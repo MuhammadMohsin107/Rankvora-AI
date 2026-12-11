@@ -8,6 +8,9 @@ import type {
   AiRecommendation,
   AiResult,
   FixPlanContext,
+  GenerateRequest,
+  GenerateResult,
+  JsonSchema,
   RecommendationContext,
 } from './provider.js';
 import {
@@ -220,6 +223,22 @@ async function attemptGenerate(
   }
 }
 
+/** Gemini's dialect: uppercase type names and no `additionalProperties`. */
+function geminiSchema(schema: JsonSchema): Record<string, unknown> {
+  const { type, properties, items, ...rest } = schema;
+  return {
+    ...rest,
+    type: type.toUpperCase(),
+    ...(items ? { items: geminiSchema(items) } : {}),
+    ...(properties
+      ? {
+          required: Object.keys(properties),
+          properties: Object.fromEntries(Object.entries(properties).map(([name, child]) => [name, geminiSchema(child)])),
+        }
+      : {}),
+  };
+}
+
 export const geminiProvider: AiProvider = {
   name: 'gemini',
 
@@ -257,6 +276,14 @@ export const geminiProvider: AiProvider = {
     if (proposals.length === 0) return { ok: false, reason: 'invalid_response', detail: 'completion contained no usable proposals' };
 
     return { ok: true, proposals, model: env.geminiModel };
+  },
+
+  async generate(request: GenerateRequest): Promise<GenerateResult> {
+    const response = await generate(request.label, request.system, request.user, geminiSchema(request.schema), request.maxOutputTokens);
+    if (!response.ok) return response;
+    const data = parseJson(response.content);
+    if (data === null) return { ok: false, reason: 'invalid_response', detail: 'completion was not valid JSON' };
+    return { ok: true, data, model: env.geminiModel };
   },
 
   async ask(question: string): Promise<AiAskResult> {

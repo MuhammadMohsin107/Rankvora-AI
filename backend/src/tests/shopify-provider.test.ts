@@ -204,6 +204,28 @@ describe('ShopifyStoreDataProvider normalization', () => {
     assert.equal(snapshot.products[0].images[0].src, 'https://cdn/ok.jpg');
   });
 
+  it('says whether a product has a video, and leaves it unknown where that cannot be settled', async () => {
+    const imageNode = { mediaContentType: 'IMAGE', id: 'gid://shopify/MediaImage/1', image: { url: 'https://cdn/a.jpg' } };
+    const snapshot = await providerFor({
+      ScoreloShopIdentity: SHOP,
+      ScoreloProducts: productsPage([
+        { id: 'gid://shopify/Product/1', media: { nodes: [imageNode, { mediaContentType: 'VIDEO' }] } },
+        { id: 'gid://shopify/Product/2', media: { nodes: [{ mediaContentType: 'EXTERNAL_VIDEO' }] } },
+        { id: 'gid://shopify/Product/3', media: { nodes: [imageNode, { mediaContentType: 'MODEL_3D' }] } },
+        { id: 'gid://shopify/Product/4', media: { nodes: [] } },
+        // As many media items as one read returns: there may be a video further down the list.
+        { id: 'gid://shopify/Product/5', media: { nodes: Array.from({ length: 20 }, () => imageNode) } },
+        { id: 'gid://shopify/Product/6' },
+        { id: 'gid://shopify/Product/7', media: { nodes: [{}] } },
+      ]),
+    }).buildSnapshot();
+
+    assert.deepEqual(snapshot.products.map((product) => product.hasVideo), [true, true, false, false, null, null, null]);
+    // A video is not an image.
+    assert.equal(snapshot.products[0].images.length, 1);
+    assert.equal(snapshot.products[1].images.length, 0);
+  });
+
   it('reads SEO overrides from the native seo field on every product, not a sample', async () => {
     // The REST provider could only afford to read SEO for the first 50 products (one extra
     // request each); GraphQL returns it inline, so coverage is now total.

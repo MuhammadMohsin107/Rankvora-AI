@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AlertCircle, Bot, ExternalLink, Loader2, TrendingUp } from 'lucide-react';
+import { AlertCircle, Bot, ExternalLink, Loader2 } from 'lucide-react';
 import { fetchAiReferrals, type AiReferralPerformance } from '../../data/aiDiscovery.repository';
 import { useReportDays } from '../../data/reportWindow';
 import { ApiError } from '../../lib/api';
-import { cardClass } from '../dashboard/scoreTone';
+import Panel from '../dashboard/Panel';
 import { ReportWindowPicker } from '../workflows/ReportWindowPicker';
 import { Button, MetricTile, StatusBadge } from '../workflows/WorkflowPrimitives';
 
@@ -88,21 +88,17 @@ export default function AiReferralsPanel() {
   useEffect(() => { void load(); }, [load]);
 
   return (
-    <section className={cardClass} aria-labelledby="ai-referrals-title">
-      <div className="flex flex-wrap items-start justify-between gap-2.5 border-b border-surface-100 px-3 py-2">
-        <div className="min-w-0">
-          <h2 id="ai-referrals-title" className="flex items-center gap-1.5 text-[15px] font-semibold tracking-tight text-surface-950">
-            <TrendingUp size={15} className="text-brand-500" />
-            AI referral traffic
-          </h2>
-        </div>
-        {/* The picker survives a failed read that was not a setup problem, so a period the property
-            cannot answer for is never a dead end — otherwise a merchant who picked 90d and hit a
-            transient error would have no control left to pick 28d again. A missing connection or an
-            unchosen property hides it: the period is not what is wrong, and offering it would
-            suggest it is. */}
-        {(data || (failure && !failure.actionable)) && (
-          <div className="flex flex-shrink-0 items-center gap-1.5">
+    <Panel
+      title="AI referral traffic"
+      subtitle="Visits sent by AI assistants, as your Google Analytics records them."
+      // The picker survives a failed read that was not a setup problem, so a period the property
+      // cannot answer for is never a dead end — otherwise a merchant who picked 90d and hit a
+      // transient error would have no control left to pick 28d again. A missing connection or an
+      // unchosen property hides it: the period is not what is wrong, and offering it would
+      // suggest it is.
+      actions={
+        (data || (failure && !failure.actionable)) && (
+          <div className="flex flex-shrink-0 flex-wrap items-center gap-1.5">
             <ReportWindowPicker value={days} disabled={loading} />
             {data && (
               // The dates Google actually answered for — not the ones the picker asked about.
@@ -112,41 +108,39 @@ export default function AiReferralsPanel() {
               />
             )}
           </div>
-        )}
-      </div>
-
+        )
+      }
+    >
       {loading && (
-        <div className="flex items-center gap-2 px-3 py-4 text-[12.5px] text-surface-500">
-          <Loader2 size={14} className="animate-spin" />
+        <div className="flex items-center gap-2 px-4 pb-4 pt-3 text-[12px] text-surface-500">
+          <Loader2 size={14} className="animate-spin motion-reduce:animate-none" />
           Reading Analytics…
         </div>
       )}
 
       {!loading && failure && (
-        <div className="px-3 py-3.5">
-          <div className="flex items-start gap-2">
-            <AlertCircle size={15} className="mt-0.5 flex-shrink-0 text-warning-600" />
-            <div className="min-w-0">
-              <p className="text-[12.5px] leading-[1.5] text-surface-700">{failure.message}</p>
-              <div className="mt-2.5 flex flex-wrap items-center gap-2">
-                <Button variant="secondary" onClick={() => void load()}>Retry</Button>
-                {failure.actionable && (
-                  <a
-                    href="/integrations"
-                    className="inline-flex items-center gap-1 text-[12px] font-medium text-brand-600 hover:text-brand-700"
-                  >
-                    Open Integrations <ExternalLink size={12} />
-                  </a>
-                )}
-              </div>
+        <div className="flex items-start gap-2 px-4 pb-4 pt-3">
+          <AlertCircle size={15} className="mt-0.5 flex-shrink-0 text-warning-700" />
+          <div className="min-w-0">
+            <p className="text-[12px] leading-relaxed text-surface-700">{failure.message}</p>
+            <div className="mt-2 flex flex-wrap items-center gap-3">
+              <Button variant="secondary" onClick={() => void load()}>Retry</Button>
+              {failure.actionable && (
+                <a
+                  href="/integrations"
+                  className="inline-flex items-center gap-1 text-[12px] font-semibold text-brand-700 hover:underline"
+                >
+                  Open Integrations <ExternalLink size={12} />
+                </a>
+              )}
             </div>
           </div>
         </div>
       )}
 
       {!loading && !failure && data && (
-        <>
-          <div className="grid grid-cols-2 gap-2.5 px-3 py-2.5 lg:grid-cols-4">
+        <div className="space-y-3 px-4 pb-4 pt-3">
+          <div className="grid grid-cols-2 gap-2 @2xl:grid-cols-4">
             <MetricTile label="AI sessions" value={data.totals.sessions.toLocaleString()} detail={`of ${data.allSessions.toLocaleString()} total`} tone={data.totals.sessions > 0 ? 'info' : 'neutral'} />
             {/* No sessions at all is not a 0% share — there was nothing to take a share of. */}
             <MetricTile
@@ -159,26 +153,26 @@ export default function AiReferralsPanel() {
           </div>
 
           {data.platforms.length > 0 ? (
-            <div className="border-t border-surface-100">
-              <table className="w-full text-left">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-[12px]">
                 <thead>
-                  <tr className="border-b border-surface-100 text-[10.5px] font-semibold uppercase tracking-[0.1em] text-surface-500">
-                    <th className="px-3 py-1.5">Assistant</th>
-                    <th className="px-3 py-1.5 text-right">Sessions</th>
-                    <th className="px-3 py-1.5 text-right">Engaged</th>
-                    <th className="px-3 py-1.5 text-right">Conversions</th>
+                  <tr className="whitespace-nowrap border-b border-surface-200 text-[11px] text-surface-500">
+                    <th scope="col" className="py-1.5 pr-2 font-medium">Assistant</th>
+                    <th scope="col" className="py-1.5 pr-2 text-right font-medium">Sessions</th>
+                    <th scope="col" className="py-1.5 pr-2 text-right font-medium">Engaged</th>
+                    <th scope="col" className="py-1.5 text-right font-medium">Conversions</th>
                   </tr>
                 </thead>
                 <tbody>
                   {data.platforms.map((platform) => (
-                    <tr key={platform.id} className="border-b border-surface-50 last:border-0">
-                      <td className="px-3 py-1.5">
-                        <span className="text-[12.5px] font-medium text-surface-900">{platform.label}</span>
-                        <span className="ml-1.5 text-[11px] text-surface-400">{platform.vendor}</span>
+                    <tr key={platform.id} className="border-b border-surface-200/60 last:border-0">
+                      <td className="py-1.5 pr-2">
+                        <span className="font-medium text-surface-900">{platform.label}</span>
+                        <span className="ml-1.5 text-[11px] text-surface-500">{platform.vendor}</span>
                       </td>
-                      <td className="px-3 py-1.5 text-right text-[12.5px] tabular-nums text-surface-800">{platform.sessions.toLocaleString()}</td>
-                      <td className="px-3 py-1.5 text-right text-[12.5px] tabular-nums text-surface-600">{platform.engagedSessions.toLocaleString()}</td>
-                      <td className="px-3 py-1.5 text-right text-[12.5px] tabular-nums text-surface-600">{platform.conversions.toLocaleString()}</td>
+                      <td className="py-1.5 pr-2 text-right tabular-nums text-surface-900">{platform.sessions.toLocaleString()}</td>
+                      <td className="py-1.5 pr-2 text-right tabular-nums text-surface-600">{platform.engagedSessions.toLocaleString()}</td>
+                      <td className="py-1.5 text-right tabular-nums text-surface-600">{platform.conversions.toLocaleString()}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -188,20 +182,20 @@ export default function AiReferralsPanel() {
             // NOT an error, and never dressed as one. Zero AI referrals in the window is a real
             // measurement of a real property — and the commonest honest result for a store that has
             // only just started publishing for assistants.
-            <div className="flex items-start gap-2 border-t border-surface-100 px-3 py-3.5">
+            <div className="flex items-start gap-2 rounded-lg border border-surface-200 px-2.5 py-2">
               <Bot size={15} className="mt-0.5 flex-shrink-0 text-surface-400" />
-              <p className="text-[12.5px] leading-[1.5] text-surface-600">
+              <p className="text-[12px] leading-relaxed text-surface-600">
                 No AI referral sessions in this window.
               </p>
             </div>
           )}
 
           {/* Permanent, not a tooltip. See the header. */}
-          <p className="border-t border-surface-100 px-3 py-1.5 text-[11px] leading-[1.5] text-surface-500">
+          <p className="text-[11px] leading-relaxed text-surface-500">
             A <span className="font-medium text-surface-700">floor</span>, not a total — answers without a link send no referral.
           </p>
-        </>
+        </div>
       )}
-    </section>
+    </Panel>
   );
 }

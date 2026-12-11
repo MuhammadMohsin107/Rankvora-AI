@@ -1,0 +1,5 @@
+# Theme app extension: prints the JSON-LD the merchant configured in Rankvora AI's schema builder.
+# Deployed with `shopify app deploy`; each merchant then switches the app embed on in their theme
+# editor. No scope is needed: the configuration is an app-data metafield on this installation.
+name = "Rankvora AI schema"
+type = "theme"

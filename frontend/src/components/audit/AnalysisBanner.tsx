@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState, type ComponentProps } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { CircleCheck, LoaderCircle, OctagonAlert, X, type LucideIcon } from 'lucide-react';
 import { dismissAuditRunError, useAuditCompletion, useAuditRun } from '../../data/useAuditRun';
+import Button from '../polaris/Button';
 
 /** How long the "analysis complete" confirmation stays up. Only the confirmation is timed. */
 const COMPLETE_NOTICE_MS = 5000;
@@ -17,31 +19,59 @@ const COMPLETE_NOTICE_MS = 5000;
  * It sits in the app shell, above the page, so it is the same on every page and survives moving
  * between them — the run goes on server-side whichever page is open.
  *
- * Drawn with Polaris web components (<s-banner>, <s-progress>, <s-button>), so it looks like the rest of
- * the Shopify admin around it and follows the admin's theme.
+ * Drawn as the Dashboard draws its alert, in the same column as the page under it. The progress bar
+ * and the buttons are Polaris's, as everywhere else.
  */
 
-/**
- * A Polaris banner the merchant can close.
- *
- * The banner announces its close button with a `dismiss` event. It is listened for by hand rather than
- * through a React `onDismiss` prop: React 19 hands custom elements any `on…` prop as the event of the
- * same name, capital letter and all, so `onDismiss` would wait for an event called "Dismiss" that never
- * comes. The callback is read through a ref so a new function each render never re-attaches the listener.
- */
-function DismissibleBanner({ onDismiss, children, ...props }: ComponentProps<'s-banner'> & { onDismiss: () => void }) {
-  const ref = useRef<HTMLElementTagNameMap['s-banner']>(null);
-  const latest = useRef(onDismiss);
-  latest.current = onDismiss;
-  useEffect(() => {
-    const element = ref.current;
-    if (!element) return undefined;
-    const handle = () => latest.current();
-    element.addEventListener('dismiss', handle);
-    return () => element.removeEventListener('dismiss', handle);
-  }, []);
-  return <s-banner ref={ref} dismissible {...props}>{children}</s-banner>;
+const TONES = {
+  running: { card: 'border-brand-200 bg-brand-50', icon: 'text-brand-700', title: 'text-surface-950' },
+  failed: { card: 'border-viz-critical/25 bg-viz-critical/5', icon: 'text-viz-critical', title: 'text-viz-critical-ink' },
+  complete: { card: 'border-viz-good/30 bg-viz-good/5', icon: 'text-viz-good', title: 'text-viz-good-ink' },
+} as const;
+
+/** One message across the top of the page: an icon, what happened, and what can be done about it. */
+function Notice({
+  tone,
+  icon: Icon,
+  spin = false,
+  title,
+  children,
+  action,
+  onDismiss,
+}: {
+  tone: keyof typeof TONES;
+  icon: LucideIcon;
+  spin?: boolean;
+  title: string;
+  children?: ReactNode;
+  action?: ReactNode;
+  onDismiss?: () => void;
+}) {
+  const look = TONES[tone];
+  return (
+    <div className={`mx-auto flex max-w-[1120px] flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border px-4 py-2.5 ${look.card}`}>
+      <Icon size={18} className={`flex-shrink-0 ${look.icon} ${spin ? 'animate-spin motion-reduce:animate-none' : ''}`} aria-hidden="true" />
+      <div className="min-w-0 flex-1 basis-56">
+        <p className={`text-[12.5px] font-semibold ${look.title}`}>{title}</p>
+        {children}
+      </div>
+      {action}
+      {onDismiss && (
+        <button
+          type="button"
+          onClick={onDismiss}
+          aria-label="Dismiss"
+          className="flex h-7 w-7 flex-shrink-0 cursor-pointer items-center justify-center rounded-md text-surface-500 transition-colors hover:bg-surface-100 hover:text-surface-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+        >
+          <X size={15} aria-hidden="true" />
+        </button>
+      )}
+    </div>
+  );
 }
+
+/** The page column's width and the side space <s-page> leaves around it, so the two edges line up. */
+const frame = 'w-full pl-4 pr-1 pt-3';
 
 export default function AnalysisBanner() {
   const { running, progress, stage, error, run } = useAuditRun();
@@ -61,48 +91,55 @@ export default function AnalysisBanner() {
   // A failure belongs to the page it happened on; moving to another page puts it away.
   useEffect(() => { dismissAuditRunError(); }, [pathname]);
 
-  // Each state is its own banner (`key`), never the same element re-labelled: a banner the merchant
-  // closed hides itself, and a reused element would stay hidden when the next analysis began.
   if (running) {
     return (
-      <div role="status" aria-live="polite" aria-label="Analysis in progress" className="px-4 pt-3 md:px-6">
-        <s-banner key="running" tone="info" heading="Analysis in progress">
-          <s-stack gap="small-300">
-            {/* The job's own account of what it is reading, with real counts. Before the first step
-                reports there is nothing more to say than that it is starting. */}
-            <s-text>
-              {stage ?? 'Starting the analysis'}
-              {progress > 0 ? ` (${progress}%)` : ''}
-            </s-text>
-            {/* The bar is the job's progress and nothing else: it appears once the job has reported some. */}
-            {progress > 0 && <s-progress value={progress} max={100} accessibilityLabel="Analysis progress" />}
-          </s-stack>
-        </s-banner>
+      <div role="status" aria-live="polite" aria-label="Analysis in progress" className={frame}>
+        <Notice tone="running" icon={LoaderCircle} spin title="Analysis in progress">
+          {/* The job's own account of what it is reading, with real counts. Before the first step
+              reports there is nothing more to say than that it is starting. */}
+          <p className="text-[12px] leading-snug text-surface-700">
+            {stage ?? 'Starting the analysis'}
+            {progress > 0 ? ` (${progress}%)` : ''}
+          </p>
+          {/* The bar is the job's progress and nothing else: it appears once the job has reported some. */}
+          {progress > 0 && (
+            <div className="mt-1.5">
+              <s-progress value={progress} max={100} accessibilityLabel="Analysis progress" />
+            </div>
+          )}
+        </Notice>
       </div>
     );
   }
 
   if (error) {
     return (
-      <div role="alert" className="px-4 pt-3 md:px-6">
-        <DismissibleBanner key="error" tone="critical" heading="The analysis did not finish" onDismiss={dismissAuditRunError}>
-          {/* The server's message is a sentence with or without its full stop; this one line holds both. */}
-          <s-text>{/[.!?…]$/.test(error.message.trim()) ? error.message.trim() : `${error.message.trim()}.`} Your previous results are unchanged.</s-text>
-          {error.needsConnection ? (
-            <s-button slot="secondary-actions" onClick={() => navigate('/integrations')}>Connect your store</s-button>
+      <div role="alert" className={frame}>
+        <Notice
+          tone="failed"
+          icon={OctagonAlert}
+          title="The analysis did not finish"
+          onDismiss={dismissAuditRunError}
+          action={error.needsConnection ? (
+            <Button variant="secondary" onClick={() => navigate('/integrations')}>Connect your store</Button>
           ) : (
             // The same real analysis the Re-analyze buttons start; nothing is retried on its own.
-            <s-button slot="secondary-actions" onClick={() => void run()}>Try again</s-button>
+            <Button variant="secondary" onClick={() => void run()}>Try again</Button>
           )}
-        </DismissibleBanner>
+        >
+          {/* The server's message is a sentence with or without its full stop; this one line holds both. */}
+          <p className="text-[12px] leading-snug text-surface-700">
+            {/[.!?…]$/.test(error.message.trim()) ? error.message.trim() : `${error.message.trim()}.`} Your previous results are unchanged.
+          </p>
+        </Notice>
       </div>
     );
   }
 
   if (showComplete) {
     return (
-      <div role="status" aria-live="polite" className="px-4 pt-3 md:px-6">
-        <DismissibleBanner key="complete" tone="success" heading="Analysis complete" onDismiss={() => setShowComplete(false)} />
+      <div role="status" aria-live="polite" className={frame}>
+        <Notice tone="complete" icon={CircleCheck} title="Analysis complete" onDismiss={() => setShowComplete(false)} />
       </div>
     );
   }

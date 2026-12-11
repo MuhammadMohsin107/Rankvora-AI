@@ -34,6 +34,27 @@ export function wordCount(html: string): number {
 }
 
 /**
+ * Everything that is not a letter, a mark that belongs to one, a digit or a space — in ANY script.
+ * Spelled with Unicode properties because "a-z0-9" erases every other alphabet: two different
+ * Japanese or Arabic descriptions both came out empty.
+ */
+const NOT_TEXT = /[^\p{L}\p{M}\p{N}\s]+/gu;
+
+/** Scripts written without spaces between words, where each character has to stand as its own token. */
+const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/gu;
+
+/** Plain text as lower-case tokens, for comparing one piece of copy with another. */
+export function comparableTokens(text: string): string[] {
+  return text
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(NOT_TEXT, ' ')
+    .replace(UNSPACED, ' $& ')
+    .split(/\s+/)
+    .filter(Boolean);
+}
+
+/**
  * A normalized fingerprint used for near-duplicate detection.
  *
  * Lowercased, punctuation-stripped, whitespace-collapsed. Two descriptions that differ only in
@@ -44,8 +65,9 @@ export function wordCount(html: string): number {
  */
 export function contentFingerprint(html: string): string {
   return htmlToText(html)
+    .normalize('NFKC')
     .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, '')
+    .replace(NOT_TEXT, '')
     .replace(/\s+/g, ' ')
     .trim();
 }

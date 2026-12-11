@@ -25,7 +25,7 @@ import { formatCount, takeEvidenceSample } from '../seo/page-inventory.js';
 
 /** > 5.5 megapixels: larger than 2048x2560, the biggest size Shopify's own product-media
  * guidance treats as necessary for zoom. */
-const OVERSIZED_PIXELS = 5_500_000;
+export const OVERSIZED_PIXELS = 5_500_000;
 
 const OPTIMIZED = 'Optimized';
 const OVERSIZED = 'Oversized';

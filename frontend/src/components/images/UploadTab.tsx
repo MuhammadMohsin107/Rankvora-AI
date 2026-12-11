@@ -123,12 +123,12 @@ export default function UploadTab({ product, limits, canWrite, onBusyChange, onA
           onDragOver={(event) => { event.preventDefault(); setDragging(true); }}
           onDragLeave={() => setDragging(false)}
           onDrop={(event) => { event.preventDefault(); setDragging(false); void choose(event.dataTransfer.files?.[0]); }}
-          className={`flex flex-col items-center rounded-xl border-2 border-dashed px-4 py-8 text-center transition-colors ${
+          className={`flex flex-col items-center rounded-lg border-2 border-dashed px-4 py-8 text-center transition-colors ${
             dragging ? 'border-brand-400 bg-brand-50' : 'border-surface-300 bg-surface-50/60 hover:border-brand-300'
           }`}
         >
-          <span className="flex h-11 w-11 items-center justify-center rounded-full bg-brand-50 text-brand-600 ring-1 ring-inset ring-brand-100">
-            <UploadCloud size={20} aria-hidden="true" />
+          <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-brand-50 text-brand-700">
+            <UploadCloud size={18} aria-hidden="true" />
           </span>
           <p className="mt-2.5 text-[13px] font-semibold text-surface-900">Drop a photo here</p>
           <p className="mt-0.5 text-[11.5px] text-surface-500">
@@ -148,7 +148,7 @@ export default function UploadTab({ product, limits, canWrite, onBusyChange, onA
           />
         </div>
       ) : (
-        <figure className="overflow-hidden rounded-xl border border-surface-200 bg-surface-50">
+        <figure className="overflow-hidden rounded-lg border border-surface-200 bg-surface-50">
           <div className="relative flex items-center justify-center bg-[repeating-conic-gradient(var(--c-surface-100)_0%_25%,transparent_0%_50%)] [background-size:16px_16px]">
             <img src={picked.previewUrl} alt={`Preview of ${picked.file.name}`} className="max-h-72 w-auto object-contain" />
             {!sending && (

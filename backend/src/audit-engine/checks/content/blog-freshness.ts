@@ -4,6 +4,7 @@ import { scoreSubPillar } from '../../scoring.js';
 import type { StoreSnapshot } from '../../store-data/types.js';
 import { formatCount, takeEvidenceSample } from '../seo/page-inventory.js';
 import { ageInDays, formatDate } from '../shared/html.js';
+import { DEFAULT_CHECK_SETTINGS } from '../../check-settings.js';
 
 /**
  * ─── Content · Blog freshness ────────────────────────────────────────
@@ -16,7 +17,7 @@ import { ageInDays, formatDate } from '../shared/html.js';
  * be deterministic, and `new Date()` here would quietly break that).
  *
  * BANDS (status vocabulary matches contentTables.ts: Fresh / Aging / Stale):
- *   ≤ 90 days   Fresh
+ *   ≤ 90 days   Fresh   (the merchant may allow longer on the page's settings, up to 365)
  *   ≤ 365 days  Aging
  *   > 365 days  Stale
  *
@@ -25,7 +26,6 @@ import { ageInDays, formatDate } from '../shared/html.js';
  * reports age honestly and leaves that judgement to the merchant rather than asserting decay.
  */
 
-const FRESH_MAX_DAYS = 90;
 const AGING_MAX_DAYS = 365;
 
 const FRESH = 'Fresh';
@@ -48,6 +48,7 @@ export const blogFreshnessCheck: AuditCheck = {
     }
 
     const now = snapshot.capturedAt;
+    const freshMaxDays = snapshot.settings?.blogAgingAfterDays ?? DEFAULT_CHECK_SETTINGS.blogAgingAfterDays;
     const counts: Record<string, number> = { [FRESH]: 0, [AGING]: 0, [STALE]: 0 };
     const rows: SubPillarEvidenceRow[] = [];
     let oldest = 0;
@@ -58,7 +59,7 @@ export const blogFreshnessCheck: AuditCheck = {
       // An article with no usable date is treated as Stale rather than skipped: an unknown age
       // is a content-hygiene problem in its own right, and silently dropping it would shrink the
       // denominator and inflate the score.
-      const status = age === null || age > AGING_MAX_DAYS ? STALE : age <= FRESH_MAX_DAYS ? FRESH : AGING;
+      const status = age === null || age > AGING_MAX_DAYS ? STALE : age <= freshMaxDays ? FRESH : AGING;
       counts[status] += 1;
       if (age !== null && age > oldest) oldest = age;
 
@@ -117,10 +118,10 @@ export const blogFreshnessCheck: AuditCheck = {
         affectedLabel: 'articles',
         scoreLift: lift(counts[AGING]),
         resolutionType: 'content',
-        problem: `${formatCount(counts[AGING])} articles were last updated between ${FRESH_MAX_DAYS} and ${AGING_MAX_DAYS} days ago.`,
+        problem: `${formatCount(counts[AGING])} articles were last updated between ${freshMaxDays} and ${AGING_MAX_DAYS} days ago.`,
         why: 'These are not yet a problem, but they are the pipeline of next year’s stale content.',
         recommendation: 'Schedule a light review so they do not drift into being outdated.',
-        evidence: [`${formatCount(counts[AGING])} of ${formatCount(analyzed)} articles are ${FRESH_MAX_DAYS}-${AGING_MAX_DAYS} days old.`],
+        evidence: [`${formatCount(counts[AGING])} of ${formatCount(analyzed)} articles are ${freshMaxDays}-${AGING_MAX_DAYS} days old.`],
         details: { issueType: AGING },
       });
     }
@@ -133,7 +134,7 @@ export const blogFreshnessCheck: AuditCheck = {
       healthyCount: healthy,
       details: {
         status: 'ok',
-        summary: `${formatCount(healthy)} of ${formatCount(analyzed)} articles were updated within the last ${FRESH_MAX_DAYS} days.`,
+        summary: `${formatCount(healthy)} of ${formatCount(analyzed)} articles were updated within the last ${freshMaxDays} days.`,
         healthChip: `${((healthy / analyzed) * 100).toFixed(1)}% healthy`,
         contextLabel: 'Oldest article',
         contextValue: `${oldest} days`,

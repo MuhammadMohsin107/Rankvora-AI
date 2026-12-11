@@ -3,6 +3,7 @@ import { and, eq } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { integrations, shopifyConnections } from '../db/schema.js';
 import { NOTIFICATION_LINKS, createNotification } from './notification.service.js';
+import { eraseShopData } from './shop-erasure.service.js';
 import { env } from '../config/env.js';
 
 /**
@@ -92,18 +93,17 @@ export async function handleCustomersRedact(shopDomain: string) {
 }
 
 /**
- * GDPR mandatory webhook, fires ~48h after uninstall. Hard-deletes the shop's OAuth connection,
- * which is where the access token lives — after this Rankvora AI holds no credential for the shop.
- *
- * Audits, findings and reports are deliberately NOT deleted: they hang off `stores`, not off this
- * row, and they are the merchant's own analysis history rather than Shopify customer data. Wiping
- * them is a data-retention decision, not a side effect of a redact webhook.
+ * GDPR mandatory webhook, fires ~48h after uninstall. Erases what Rankvora AI holds about the shop —
+ * credential, account, audits and everything under them — without touching another shop's data.
+ * What goes and what stays is decided in shop-erasure.service.ts.
  */
-export async function handleShopRedact(shopDomain: string) {
-  const [connection] = await db.select().from(shopifyConnections).where(eq(shopifyConnections.shopDomain, shopDomain)).limit(1);
-  if (!connection) return;
-  await db.delete(shopifyConnections).where(eq(shopifyConnections.id, connection.id));
-  console.log(`[scorelo-api] shopify: webhook shop/redact processed for ${shopDomain}`);
+export async function handleShopRedact(shopDomain: string, payload?: unknown) {
+  const shopId = (payload as { shop_id?: unknown } | null | undefined)?.shop_id;
+  const result = await eraseShopData(shopDomain, typeof shopId === 'number' || typeof shopId === 'string' ? shopId : null);
+  console.log(
+    `[scorelo-api] shopify: webhook shop/redact for ${shopDomain}: ${result.outcome}`
+    + ` (accounts ${result.accountsDeleted}, stores ${result.storesDeleted}, trimmed ${result.storesTrimmed})`,
+  );
 }
 
 async function stampWebhook(shopDomain: string) {

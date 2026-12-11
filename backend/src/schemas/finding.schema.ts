@@ -119,7 +119,21 @@ export const applyFixProposalsSchema = z.object({
     (entry) => entry.proposalId !== undefined || typeof entry.value === 'string',
     { message: 'A manual fix needs a value', path: ['value'] },
   )).min(1).max(100),
+  /** False when the caller is saving in several requests and starts one analysis after the last,
+   * so the first request's analysis does not read the store while the rest are still being written. */
+  reaudit: z.boolean().optional(),
 }).strict();
+
+/** The record of fixes saved, refused and undone — GET /ai-fixes/history. */
+export const fixHistoryQuerySchema = z.object({
+  status: z.enum(['applied', 'failed', 'reverted']).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  // 50 rows can come from 50 findings, and each id is a bound value in one lookup: well inside D1's 100.
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+  ...storeIdQueryShape,
+}).strict();
+
+export type FixHistoryQuery = z.infer<typeof fixHistoryQuerySchema>;
 
 /** Approving several previewed proposals in one request — what the Fix Center preview submits. */
 export const bulkDecideFixProposalsSchema = z.object({

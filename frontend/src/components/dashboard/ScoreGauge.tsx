@@ -1,12 +1,13 @@
 import type { ScoreStatus } from '../../data/dashboard/dashboard.types';
 import { statusTone } from './scoreTone';
+import { SCORE_BANDS } from '../../data/pillarMeta';
 
 /** The four score bands, as `scoreToStatus` draws them, from 0 on the left to 100 on the right. */
 const BANDS: Array<{ status: Exclude<ScoreStatus, 'not-measured'>; label: string; from: number; to: number }> = [
-  { status: 'critical', label: 'Critical', from: 0, to: 50 },
-  { status: 'needs-work', label: 'Needs Work', from: 50, to: 75 },
-  { status: 'good', label: 'Good', from: 75, to: 90 },
-  { status: 'excellent', label: 'Excellent', from: 90, to: 100 },
+  { status: 'critical', label: 'Critical', from: 0, to: SCORE_BANDS.needsWork },
+  { status: 'needs-work', label: 'Needs Work', from: SCORE_BANDS.needsWork, to: SCORE_BANDS.good },
+  { status: 'good', label: 'Good', from: SCORE_BANDS.good, to: SCORE_BANDS.excellent },
+  { status: 'excellent', label: 'Excellent', from: SCORE_BANDS.excellent, to: 100 },
 ];
 
 const CX = 110;
@@ -33,7 +34,18 @@ function arc(from: number, to: number) {
  * An unmeasured store gets a dashed arc and the words "Not measured" — the stored placeholder zero is
  * never drawn, because a store we could not measure must not look like one that scored 0.
  */
-export default function ScoreGauge({ score, status, measured }: { score: number; status: ScoreStatus; measured: boolean }) {
+export default function ScoreGauge({
+  score,
+  status,
+  measured,
+  label = 'Store health score',
+}: {
+  score: number;
+  status: ScoreStatus;
+  measured: boolean;
+  /** What the score is of, for a screen reader. */
+  label?: string;
+}) {
   const clamped = Math.max(0, Math.min(100, score));
   const tone = statusTone[status];
   // 1.25 points of the 100 is about the 2px gap that keeps neighbouring bands apart.
@@ -46,7 +58,7 @@ export default function ScoreGauge({ score, status, measured }: { score: number;
     <div
       className="relative mx-auto w-full max-w-[240px]"
       role="img"
-      aria-label={measured ? `Store health score ${score} out of 100` : 'Store health score not measured yet'}
+      aria-label={measured ? `${label} ${score} out of 100` : `${label} not measured yet`}
     >
       <svg viewBox="0 0 220 126" className="w-full" aria-hidden="true">
         {measured ? (

@@ -5,6 +5,7 @@ import {
   PAGES_QUERY,
   POLICIES_QUERY,
   PRODUCTS_QUERY,
+  PRODUCT_MEDIA_LIMIT,
   PRODUCT_VARIANTS_QUERY,
   PRODUCT_VARIANT_SAMPLE_LIMIT,
   fetchCatalogTotals, fetchShopIdentity,
@@ -99,6 +100,16 @@ function normalizeMedia(raw: GqlMediaImage | null | undefined): SnapshotImage | 
     width: num(raw.image?.width),
     height: num(raw.image?.height),
   };
+}
+
+/** Whether any media node is a video. "No" is only said when every node was read and named its
+ * type; a missing connection, an untyped node or a list that filled the page leaves it unknown. */
+function videoPresence(media: Array<GqlMediaImage | null> | null | undefined): boolean | null {
+  if (!Array.isArray(media)) return null;
+  const types = media.map((node) => str(node?.mediaContentType));
+  if (types.some((type) => type === 'VIDEO' || type === 'EXTERNAL_VIDEO')) return true;
+  if (media.length >= PRODUCT_MEDIA_LIMIT || types.some((type) => !type)) return null;
+  return false;
 }
 
 /** Option placeholders are preserved verbatim — `Title`/`Default Title` is the signal that a
@@ -224,6 +235,36 @@ export class ShopifyStoreDataProvider implements StoreDataProvider {
       collections: (collections?.items ?? []).slice(0, 1),
       pages: (pages?.items ?? []).slice(0, 1),
       articles: (articles?.items ?? []).slice(0, 1),
+    };
+  }
+
+  /**
+   * The catalogue as the agent-file templates need it: names, links and descriptions.
+   *
+   * Like sampleRecords, this exists so one page does not pay for a whole snapshot. The same fetchers
+   * and mapping as an audit, without the theme, redirect, handle and storefront crawl reads.
+   * A catalogue that cannot be read is an error, not an empty file.
+   */
+  async catalogContent(productLimit: number) {
+    const warnings: string[] = [];
+    const identity = await fetchShopIdentity(this.client);
+    const primaryUrl = (identity.primaryUrl ?? `https://${this.shopDomain}`).replace(/\/$/, '');
+
+    const products = await this.fetchProducts(primaryUrl, productLimit);
+    const collections = await this.safe('collections', warnings, () => this.fetchCollections(primaryUrl));
+    const pages = await this.safe('pages', warnings, () => this.fetchPages(primaryUrl));
+    const policies = await this.fetchPolicies();
+
+    return {
+      shop: this.buildShop(identity, primaryUrl),
+      products: products.items,
+      collections: collections?.items ?? [],
+      pages: pages?.items ?? [],
+      policies: policies.items,
+      policyAccess: policies.access,
+      scope: { productsTruncated: products.truncated },
+      capturedAt: new Date(),
+      warnings,
     };
   }
 
@@ -540,6 +581,7 @@ export class ShopifyStoreDataProvider implements StoreDataProvider {
         publishedAt: nullableStr(product.publishedAt),
         updatedAt: nullableStr(product.updatedAt),
         images: media.map(normalizeMedia).filter((image): image is SnapshotImage => image !== null),
+        hasVideo: videoPresence(product.media?.nodes),
         variantCount,
         options: normalizeOptions(product.options),
         variants,

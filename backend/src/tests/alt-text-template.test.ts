@@ -11,6 +11,7 @@ import {
   validateTypeConfig,
   type AltTextTypeConfig,
 } from '../lib/alt-text/template.js';
+import { altTextConfigSchema } from '../schemas/altText.schema.js';
 
 /**
  * The alt-text engine is pure — no database, no Shopify, no clock — so it is tested directly.
@@ -25,7 +26,13 @@ const withConfig = (overrides: Partial<AltTextTypeConfig> = {}): AltTextTypeConf
 describe('alt-text template validation', () => {
   it('accepts the shipped defaults for every content type', () => {
     assert.deepEqual(validateTypeConfig('products', DEFAULT_ALT_TEXT_CONFIG.products), []);
-    assert.deepEqual(validateTypeConfig('articles', DEFAULT_ALT_TEXT_CONFIG.articles), []);
+  });
+
+  it('still accepts a save from a page that sends the removed Articles tab', () => {
+    const products = DEFAULT_ALT_TEXT_CONFIG.products;
+    assert.equal(altTextConfigSchema.safeParse({ config: { products } }).success, true);
+    assert.equal(altTextConfigSchema.safeParse({ config: { products, articles: products } }).success, true);
+    assert.equal(altTextConfigSchema.safeParse({ config: { products, videos: products } }).success, false);
   });
 
   it('rejects an empty template', () => {
@@ -40,11 +47,10 @@ describe('alt-text template validation', () => {
     assert.match(issues[0]!.message, /\{\{unknown_field\}\}/);
   });
 
-  it("rejects a placeholder belonging to another content type", () => {
-    // article_title is real, but there is no article behind a product image.
+  it('rejects a placeholder from the removed Articles tab', () => {
     const issues = validateTypeConfig('products', withConfig({ template: '{{article_title}}' }));
     assert.equal(issues.length, 1);
-    assert.match(issues[0]!.message, /not available for products/);
+    assert.match(issues[0]!.message, /no data for \{\{article_title\}\}/);
   });
 
   it('rejects malformed placeholder syntax', () => {
@@ -67,7 +73,6 @@ describe('alt-text template validation', () => {
 
   it('only exposes placeholders that exist for the content type', () => {
     assert.ok(placeholderKeys('products').includes('vendor'));
-    assert.ok(!placeholderKeys('articles').includes('vendor'));
     assert.deepEqual(extractPlaceholders('{{product_title}} - {{shop_name}}'), ['product_title', 'shop_name']);
   });
 });

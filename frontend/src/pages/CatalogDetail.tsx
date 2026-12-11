@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { scrollChaining } from '../lib/scrollChaining';
 import { Link, useParams } from 'react-router-dom';
-import { AlertCircle, ArrowRight, CheckCircle2, ChevronDown, ChevronUp, Clock3, Info } from 'lucide-react';
+import { AlertCircle, ArrowRight, CheckCircle2, ChevronDown, ChevronUp, CircleCheck, ImageOff, Info, ListChecks, OctagonAlert, TriangleAlert } from 'lucide-react';
 import { fetchCatalog, type Catalog, type CatalogCheckResult, type CatalogItem } from '../data/catalog.repository';
 import { CATALOG_KINDS, FIXABLE_CHECKS, subPillarOfCheck, type CatalogKind } from '../data/catalogKinds';
 import { isSubPillarFixable } from '../data/audits.capabilities';
@@ -9,21 +9,29 @@ import { isNotAuditedYet } from '../data/seo/subpillar.repository';
 import { formatLastUpdated } from '../data/dashboard/dashboard.repository';
 import AppPage from '../components/polaris/AppPage';
 import Badge from '../components/polaris/Badge';
-import Banner from '../components/polaris/Banner';
 import PillarTag from '../components/dashboard/PillarTag';
 import { IssueBadges, Thumbnail, formatCatalogDate, verdictStyle } from '../components/catalog/CatalogBits';
 import FixEditor from '../components/catalog/FixEditor';
 import MissingImagesPanel from '../components/images/MissingImagesPanel';
 import { useAuditCompletion } from '../data/useAuditRun';
 import { cardClass } from '../components/dashboard/scoreTone';
+import Panel from '../components/dashboard/Panel';
+import StatTile from '../components/dashboard/StatTile';
+import EmptyState from '../components/layout/EmptyState';
 import Button from '../components/polaris/Button';
 
 const uniq = (values: (string | null | undefined)[]) =>
   [...new Set(values.filter((value): value is string => typeof value === 'string' && value.trim() !== '').map((value) => value.trim()))];
 
+/** The row of check counts: one layout for the page and its skeleton. */
+const tileRow = `${cardClass} grid grid-cols-2 gap-2 p-2.5 @2xl:grid-cols-4`;
+/** A section's checks side by side, all one height, as many across as fit. */
+const checkGrid = 'grid grid-cols-1 gap-2.5 @3xl:grid-cols-[repeat(auto-fit,minmax(17rem,1fr))]';
+
 /**
- * A collapsible section. Every section is OPEN when the page loads, so all of the item's details are
- * on screen without a click; a section can still be folded away, and opened again, from its header.
+ * A collapsible section, drawn as the dashboard's cards are. Every section is OPEN when the page loads,
+ * so all of the item's details are on screen without a click; a section can still be folded away, and
+ * opened again, from its header.
  */
 function SectionCard({ id, title, aside, open, onToggle, children }: {
   id: string;
@@ -34,28 +42,30 @@ function SectionCard({ id, title, aside, open, onToggle, children }: {
   children: React.ReactNode;
 }) {
   return (
-    <section id={`section-${id}`} className={`${cardClass} scroll-mt-3 overflow-hidden`} aria-labelledby={`section-${id}-title`}>
-      <button
-        type="button"
-        onClick={onToggle}
-        aria-expanded={open}
-        className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left hover:bg-surface-50/60"
-      >
-        <span className="flex min-w-0 items-center gap-2">
-          <span id={`section-${id}-title`} className="text-[14px] font-semibold text-surface-950">{title}</span>
-          {aside}
-        </span>
-        {open ? <ChevronUp size={16} className="text-surface-400" aria-hidden="true" /> : <ChevronDown size={16} className="text-surface-400" aria-hidden="true" />}
-      </button>
-      {open && <div className="space-y-3 border-t border-surface-200/70 px-4 py-3">{children}</div>}
+    <section id={`section-${id}`} className={`${cardClass} min-w-0 scroll-mt-3`} aria-labelledby={`section-${id}-title`}>
+      <h2>
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={open}
+          className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl px-4 py-3.5 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-500"
+        >
+          <span className="flex min-w-0 flex-wrap items-center gap-2">
+            <span id={`section-${id}-title`} className="text-[13px] font-semibold tracking-[-0.01em] text-surface-950">{title}</span>
+            {aside}
+          </span>
+          {open ? <ChevronUp size={15} className="flex-shrink-0 text-surface-400" aria-hidden="true" /> : <ChevronDown size={15} className="flex-shrink-0 text-surface-400" aria-hidden="true" />}
+        </button>
+      </h2>
+      {open && <div className="space-y-2.5 px-4 pb-4">{children}</div>}
     </section>
   );
 }
 
 /**
- * One check's result as a tinted callout: what it found, why, and how it is fixed — in Rankvora AI. A
- * check Rankvora AI can write gets its editor right here (`editor`); a failing one it cannot write says
- * so plainly (`readOnly`) instead of sending the merchant elsewhere to do it.
+ * One check's result: what it found, why, and how it is fixed — in Rankvora AI. A check Rankvora AI can
+ * write gets its editor right here (`editor`); a failing one it cannot write says so plainly
+ * (`readOnly`) instead of sending the merchant elsewhere to do it.
  */
 function CheckCallout({ check, showCurrent, editor, readOnly }: {
   check: CatalogCheckResult;
@@ -73,40 +83,54 @@ function CheckCallout({ check, showCurrent, editor, readOnly }: {
     check.verdict !== 'passing' ? check.recommendation : null,
   ]);
   return (
-    <div className={`rounded-lg px-3 py-2.5 ring-1 ring-inset ${style.callout}`}>
-      <p className="flex flex-wrap items-center gap-1.5">
-        <Icon size={15} className={`flex-shrink-0 ${style.text}`} aria-hidden="true" />
-        <span className="text-[12.5px] font-semibold text-surface-950">{check.label}</span>
-        <span className={`text-[12px] font-semibold ${style.text}`}>· {check.status}</span>
-        <PillarTag pillar={check.pillar} label={check.pillarLabel} />
-      </p>
-      {bullets.length > 0 && (
-        <ul className="mt-1 list-disc space-y-0.5 pl-6 text-[12px] leading-[1.5] text-surface-700">
-          {bullets.map((bullet) => <li key={bullet}>{bullet}</li>)}
-        </ul>
-      )}
-      {/* The check's own suggestion is what the editor starts from, so it is shown only when there is no editor. */}
-      {check.verdict !== 'passing' && !editor && check.suggested && (
-        <p className="mt-1.5 rounded-md bg-surface-0/70 px-2 py-1 text-[12px] text-surface-700 ring-1 ring-inset ring-surface-200">
-          <span className="font-semibold text-surface-900">{check.suggested.label}:</span> {check.suggested.value}
-        </p>
-      )}
-      {editor && <div className="mt-2 rounded-lg bg-surface-0/80 p-2.5 ring-1 ring-inset ring-surface-200">{editor}</div>}
-      {readOnly && check.verdict !== 'passing' && (
-        <p className="mt-2 flex items-start gap-1.5 rounded-md bg-surface-0/70 px-2 py-1.5 text-[11.5px] leading-[1.5] text-surface-600 ring-1 ring-inset ring-surface-200">
-          <Info size={13} className="mt-0.5 flex-shrink-0 text-surface-400" aria-hidden="true" />
-          Rankvora AI can’t change this yet.
-        </p>
-      )}
-      <div className="mt-2 flex flex-wrap items-center gap-1.5">
-        <Link
-          to={check.route}
-          className="inline-flex items-center gap-1 rounded-md border border-surface-200 bg-surface-0 px-2.5 py-1 text-[11.5px] font-semibold text-surface-800 shadow-sm transition-colors hover:border-brand-300 hover:bg-brand-50 hover:text-brand-700"
-        >
+    <div className="flex min-w-0 flex-col rounded-lg border border-surface-200 p-3">
+      <div className="flex items-start gap-2.5">
+        <span className={`flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full ${style.tile}`} aria-hidden="true">
+          <Icon size={14} />
+        </span>
+        <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+          <p className="flex min-h-7 flex-wrap items-center gap-x-1.5 gap-y-1">
+            <span className="text-[12.5px] font-semibold text-surface-900">{check.label}</span>
+            <span className={`text-[11.5px] font-semibold ${style.text}`}>· {check.status}</span>
+            <PillarTag pillar={check.pillar} label={check.pillarLabel} />
+          </p>
+          {bullets.length > 0 && (
+            <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[12px] leading-[1.5] text-surface-600">
+              {bullets.map((bullet) => <li key={bullet}>{bullet}</li>)}
+            </ul>
+          )}
+          {/* The check's own suggestion is what the editor starts from, so it is shown only when there is no editor. */}
+          {check.verdict !== 'passing' && !editor && check.suggested && (
+            <p className="mt-1.5 text-[12px] leading-[1.5] text-surface-600">
+              <span className="font-semibold text-surface-800">{check.suggested.label}:</span> {check.suggested.value}
+            </p>
+          )}
+          {readOnly && check.verdict !== 'passing' && (
+            <p className="mt-1.5 flex items-start gap-1.5 text-[11px] leading-[1.5] text-surface-500">
+              <Info size={12} className="mt-0.5 flex-shrink-0 text-surface-400" aria-hidden="true" />
+              Rankvora AI can’t change this yet.
+            </p>
+          )}
+        </div>
+      </div>
+      {editor && <div className="mt-2.5 border-t border-surface-200/70 pt-2.5">{editor}</div>}
+      {/* On the card's floor, so the links of cards side by side line up. */}
+      <div className={`mt-auto pt-2 ${editor ? '' : 'pl-[38px]'}`}>
+        <Link to={check.route} className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-brand-700 hover:underline">
           {editor ? `Fix many at once in ${check.label}` : `View in ${check.label}`}
-          <ArrowRight size={12} aria-hidden="true" />
+          <ArrowRight size={12} className="flex-shrink-0" aria-hidden="true" />
         </Link>
       </div>
+    </div>
+  );
+}
+
+/** A fact of the item, read-only: its name and its value in a bordered box. */
+function FactBox({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <p className="mb-1 text-[11px] font-medium text-surface-500">{label}</p>
+      <p className="rounded-lg border border-surface-200 px-3 py-2 text-[12px] text-surface-900">{children}</p>
     </div>
   );
 }
@@ -116,8 +140,8 @@ function ReadOnlyField({ check }: { check: CatalogCheckResult }) {
   if (!check.current) return null;
   return (
     <div>
-      <p className="mb-1 text-[12px] font-medium text-surface-700">{check.current.label.replace(/^Current /, '').replace(/^./, (c) => c.toUpperCase())}</p>
-      <p ref={scrollChaining} className="max-h-32 overflow-y-auto rounded-lg border border-surface-200 bg-surface-50/60 px-3 py-2 text-[12.5px] leading-[1.5] text-surface-900">
+      <p className="mb-1 text-[11px] font-medium text-surface-500">{check.current.label.replace(/^Current /, '').replace(/^./, (c) => c.toUpperCase())}</p>
+      <p ref={scrollChaining} className="max-h-32 overflow-y-auto rounded-lg border border-surface-200 px-3 py-2 text-[12px] leading-[1.5] text-surface-900 [overflow-wrap:anywhere]">
         {check.current.value}
       </p>
     </div>
@@ -130,13 +154,13 @@ function ReadOnlyField({ check }: { check: CatalogCheckResult }) {
  */
 function SearchPreview({ url, title, description }: { url: string | null; title: string | null; description: string | null }) {
   return (
-    <div className="rounded-lg border border-surface-200 bg-surface-0 px-3.5 py-3">
+    <div className="rounded-lg border border-surface-200 px-3 py-2.5">
       <p className="text-[11px] font-medium text-surface-500">Search result preview</p>
-      <p className="mt-1.5 truncate text-[12px] text-surface-600">{url ?? 'URL not recorded'}</p>
-      <p className={`mt-0.5 line-clamp-1 text-[16px] leading-snug ${title ? 'font-medium text-brand-700' : 'italic text-surface-400'}`}>
+      <p className="mt-1.5 truncate text-[11.5px] text-surface-600">{url ?? 'URL not recorded'}</p>
+      <p className={`mt-0.5 line-clamp-1 text-[15px] leading-snug ${title ? 'font-medium text-brand-700' : 'italic text-surface-400'}`}>
         {title ?? 'Title tag not recorded'}
       </p>
-      <p className={`mt-0.5 line-clamp-2 text-[12.5px] leading-[1.5] ${description ? 'text-surface-600' : 'italic text-surface-400'}`}>
+      <p className={`mt-0.5 line-clamp-2 text-[12px] leading-[1.5] ${description ? 'text-surface-600' : 'italic text-surface-400'}`}>
         {description ?? 'Meta description not recorded'}
       </p>
     </div>
@@ -163,23 +187,28 @@ function MediaTable({ item, name, canFix, savedAlts, onSaved, onAddImage, imageA
   if (item.images.length === 0) {
     if (item.imageCount === 0 && imageAdded) {
       return (
-        <div className="flex flex-col items-start gap-2 rounded-lg border border-success-200 bg-success-50 px-3 py-3 sm:flex-row sm:items-center sm:justify-between">
-          <p className="flex items-start gap-1.5 text-[12.5px] text-success-800">
-            <CheckCircle2 size={15} className="mt-0.5 flex-shrink-0" aria-hidden="true" />
+        <div className="flex flex-col items-start gap-2 rounded-lg border border-surface-200 px-3 py-2.5 @md:flex-row @md:items-center @md:justify-between">
+          <p className="flex items-center gap-2.5 text-[12px] text-surface-800">
+            <span className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full bg-viz-good/10 text-viz-good-ink" aria-hidden="true">
+              <CheckCircle2 size={14} />
+            </span>
             Image added. This page updates after the next analysis.
           </p>
           <Button variant="secondary" onClick={onAddImage} className="flex-shrink-0">
-            
             Add another image
           </Button>
         </div>
       );
     }
     return item.imageCount === 0 ? (
-      <div className="flex flex-col items-start gap-2 rounded-lg border border-dashed border-warning-300 bg-warning-50/60 px-3 py-3 sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-[12.5px] text-surface-800">This product has no images.</p>
+      <div className="flex flex-col items-start gap-2 rounded-lg border border-surface-200 px-3 py-2.5 @md:flex-row @md:items-center @md:justify-between">
+        <p className="flex items-center gap-2.5 text-[12px] text-surface-800">
+          <span className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full bg-viz-high/10 text-viz-high-ink" aria-hidden="true">
+            <ImageOff size={14} />
+          </span>
+          This product has no images.
+        </p>
         <Button variant="primary" onClick={onAddImage} className="flex-shrink-0">
-          
           Add an image
         </Button>
       </div>
@@ -190,8 +219,8 @@ function MediaTable({ item, name, canFix, savedAlts, onSaved, onAddImage, imageA
   const total = item.imageCount ?? item.images.length;
   const altCheck = FIXABLE_CHECKS['seo/image-alt-text'];
   return (
-    <div className="overflow-hidden rounded-lg border border-surface-200/80">
-      <div className="grid grid-cols-[56px_minmax(0,1fr)_28px] gap-3 border-b border-surface-200/70 bg-surface-50 px-3 py-1.5 text-[11px] font-semibold text-surface-500">
+    <div className="overflow-hidden rounded-lg border border-surface-200">
+      <div className="grid grid-cols-[56px_minmax(0,1fr)_40px] gap-3 border-b border-surface-200 px-3 py-1.5 text-[11px] font-medium text-surface-500">
         <span>Image</span>
         <span>Alt text</span>
         <span className="text-right">Status</span>
@@ -206,7 +235,7 @@ function MediaTable({ item, name, canFix, savedAlts, onSaved, onAddImage, imageA
           // just written from this page.
           const described = hasAlt && (image.findingId === null || savedHere);
           return (
-            <li key={image.id} className="grid grid-cols-[56px_minmax(0,1fr)_28px] items-start gap-3 px-3 py-2">
+            <li key={image.id} className="grid grid-cols-[56px_minmax(0,1fr)_40px] items-start gap-3 px-3 py-2">
               <Thumbnail src={image.src} name={`${name}, image ${image.position ?? ''}`} size="md" />
               <div className="min-w-0 space-y-1">
                 <p className="text-[10.5px] font-medium tabular-nums text-surface-500">Image {image.position ?? '—'}{total ? ` of ${total}` : ''}</p>
@@ -224,15 +253,15 @@ function MediaTable({ item, name, canFix, savedAlts, onSaved, onAddImage, imageA
                     onSaved={(value) => onSaved(image.id, value)}
                   />
                 ) : (
-                  <p className={`truncate rounded-md border px-2 py-1 text-[12px] ${hasAlt ? 'border-surface-200 text-surface-800' : 'border-warning-200 bg-warning-50 font-semibold text-warning-700'}`} title={hasAlt ? alt : undefined}>
+                  <p className={`truncate rounded-md border px-2 py-1 text-[12px] ${hasAlt ? 'border-surface-200 text-surface-800' : 'border-viz-high/25 bg-viz-high/10 font-semibold text-viz-high-ink'}`} title={hasAlt ? alt : undefined}>
                     {hasAlt ? alt : 'No alt text'}
                   </p>
                 )}
               </div>
               <span className="flex justify-end pt-4">
                 {described
-                  ? <CheckCircle2 size={16} className="text-success-600" aria-label="Described" />
-                  : <AlertCircle size={16} className="text-warning-600" aria-label="Not described" />}
+                  ? <CheckCircle2 size={16} className="text-viz-good-ink" aria-label="Described" />
+                  : <AlertCircle size={16} className="text-viz-high-ink" aria-label="Not described" />}
               </span>
             </li>
           );
@@ -244,13 +273,13 @@ function MediaTable({ item, name, canFix, savedAlts, onSaved, onAddImage, imageA
 
 /**
  * One item's own page — /products/:id, /collections/:id or /blog-articles/:id — laid out like the
- * detail page of a store-health app. ONE page for all three kinds; data/catalogKinds.ts says how
- * each is sectioned.
+ * dashboard. ONE page for all three kinds; data/catalogKinds.ts says how each is sectioned.
  *
- * Left, the item's sections, all open when the page loads, each showing how many of its checks need
- * attention in its header. Each shows the item's own values and a callout per check saying
- * what it found and where it is fixed. Right, the item's result: the share of its checks it passed
- * with Passed / Warning / Critical, and the validation details grouped by section.
+ * Top down: the item's summary (photo, address, issue counts, dates); its result as number tiles (the
+ * share of its checks it passed, with Passed / Warning / Critical); the validation details grouped by
+ * section, each check jumping to its section; then the sections, all open when the page loads, each
+ * showing how many of its checks need attention in its header. A section shows the item's own values
+ * and a card per check saying what it found and where it is fixed.
  *
  * A product's page has two things the others do not, because only products have them: an image
  * gallery with alt text, and product organization (type and vendor).
@@ -313,7 +342,7 @@ export default function CatalogDetail({ kind }: { kind: CatalogKind }) {
   useEffect(() => { setSavedValues({}); setSavedAlts({}); }, [itemId]);
 
   // Every section starts OPEN, so the item's details show without a click; folding one is the
-  // merchant's choice. The validation list on the right brings the section it points to into view.
+  // merchant's choice. The validation list above brings the section it points to into view.
   const [openSections, setOpenSections] = useState<Set<string>>(() => new Set(config.sections.map((section) => section.id)));
   // Opening another item shows its sections open too, whatever was folded on the last one.
   useEffect(() => { setOpenSections(new Set(config.sections.map((section) => section.id))); }, [itemId, config.sections]);
@@ -333,16 +362,29 @@ export default function CatalogDetail({ kind }: { kind: CatalogKind }) {
   const back = { label: config.navLabel, to: config.listPath };
   const kindTitle = `${config.noun.charAt(0).toUpperCase()}${config.noun.slice(1)}`;
 
+  const purpose = `What the latest audit found on this ${config.noun}, and where to fix it.`;
+
   if (state === 'loading') {
     return (
-      <AppPage heading={kindTitle} back={back}>
-      <div className="page-shell space-y-3 pt-3" aria-busy="true" aria-label={`Loading ${config.noun}`}>
-        <div className="flex items-center gap-3"><div className="skeleton h-16 w-16 rounded-xl" /><div className="skeleton h-6 w-80" /></div>
-        <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_320px]">
-          <div className="space-y-3">{Array.from({ length: 3 }).map((_, i) => <div key={i} className="skeleton h-48 rounded-2xl" />)}</div>
-          <div className="space-y-3"><div className="skeleton h-40 rounded-2xl" /><div className="skeleton h-72 rounded-2xl" /></div>
+      <AppPage heading={kindTitle} back={back} description={purpose}>
+        <div className="space-y-3" aria-busy="true" aria-label={`Loading ${config.noun}`}>
+          <div className={`${cardClass} flex items-center gap-3 p-4`}>
+            <div className="skeleton h-16 w-16 flex-shrink-0 rounded-lg" />
+            <div className="min-w-0 flex-1 space-y-2">
+              <div className="skeleton h-3.5 w-48 max-w-full" />
+              <div className="skeleton h-5 w-64 max-w-full" />
+            </div>
+          </div>
+          <div className={tileRow}>
+            {Array.from({ length: 4 }).map((_, i) => <div key={i} className="skeleton h-[72px] rounded-lg" />)}
+          </div>
+          {Array.from({ length: 3 }).map((_, i) => (
+            <div key={i} className={`${cardClass} space-y-2.5 p-4`}>
+              <div className="skeleton h-4 w-40" />
+              <div className="skeleton h-24 w-full rounded-lg" />
+            </div>
+          ))}
         </div>
-      </div>
       </AppPage>
     );
   }
@@ -351,15 +393,15 @@ export default function CatalogDetail({ kind }: { kind: CatalogKind }) {
     const title = state === 'empty' ? config.emptyTitle : state === 'error' ? config.errorTitle : config.notFoundTitle;
     const body = state === 'error' ? errorMessage : null;
     return (
-      <AppPage heading={kindTitle} back={back}>
-      <div className="page-shell pt-3">
-        <div className={`${cardClass} mx-auto mt-6 flex max-w-lg flex-col items-center p-6 text-center`}>
-          <span className="flex h-10 w-10 items-center justify-center rounded-full bg-surface-100 text-surface-500"><Info size={18} /></span>
-          <h2 className="mt-2.5 text-[15px] font-semibold text-surface-900">{title}</h2>
-          {body && <p className="mt-1 text-[12.5px] leading-[1.5] text-surface-500">{body}</p>}
-          {state === 'error' && <Button variant="primary" onClick={() => void load(true)} className="mt-3">Retry</Button>}
-        </div>
-      </div>
+      <AppPage heading={kindTitle} back={back} description={purpose}>
+        <EmptyState
+          icon={state === 'error' ? AlertCircle : Info}
+          tone={state === 'error' ? 'critical' : 'neutral'}
+          title={title}
+          action={state === 'error' ? <Button variant="primary" onClick={() => void load(true)}>Retry</Button> : undefined}
+        >
+          {body}
+        </EmptyState>
       </AppPage>
     );
   }
@@ -370,14 +412,21 @@ export default function CatalogDetail({ kind }: { kind: CatalogKind }) {
   const sectionChecks = (keys: string[]) => keys.map((key) => byKey.get(key)).filter((check): check is CatalogCheckResult => Boolean(check));
   const updated = formatCatalogDate(item.updatedAt);
   const published = formatCatalogDate(item.publishedAt);
-  const rateTone = item.passRate >= 90 ? 'text-success-700' : item.passRate >= 50 ? 'text-warning-700' : 'text-critical-700';
+  const rateTone = item.passRate >= 90 ? 'text-viz-good-ink' : item.passRate >= 50 ? 'text-viz-high-ink' : 'text-viz-critical-ink';
+  const ofChecks = `of ${item.checks.length} ${item.checks.length === 1 ? 'check' : 'checks'}`;
+  // The dates and counts the audit recorded for this item; one it did not record is left out.
+  const facts: [string, string][] = [];
+  if (catalog.lastAnalyzed) facts.push(['Analyzed', formatLastUpdated(catalog.lastAnalyzed)]);
+  if (item.productCount !== null) facts.push([item.productCount === 1 ? 'Product' : 'Products', item.productCount.toLocaleString()]);
+  if (published) facts.push(['Published', published]);
+  if (updated) facts.push(['Updated in Shopify', updated]);
   const failingIn = (checks: CatalogCheckResult[]) => checks.filter((check) => check.verdict !== 'passing').length;
   const fieldChecks = new Set(config.fieldChecks);
 
   const needsAttention = (checks: CatalogCheckResult[]) => {
     const failing = failingIn(checks);
     return failing > 0
-      ? <Badge tone="warning">{failing} need attention</Badge>
+      ? <Badge tone="attention">{failing} need attention</Badge>
       : checks.length > 0
         ? <Badge tone="success">All passing</Badge>
         : null;
@@ -426,17 +475,10 @@ export default function CatalogDetail({ kind }: { kind: CatalogKind }) {
     if (section.id === 'organization') {
       if (kind !== 'product' || !(item.productType || item.vendor)) return null;
       return (
-        <SectionCard key={section.id} {...sectionProps(section.id)} title={section.title}>
-          <Banner tone="info"><s-text>View only.</s-text></Banner>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div>
-              <p className="mb-1 text-[12px] font-medium text-surface-700">Type</p>
-              <p className="rounded-lg border border-surface-200 bg-surface-50/60 px-3 py-2 text-[12.5px] text-surface-900">{item.productType ?? <span className="italic text-surface-400">Not set</span>}</p>
-            </div>
-            <div>
-              <p className="mb-1 text-[12px] font-medium text-surface-700">Vendor</p>
-              <p className="rounded-lg border border-surface-200 bg-surface-50/60 px-3 py-2 text-[12.5px] text-surface-900">{item.vendor ?? <span className="italic text-surface-400">Not set</span>}</p>
-            </div>
+        <SectionCard key={section.id} {...sectionProps(section.id)} title={section.title} aside={<span className="text-[11.5px] text-surface-500">View only.</span>}>
+          <div className="grid gap-2.5 @md:grid-cols-2">
+            <FactBox label="Type">{item.productType ?? <span className="italic text-surface-400">Not set</span>}</FactBox>
+            <FactBox label="Vendor">{item.vendor ?? <span className="italic text-surface-400">Not set</span>}</FactBox>
           </div>
         </SectionCard>
       );
@@ -466,118 +508,100 @@ export default function CatalogDetail({ kind }: { kind: CatalogKind }) {
             imageAdded={imageAddedFor.has(item.id)}
           />
         )}
-        {checks.map((check) => (
-          <div key={check.key} className="space-y-2">
-            {fieldChecks.has(check.key) && <ReadOnlyField check={check} />}
-            <CheckCallout
-              check={check}
-              // The search-listing checks' own values are already in the preview above; the alt-text
-              // check's is one image's text, and the gallery above already shows every image's.
-              showCurrent={section.id !== 'seo' && !fieldChecks.has(check.key) && check.key !== 'seo/image-alt-text'}
-              {...fixFor(check)}
-            />
+        {/* The item's own text first, full width; then the checks that read it, side by side. */}
+        {checks.filter((check) => fieldChecks.has(check.key)).map((check) => <ReadOnlyField key={check.key} check={check} />)}
+        {checks.length > 0 && (
+          <div className={checkGrid}>
+            {checks.map((check) => (
+              <CheckCallout
+                key={check.key}
+                check={check}
+                // The search-listing checks' own values are already in the preview above; the alt-text
+                // check's is one image's text, and the gallery above already shows every image's.
+                showCurrent={section.id !== 'seo' && !fieldChecks.has(check.key) && check.key !== 'seo/image-alt-text'}
+                {...fixFor(check)}
+              />
+            ))}
           </div>
-        ))}
+        )}
       </SectionCard>
     );
   };
 
   return (
-    // The item's name is the page frame's title (the Shopify admin's title bar), with the back arrow to
-    // its list. What is left is the content, on the admin's own background.
-    <AppPage heading={name} back={back}>
-    <div className="page-shell mx-auto max-w-[1180px] space-y-3 pt-3">
-      <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    // The item's name is the page frame's title (and, embedded, the Shopify admin's), with the way back
+    // to its list. What is left is the content.
+    <AppPage heading={name} back={back} description={purpose}>
+      <section className={`${cardClass} flex flex-col gap-3 p-4 @2xl:flex-row @2xl:items-center @2xl:justify-between`} aria-label={`${kindTitle} summary`}>
         <div className="flex min-w-0 items-center gap-3">
           <Thumbnail src={item.imageSrc} name={name} size="lg" kind={kind} />
           <div className="min-w-0">
-            <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-surface-500">
-              {path && <span className="truncate font-mono">{path}</span>}
-            </p>
+            {path && <p className="truncate font-mono text-[11.5px] text-surface-500">{path}</p>}
             <div className="mt-1.5"><IssueBadges item={item} /></div>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-1.5">
-          {catalog.lastAnalyzed && (
-            <span className="meta-chip">
-              <Clock3 size={12} className="text-surface-400" aria-hidden="true" />
-              Analyzed <span className="font-medium text-surface-800">{formatLastUpdated(catalog.lastAnalyzed)}</span>
-            </span>
-          )}
-          {item.productCount !== null && (
-            <span className="meta-chip"><span className="font-medium text-surface-800">{item.productCount.toLocaleString()}</span> {item.productCount === 1 ? 'product' : 'products'}</span>
-          )}
-          {published && <span className="meta-chip">Published <span className="font-medium text-surface-800">{published}</span></span>}
-          {updated && <span className="meta-chip">Updated in Shopify <span className="font-medium text-surface-800">{updated}</span></span>}
+        {facts.length > 0 && (
+          <dl className="grid grid-cols-2 gap-x-6 gap-y-2 @2xl:flex @2xl:flex-shrink-0">
+            {facts.map(([label, value]) => (
+              <div key={label}>
+                <dt className="text-[11px] text-surface-500">{label}</dt>
+                <dd className="mt-0.5 text-[12px] font-semibold tabular-nums text-surface-900">{value}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+      </section>
+
+      {/* ── The item's result ── */}
+      <section className={tileRow} aria-label={config.resultTitle}>
+        <StatTile
+          icon={ListChecks}
+          iconClass="bg-brand-50 text-brand-700"
+          label={config.resultTitle}
+          value={<span className={rateTone}>{item.passRate}%</span>}
+          caption={`${item.passing} of ${item.checks.length} checks`}
+        />
+        <StatTile icon={CircleCheck} iconClass="bg-viz-good/10 text-viz-good-ink" label="Passed" value={item.passing} caption={ofChecks} />
+        <StatTile icon={TriangleAlert} iconClass="bg-viz-high/10 text-viz-high-ink" label="Warning" value={item.warnings} caption={ofChecks} />
+        <StatTile icon={OctagonAlert} iconClass="bg-viz-critical/10 text-viz-critical-ink" label="Critical" value={item.critical} caption={ofChecks} />
+      </section>
+
+      <Panel title="Validation details" subtitle="Pick a check to go to its section.">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(11.5rem,1fr))] gap-2 px-4 pb-4 pt-3">
+          {config.sections.map((section) => {
+            const checks = sectionChecks(section.checks);
+            if (checks.length === 0) return null;
+            return (
+              <div key={section.id} className="min-w-0 rounded-lg border border-surface-200 p-2">
+                <p className="px-1 text-[11px] font-medium text-surface-500">{section.title}</p>
+                <ul className="mt-1 space-y-0.5">
+                  {checks.map((check) => {
+                    const style = verdictStyle[check.verdict];
+                    const Icon = style.icon;
+                    return (
+                      <li key={check.key}>
+                        {/* Opens the section and brings it into view. A button, not an #anchor:
+                            the app shell scrolls to the top on every change of address. */}
+                        <button
+                          type="button"
+                          onClick={() => openSection(section.id)}
+                          className="flex w-full cursor-pointer items-start gap-1.5 rounded-md px-1 py-1 text-left text-[12px] leading-[1.35] text-surface-800 hover:bg-surface-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+                        >
+                          <Icon size={14} className={`mt-px flex-shrink-0 ${style.text}`} aria-label={style.label} />
+                          <span className="min-w-0 flex-1">{check.label}</span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            );
+          })}
         </div>
-      </header>
+      </Panel>
 
-      <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_320px]">
-        {/* ── The item's sections ── */}
-        <div className="min-w-0 space-y-3">
-          {config.sections.map((section) => renderSection(section))}
-        </div>
-
-        {/* ── The item's result ── */}
-        <aside className="space-y-3 lg:sticky lg:top-3">
-          <section className={`${cardClass} overflow-hidden`} aria-labelledby="item-result-title">
-            <div className="px-4 pt-3.5 text-center">
-              <h2 id="item-result-title" className="text-[13px] font-semibold text-surface-900">{config.resultTitle}</h2>
-              <p className={`mt-2 text-[38px] font-semibold leading-none tracking-[-0.04em] tabular-nums ${rateTone}`}>
-                {item.passRate}<span className="text-[18px] text-surface-400">%</span>
-              </p>
-              <p className="mt-1 text-[11px] tabular-nums text-surface-500">{item.passing} of {item.checks.length} checks</p>
-            </div>
-            <dl className="mt-3 grid grid-cols-3 divide-x divide-surface-200/70 border-t border-surface-200/70 text-center">
-              {([
-                ['Passed', item.passing, 'text-success-700'],
-                ['Warning', item.warnings, 'text-warning-700'],
-                ['Critical', item.critical, 'text-critical-700'],
-              ] as const).map(([label, value, tone]) => (
-                <div key={label} className="px-2 py-2.5">
-                  <dt className="text-[11.5px] font-medium text-surface-600">{label}</dt>
-                  <dd className={`mt-0.5 text-[20px] font-semibold tabular-nums ${value > 0 ? tone : 'text-surface-400'}`}>{value}</dd>
-                </div>
-              ))}
-            </dl>
-          </section>
-
-          <section className={`${cardClass} overflow-hidden`} aria-labelledby="validation-title">
-            <h2 id="validation-title" className="border-b border-surface-200/70 px-4 py-3 text-[13px] font-semibold text-surface-950">Validation details</h2>
-            <div ref={scrollChaining} className="max-h-[calc(100vh_-_22rem)] min-h-[12rem] space-y-3 overflow-y-auto px-4 py-3 [scrollbar-color:var(--c-surface-300)_transparent] [scrollbar-width:thin]">
-              {config.sections.map((section) => {
-                const checks = sectionChecks(section.checks);
-                if (checks.length === 0) return null;
-                return (
-                  <div key={section.id}>
-                    <p className="text-[11.5px] font-semibold text-surface-500">{section.title}</p>
-                    <ul className="mt-1 space-y-0.5">
-                      {checks.map((check) => {
-                        const style = verdictStyle[check.verdict];
-                        const Icon = style.icon;
-                        return (
-                          <li key={check.key}>
-                            {/* Opens the section and brings it into view. A button, not an #anchor:
-                                the app shell scrolls to the top on every change of address. */}
-                            <button
-                              type="button"
-                              onClick={() => openSection(section.id)}
-                              className="flex w-full items-center gap-2 rounded-md px-1 py-1 text-left text-[12.5px] text-surface-800 hover:bg-surface-50"
-                            >
-                              <Icon size={15} className={`flex-shrink-0 ${style.text}`} aria-label={style.label} />
-                              <span className="min-w-0 flex-1 truncate">{check.label}</span>
-                            </button>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </div>
-                );
-              })}
-            </div>
-          </section>
-        </aside>
-      </div>
+      {/* ── The item's sections ── */}
+      {config.sections.map((section) => renderSection(section))}
 
       {kind === 'product' && (
         <MissingImagesPanel
@@ -587,7 +611,6 @@ export default function CatalogDetail({ kind }: { kind: CatalogKind }) {
           onImageAdded={() => setImageAddedFor((current) => new Set(current).add(item.id))}
         />
       )}
-    </div>
     </AppPage>
   );
 }

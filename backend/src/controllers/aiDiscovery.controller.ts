@@ -12,20 +12,20 @@ import {
   MAX_PROMPT_QUERIES,
 } from '../services/ai-discovery.service.js';
 import { runPromptSweep } from '../services/prompt-tracking.service.js';
-import { generateAgentFiles } from '../services/llms-txt.service.js';
-import { resolveStoreDataProvider } from '../audit-engine/store-data/index.js';
-import { aiConfigured, aiModelName } from '../config/env.js';
+import { anyEngineConfigured, ENGINES } from '../lib/ai/engines/index.js';
+import { activeEngines } from '../services/ai-engines.service.js';
 import { HEALTHY_RATE, MIN_SAMPLES } from '../audit-engine/checks/ai-discovery/prompt-tracking.js';
 import { getAiReferralPerformance } from '../services/ai-referrals.service.js';
-import { getIndexCoverage } from '../services/url-inspection.service.js';
 import { listTestableBots, runBotTest } from '../services/bot-test.service.js';
 import { getPromptHistory } from '../services/prompt-history.service.js';
 import { getProductAiReadiness } from '../services/product-ai-readiness.service.js';
+import { listProductFields } from '../services/product-fields.service.js';
 import { ApiError } from '../middleware/error.js';
 
 /**
  * ─── AI Discovery settings API ───────────────────────────────────────
- * The two merchant-owned inputs the pillar needs, plus the file generator.
+ * The two merchant-owned inputs the pillar needs. The agent-file templates are served by the
+ * Publishing routes.
  *
  * Every response states what is really configured. Nothing here returns a placeholder, a sample
  * key or an example question — a store that has set nothing up gets nulls and empty lists, which
@@ -35,7 +35,11 @@ import { ApiError } from '../middleware/error.js';
 /** Everything the AI Discovery settings page needs, in one request. */
 export async function getSettings(req: Request, res: Response) {
   const storeId = await getCurrentStoreId(requireUserId(req), optionalStoreId(req));
-  const [config, queries] = await Promise.all([getAiDiscoveryConfig(storeId), listPromptQueries(storeId)]);
+  const [config, queries, engines] = await Promise.all([
+    getAiDiscoveryConfig(storeId),
+    listPromptQueries(storeId),
+    activeEngines(storeId),
+  ]);
 
   res.json({
     data: {
@@ -48,8 +52,9 @@ export async function getSettings(req: Request, res: Response) {
         healthyRate: HEALTHY_RATE,
         // Stated so the page can explain WHY nothing is being checked, rather than showing an
         // empty result the merchant would read as "we are never mentioned".
-        aiConfigured: aiConfigured(),
-        model: aiConfigured() ? aiModelName() : null,
+        aiConfigured: anyEngineConfigured(),
+        // The assistants this store's questions are put to.
+        model: engines.length > 0 ? engines.map((id) => ENGINES[id].label).join(', ') : null,
       },
     },
   });
@@ -101,23 +106,6 @@ export async function postPromptSweep(req: Request, res: Response) {
 }
 
 /**
- * Generates llms.txt, llms-full.txt and agents.md from the store as it is right now.
- *
- * Reads the store live rather than from the last audit, because a merchant generating these files
- * has usually just finished editing the catalogue — handing them a file built from a week-old
- * snapshot would publish stale claims at their own domain.
- *
- * This RETURNS the content. It does not publish: Rankvora AI has no app proxy and no theme extension,
- * so the merchant publishes it themselves, and the audit verifies by really requesting the URL.
- */
-export async function getAgentFiles(req: Request, res: Response) {
-  const storeId = await getCurrentStoreId(requireUserId(req), optionalStoreId(req));
-  const provider = await resolveStoreDataProvider(storeId);
-  const snapshot = await provider.buildSnapshot();
-  res.json({ data: generateAgentFiles(snapshot) });
-}
-
-/**
  * The store's own storefront origin, as a bare `https://host` with no path.
  *
  * Everything that probes the storefront resolves through here so a caller-supplied path can never
@@ -125,7 +113,7 @@ export async function getAgentFiles(req: Request, res: Response) {
  * A store row without a usable URL is refused rather than defaulted — guessing the myshopify domain
  * would silently probe a host the merchant may not serve their canonical content from.
  */
-async function requireStoreOrigin(req: Request): Promise<{ storeId: number; origin: string }> {
+export async function requireStoreOrigin(req: Request): Promise<{ storeId: number; origin: string }> {
   const store = await findCurrentStore(requireUserId(req), optionalStoreId(req));
   const raw = store.url?.trim();
   if (!raw) {
@@ -149,19 +137,6 @@ export async function getAiReferrals(req: Request, res: Response) {
   const storeId = await getCurrentStoreId(requireUserId(req), optionalStoreId(req));
   const days = Number(req.query.days) || 28;
   res.json({ data: await getAiReferralPerformance(storeId, days) });
-}
-
-/**
- * What Google actually has indexed, sampled from the store's own sitemap.
- *
- * Reads through the `webmasters.readonly` grant every connection already carries — no re-consent.
- * The sample size is capped in the service because each inspection spends the merchant's own
- * Search Console quota.
- */
-export async function getGoogleIndexCoverage(req: Request, res: Response) {
-  const { storeId, origin } = await requireStoreOrigin(req);
-  const sample = Number(req.query.sample) || undefined;
-  res.json({ data: await getIndexCoverage(storeId, origin, sample) });
 }
 
 /** Every crawler the merchant can test, and whether a live probe is possible for it. */
@@ -199,4 +174,10 @@ export async function getPromptTrend(req: Request, res: Response) {
 export async function getProductReadiness(req: Request, res: Response) {
   const storeId = await getCurrentStoreId(requireUserId(req), optionalStoreId(req));
   res.json({ data: await getProductAiReadiness(storeId) });
+}
+
+/** Published products with the shopping details each one lacks, a group at a time. */
+export async function getProductFields(req: Request, res: Response) {
+  const storeId = await getCurrentStoreId(requireUserId(req), optionalStoreId(req));
+  res.json({ data: await listProductFields(storeId, req.query.cursor as string | undefined) });
 }

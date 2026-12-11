@@ -118,7 +118,7 @@ export interface SubPillarResult {
      * has to reach everything that later writes a title — the AI fix planner and the bulk-fix
      * editor — so they aim at the same rendered result the audit scored.
      */
-    titleSuffix?: { value: string; observedOn: number; comparedPages: number } | null;
+    titleSuffix?: { value: string; observedOn: number; comparedPages: number; declared?: boolean } | null;
   };
   findings: SubPillarFindingResult[];
 }

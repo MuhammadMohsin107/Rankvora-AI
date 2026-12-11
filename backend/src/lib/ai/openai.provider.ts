@@ -8,6 +8,9 @@ import type {
   AiRecommendation,
   AiResult,
   FixPlanContext,
+  GenerateRequest,
+  GenerateResult,
+  JsonSchema,
   RecommendationContext,
 } from './provider.js';
 import {
@@ -109,6 +112,18 @@ const FIX_RESPONSE_SCHEMA = {
 
 
 /**
+ * Request settings that depend on the model family. A reasoning model spends part of
+ * `max_completion_tokens` thinking before it answers, and these are short jobs with small budgets, so
+ * thinking is switched off (gpt-6-luna) or kept low, and no temperature is sent.
+ */
+function modelSettings(model: string): { temperature: number } | { reasoning_effort: 'none' | 'low' } {
+  if (/^gpt-6-luna/.test(model)) return { reasoning_effort: 'none' };
+  if (/^(gpt-5|gpt-6|o\d)/.test(model)) return { reasoning_effort: 'low' };
+  // Low but non-zero: consistent phrasing across runs without being robotic.
+  return { temperature: 0.3 };
+}
+
+/**
  * The single HTTP path to OpenAI. Both capabilities go through it so the timeout, the abort
  * signal, the "never keep an upstream error body" rule and the failure classification exist once
  * — a second copy is a second place for the key handling to be got wrong.
@@ -147,8 +162,7 @@ async function attemptCompletion(
       body: JSON.stringify({
         model: env.openaiModel,
         max_completion_tokens: maxTokens,
-        // Low but non-zero: consistent phrasing across runs without being robotic.
-        temperature: 0.3,
+        ...modelSettings(env.openaiModel),
         response_format: responseFormat,
         messages,
       }),
@@ -176,8 +190,40 @@ async function attemptCompletion(
   }
 }
 
+/** Strict mode wants every object closed and every property listed as required. */
+function strictSchema(schema: JsonSchema): Record<string, unknown> {
+  const { properties, items, ...rest } = schema;
+  return {
+    ...rest,
+    ...(items ? { items: strictSchema(items) } : {}),
+    ...(properties
+      ? {
+          additionalProperties: false,
+          required: Object.keys(properties),
+          properties: Object.fromEntries(Object.entries(properties).map(([name, child]) => [name, strictSchema(child)])),
+        }
+      : {}),
+  };
+}
+
 export const openAiProvider: AiProvider = {
   name: 'openai',
+
+  async generate(request: GenerateRequest): Promise<GenerateResult> {
+    const response = await chatCompletion(
+      request.label,
+      [
+        { role: 'system', content: request.system },
+        { role: 'user', content: request.user },
+      ],
+      { type: 'json_schema', json_schema: { name: 'rankvora_result', strict: true, schema: strictSchema(request.schema) } },
+      request.maxOutputTokens,
+    );
+    if (!response.ok) return response;
+    const data = parseJson(response.content);
+    if (data === null) return { ok: false, reason: 'invalid_response', detail: 'completion was not valid JSON' };
+    return { ok: true, data, model: env.openaiModel };
+  },
 
   async enhance(context: RecommendationContext): Promise<AiResult> {
     const response = await chatCompletion(

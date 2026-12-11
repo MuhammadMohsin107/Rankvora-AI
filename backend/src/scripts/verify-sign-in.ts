@@ -5,7 +5,7 @@
  *
  * Why this exists: the tests prove the rules on inputs they build themselves. They cannot show how
  * those rules meet the rows a live database actually holds — a connection that never recorded its
- * Shopify id, a store whose connection shop/redact removed, a connection whose tokens have lapsed.
+ * Shopify id, a store whose connection Disconnect removed, a connection whose tokens have lapsed.
  * This reports, store by store, what happens when that shop opens the app (dashboard, resume setup,
  * reopen a remembered store) and what is out of the ordinary, so a problem in the data is found by
  * reading it instead of by a merchant failing to get in.

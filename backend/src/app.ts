@@ -27,6 +27,10 @@ import { notificationsRouter } from './routes/notifications.js';
 import { pageSettingsRouter } from './routes/page-settings.js';
 import { schemaRouter } from './routes/schema.js';
 import { aiDiscoveryRouter } from './routes/ai-discovery.js';
+import { publishingRouter } from './routes/publishing.js';
+import { contentStudioRouter } from './routes/content-studio.js';
+import { researchRouter } from './routes/research.js';
+import { speedHelpRouter } from './routes/speed-help.js';
 import { errorHandler, notFound } from './middleware/error.js';
 
 /**
@@ -116,6 +120,10 @@ app.use('/api/schema', schemaRouter);
 // llms.txt / agents.md generator. Separate from the AI Discovery AUDIT, which reads what the
 // storefront actually serves — this is what the merchant configures and what Rankvora AI would write.
 app.use('/api/ai-discovery', aiDiscoveryRouter);
+app.use('/api/publishing', publishingRouter);
+app.use('/api/content-studio', contentStudioRouter);
+app.use('/api/research', researchRouter);
+app.use('/api/speed-help', speedHelpRouter);
 app.use('/api/dashboard', dashboardRouter);
 app.use('/api/reports', reportsRouter);
 // Render crashes reported by the frontend's ErrorBoundary, written to this log.

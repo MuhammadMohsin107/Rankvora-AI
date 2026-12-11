@@ -1,4 +1,4 @@
-import { and, count, desc, eq, gt, inArray, isNull, lt, or } from 'drizzle-orm';
+import { and, count, desc, eq, gt, inArray, isNull, lt, ne, notInArray, or } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { chunkForD1 } from '../db/limits.js';
 import { insertReturning, updateReturning } from '../db/returning.js';
@@ -7,6 +7,8 @@ import { ApiError } from '../middleware/error.js';
 import { PILLAR_ORDER, pillarLabel } from '../lib/report-labels.js';
 import { describeError } from '../lib/logger.js';
 import { getCurrentStoreId } from './store.service.js';
+import { auditedShopOf, auditsOfShop, engineAuditsOf } from './audit.service.js';
+import type { NotificationCategory, NotificationListQuery } from '../schemas/notification.schema.js';
 
 /**
  * ─── Writing notifications ───────────────────────────────────────────
@@ -296,6 +298,25 @@ export async function pillarScores(auditId: number): Promise<PillarScoreRow[]> {
 }
 
 /**
+ * The store's real analysis before `auditId`, of the SAME SHOP, or undefined. Every notice that
+ * compares two analyses reads its "before" here.
+ *
+ * Engine audits only: a seeded development fixture is not a previous analysis of this store, and
+ * "SEO dropped by 30 points" measured against one would be a movement that never happened. Same
+ * shop for the same reason (auditsOfShop): another shop's scores and issues say nothing about this one.
+ */
+async function previousAuditOfSameShop(storeId: number, auditId: number): Promise<{ id: number } | undefined> {
+  const [current] = await db.select().from(audits).where(and(eq(audits.storeId, storeId), eq(audits.id, auditId))).limit(1);
+  const [previous] = await db
+    .select({ id: audits.id })
+    .from(audits)
+    .where(and(engineAuditsOf(storeId), lt(audits.id, auditId), auditsOfShop(current ? auditedShopOf(current) : null)))
+    .orderBy(desc(audits.id))
+    .limit(1);
+  return previous;
+}
+
+/**
  * Compares the audit just written against the one before it and reports the largest pillar move.
  *
  * This is the write that made `notifyScoreChanges` a real preference. The column existed, Settings
@@ -306,16 +327,8 @@ export async function pillarScores(auditId: number): Promise<PillarScoreRow[]> {
  */
 export async function notifyScoreMovement(storeId: number, auditId: number): Promise<void> {
   try {
-    // 'engine' only, as for critical issues below: a seeded development fixture is not a previous
-    // analysis of this store, and "SEO dropped by 30 points" measured against one would be a
-    // movement that never happened.
-    const [previous] = await db
-      .select({ id: audits.id })
-      .from(audits)
-      .where(and(eq(audits.storeId, storeId), eq(audits.source, 'engine'), lt(audits.id, auditId)))
-      .orderBy(desc(audits.id))
-      .limit(1);
-    // A store's first audit has nothing to compare against. Silence is the correct output.
+    const previous = await previousAuditOfSameShop(storeId, auditId);
+    // A shop's first audit has nothing to compare against. Silence is the correct output.
     if (!previous) return;
 
     const [current, before] = await Promise.all([pillarScores(auditId), pillarScores(previous.id)]);
@@ -475,15 +488,9 @@ async function markIdsRead(ids: number[]): Promise<void> {
   }
 }
 
-/** The critical findings of the store's previous real audit. A seeded fixture is not a previous
- * analysis of this store, so only engine audits count. */
+/** The critical findings of the previous real audit of the same shop. */
 async function previousAuditCriticalFindings(storeId: number, auditId: number): Promise<CriticalFindingRef[]> {
-  const [previous] = await db
-    .select({ id: audits.id })
-    .from(audits)
-    .where(and(eq(audits.storeId, storeId), eq(audits.source, 'engine'), lt(audits.id, auditId)))
-    .orderBy(desc(audits.id))
-    .limit(1);
+  const previous = await previousAuditOfSameShop(storeId, auditId);
   if (!previous) return [];
 
   return db
@@ -662,9 +669,32 @@ export async function notifyAnalysisFailed(storeId: number, cause: 'store-data' 
 
 export interface NotificationList {
   items: Array<typeof notifications.$inferSelect>;
-  /** Unread across the WHOLE store, not just the page returned — this drives the bell badge. */
+  /** Unread across the WHOLE store, not just the page returned — this drives the unread badge. */
   unreadCount: number;
   total: number;
+  /** How many notices match the filters asked for. Equals `total` when none were. */
+  matching: number;
+}
+
+/** Which types each filter on /notifications holds. */
+const CATEGORY_TYPES: Record<NotificationCategory, NotificationType[]> = {
+  analysis: ['analysis_complete', 'analysis_failed'],
+  critical: ['critical_issue'],
+  score: ['score_change'],
+  weekly: ['weekly_summary'],
+  connection: ['integration_alert'],
+};
+
+/**
+ * Leaves out score changes of a pillar the app does not show this customer: their wording names the
+ * pillar and their link opens a page that does not exist for them. A score notice's link IS the
+ * pillar's route (NOTIFICATION_LINKS.pillar).
+ */
+function notAboutHidden(exclude: string | undefined) {
+  const named = new Set((exclude ?? '').split(',').map((entry) => entry.trim()));
+  const links = PILLAR_ORDER.filter((pillar) => named.has(pillar)).map((pillar) => `/${pillar}`);
+  if (links.length === 0) return undefined;
+  return or(ne(notifications.type, 'score_change'), isNull(notifications.link), notInArray(notifications.link, links));
 }
 
 /**
@@ -695,21 +725,29 @@ async function collapseLiveNotices(storeId: number, types: NotificationType[]): 
 
 export async function listNotifications(
   userId: number,
-  query: { limit: number },
+  query: Pick<NotificationListQuery, 'limit' | 'category' | 'unread' | 'exclude'>,
   storeId?: number,
 ): Promise<NotificationList> {
   const resolvedStoreId = await getCurrentStoreId(userId, storeId);
-  const forStore = eq(notifications.storeId, resolvedStoreId);
+  const forStore = and(eq(notifications.storeId, resolvedStoreId), notAboutHidden(query.exclude));
+  const filtered = Boolean(query.category) || query.unread === 'true';
+  const matches = and(
+    forStore,
+    query.category ? inArray(notifications.type, CATEGORY_TYPES[query.category]) : undefined,
+    query.unread === 'true' ? eq(notifications.isRead, false) : undefined,
+  );
 
   const readPage = async (): Promise<NotificationList> => {
-    const [items, [unread], [all]] = await Promise.all([
+    const [items, [unread], [all], [matching]] = await Promise.all([
       // id breaks ties: created_at has one-second resolution, and an audit writes its notices in
       // the same second — without it their order could swap between two polls.
-      db.select().from(notifications).where(forStore).orderBy(desc(notifications.createdAt), desc(notifications.id)).limit(query.limit),
+      db.select().from(notifications).where(matches).orderBy(desc(notifications.createdAt), desc(notifications.id)).limit(query.limit),
       db.select({ value: count() }).from(notifications).where(and(forStore, eq(notifications.isRead, false))),
       db.select({ value: count() }).from(notifications).where(forStore),
+      filtered ? db.select({ value: count() }).from(notifications).where(matches) : Promise.resolve([undefined]),
     ]);
-    return { items, unreadCount: unread?.value ?? 0, total: all?.value ?? 0 };
+    const total = all?.value ?? 0;
+    return { items, unreadCount: unread?.value ?? 0, total, matching: filtered ? matching?.value ?? 0 : total };
   };
 
   const page = await readPage();

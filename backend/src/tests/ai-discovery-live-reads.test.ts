@@ -23,7 +23,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { AI_REFERRERS, matchAiReferrer } from '../audit-engine/storefront/ai-referrers.js';
-import { evenSample } from '../services/url-inspection.service.js';
+import { spreadOrder } from '../services/url-inspection.service.js';
 import { listTestableBots, runBotTest } from '../services/bot-test.service.js';
 import { AI_CRAWLERS } from '../audit-engine/storefront/ai-crawlers.js';
 
@@ -96,36 +96,30 @@ describe('AI referrer matching', () => {
   });
 });
 
-describe('index-coverage sampling', () => {
+// A check can stop part-way (Google allows about 2,000 inspections a day), so what has been checked
+// at any moment must describe the whole catalogue and not its oldest corner.
+describe('the order index coverage checks a sitemap in', () => {
   const urls = Array.from({ length: 100 }, (_, index) => `${ORIGIN}/products/p${index}`);
 
-  it('returns everything when the sitemap is smaller than the sample', () => {
-    const small = urls.slice(0, 4);
-    assert.deepEqual(evenSample(small, 10), small);
+  it('checks every page exactly once, and nothing that is not in the sitemap', () => {
+    const ordered = spreadOrder(urls);
+    assert.equal(ordered.length, urls.length);
+    assert.deepEqual([...ordered].sort(), [...urls].sort());
   });
 
-  it('returns exactly the requested size from a larger sitemap', () => {
-    assert.equal(evenSample(urls, 10).length, 10);
+  // The behavioural point: the first 10 of a Shopify sitemap are the oldest products, which are the
+  // most likely to be indexed, and would report a figure that flatters every store.
+  it('spreads any leading part across the whole list rather than taking the first N', () => {
+    for (const size of [4, 8, 16, 32]) {
+      const checked = spreadOrder(urls).slice(0, size).map((url) => urls.indexOf(url)).sort((a, b) => a - b);
+      const gaps = [...checked, urls.length].map((at, index) => at - (checked[index - 1] ?? 0));
+      assert.ok(Math.max(...gaps) <= Math.ceil(urls.length / size), `after ${size} checks no stretch longer than a ${size}th is unseen: ${gaps}`);
+    }
   });
 
-  // The behavioural point: taking the first 10 would only ever inspect the oldest products, which
-  // are the most likely to be indexed, and report a figure that flatters every store.
-  it('spreads across the whole list rather than taking the first N', () => {
-    const sample = evenSample(urls, 10);
-    assert.notDeepEqual(sample, urls.slice(0, 10));
-    assert.equal(sample[0], urls[0], 'the sample should still start at the beginning');
-    // The last pick must come from the far end of the list, not the first tenth.
-    const lastIndex = urls.indexOf(sample[sample.length - 1]!);
-    assert.ok(lastIndex >= 85, `expected the last sample near the end of the list, got index ${lastIndex}`);
-  });
-
-  it('never returns a duplicate, which would spend quota twice on one URL', () => {
-    const sample = evenSample(urls, 25);
-    assert.equal(new Set(sample).size, sample.length);
-  });
-
-  it('returns only URLs that were really in the sitemap', () => {
-    for (const url of evenSample(urls, 10)) assert.ok(urls.includes(url));
+  it('copes with an empty or tiny list', () => {
+    assert.deepEqual(spreadOrder([]), []);
+    assert.deepEqual(spreadOrder(['a']), ['a']);
   });
 });
 

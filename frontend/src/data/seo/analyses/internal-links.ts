@@ -10,6 +10,8 @@ import { sortByCell, type SubPillarAnalysis } from '../subpillar.model';
 export const internalLinksAnalysis: SubPillarAnalysis = {
   slug: 'internal-links',
   title: 'Internal Links & 404s',
+  // A broken link is inside page content, a menu or the theme, none of which Rankvora AI writes.
+  supportsBulkFix: false,
   summary: '',
   healthChip: '',
   totals: {

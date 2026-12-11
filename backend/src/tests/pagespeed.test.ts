@@ -334,7 +334,10 @@ describe('pagespeed service invariants', () => {
     // any site on the internet.
     assert.ok(service.includes('storefrontUrlFor'));
     const route = source('../routes/pagespeed.ts');
-    assert.equal(/body:/.test(route), false, 'the run route accepts a body — the url must not be a parameter');
+    const run = route.split('\n').find((line) => line.includes("post('/run',"));
+    assert.ok(run && !/body:/.test(run), 'the run route accepts a body — the url must not be a parameter');
+    // /run-page takes a pasted address, of which only the handle is used: pagespeed-pages.test.ts.
+    assert.ok(service.includes('`${storefrontUrl}/${kind}s/${encodeURIComponent(handle)}`'));
   });
 
   it('never writes the integrations table directly', () => {

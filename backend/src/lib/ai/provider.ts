@@ -131,6 +131,34 @@ export type AiAskResult =
   | { ok: true; text: string; model: string }
   | { ok: false; reason: AiFailureReason; detail: string };
 
+// ─── Structured generation ───────────────────────────────────────────
+// The general capability behind content drafting, sentiment reading and keyword suggestions: a
+// system prompt, a user message and the shape the answer must take. Like everything else here it
+// never throws for an expected failure, and what it returns is untrusted until the caller has
+// validated it.
+
+/** The part of JSON Schema both vendors understand. Every property of an object is required. */
+export interface JsonSchema {
+  type: 'object' | 'array' | 'string' | 'number' | 'integer' | 'boolean';
+  description?: string;
+  properties?: Record<string, JsonSchema>;
+  items?: JsonSchema;
+  enum?: string[];
+}
+
+export interface GenerateRequest {
+  /** Names the call in logs, e.g. 'blog-draft'. */
+  label: string;
+  system: string;
+  user: string;
+  schema: JsonSchema;
+  maxOutputTokens: number;
+}
+
+export type GenerateResult =
+  | { ok: true; data: unknown; model: string }
+  | { ok: false; reason: AiFailureReason; detail: string };
+
 export type AiFailureReason = 'disabled' | 'timeout' | 'auth' | 'rate_limit' | 'quota' | 'server' | 'invalid_response' | 'network';
 
 export interface AiProvider {
@@ -147,4 +175,6 @@ export interface AiProvider {
    * mention being measured.
    */
   ask(question: string): Promise<AiAskResult>;
+  /** Returns data shaped by `request.schema`. The caller still validates it. */
+  generate(request: GenerateRequest): Promise<GenerateResult>;
 }

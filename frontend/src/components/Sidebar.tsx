@@ -9,6 +9,7 @@ import {
   Sparkles,
   Puzzle,
   BarChart3,
+  CircleHelp,
   PanelLeftClose,
   PanelLeftOpen,
   X,
@@ -17,6 +18,8 @@ import { pillarList, pillarRoutes } from '../data/pillarMeta';
 import { fetchCurrentUser, initialsFor, subscribeCurrentUser } from '../data/user.repository';
 import { planInfo } from '../data/plan';
 import { CATALOG_KIND_LIST } from '../data/catalogKinds';
+import { TOOL_PAGES } from '../data/toolPages';
+import { Bell, FileBarChart, FileSearch, PackageSearch, PenLine, Radar, Send, Telescope, Wrench } from 'lucide-react';
 import { KIND_ICON } from './catalog/CatalogBits';
 import type { UserRow } from '../data/api.types';
 
@@ -61,9 +64,28 @@ const storeLinks: GroupLink[] = CATALOG_KIND_LIST.map((config) => {
   return { to: config.listPath, label: config.navLabel, icon: <Icon size={16} strokeWidth={2} /> };
 });
 
+// The tool pages (data/toolPages.ts), each with its icon.
+const TOOL_GROUP_LABEL = 'Tools';
+const TOOL_ICONS: Record<string, typeof Wrench> = {
+  '/fix-center': Wrench,
+  '/ai-visibility': Radar,
+  '/content-studio': PenLine,
+  '/research': Telescope,
+  '/product-readiness': PackageSearch,
+  '/index-coverage': FileSearch,
+  '/publishing': Send,
+  '/reports': FileBarChart,
+  '/notifications': Bell,
+};
+const toolLinks: GroupLink[] = TOOL_PAGES.map(({ to, label }) => {
+  const Icon = TOOL_ICONS[to] ?? Wrench;
+  return { to, label, icon: <Icon size={16} strokeWidth={2} /> };
+});
+
 // Bottom utility links
 const utilityLinks = [
   { id: 'integrations', label: 'Integrations', icon: <Puzzle size={16} strokeWidth={2} /> },
+  { id: 'help', label: 'Help', icon: <CircleHelp size={16} strokeWidth={2} /> },
 ];
 
 function SidebarGroup({ label, links, isCollapsed, onClose }: { label: string; links: GroupLink[]; isCollapsed: boolean; onClose: () => void }) {
@@ -229,6 +251,8 @@ export default function Sidebar({ isOpen, isCollapsed, onClose, onToggleCollapse
 
           {/* Your store: products, collections and blog articles — what the audit looked at, item by item. */}
           <SidebarGroup label={STORE_GROUP_LABEL} links={storeLinks} isCollapsed={isCollapsed} onClose={onClose} />
+
+          <SidebarGroup label={TOOL_GROUP_LABEL} links={toolLinks} isCollapsed={isCollapsed} onClose={onClose} />
 
           <div className="my-2 border-t border-chrome-border" />
 

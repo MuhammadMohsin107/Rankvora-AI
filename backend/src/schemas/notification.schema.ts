@@ -16,8 +16,20 @@ export const notificationIdSchema = z.object({
  */
 export const NOTIFICATION_LIST_MAX = 200;
 
+/** The kinds /notifications can be filtered to. Which types each holds: notification.service.ts. */
+export const NOTIFICATION_CATEGORIES = ['analysis', 'critical', 'score', 'weekly', 'connection'] as const;
+
+export type NotificationCategory = (typeof NOTIFICATION_CATEGORIES)[number];
+
 export const notificationListQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(NOTIFICATION_LIST_MAX).default(30),
+  category: z.enum(NOTIFICATION_CATEGORIES).optional(),
+  // 'true' / 'false' as text: z.coerce.boolean() would read "false" as true.
+  unread: z.enum(['true', 'false']).optional(),
+  /** Pillar keys the app hides from this customer, comma separated: notices about them are left out. */
+  exclude: z.string().trim().max(120).optional(),
   ...storeIdQueryShape,
 }).strict();
+
+export type NotificationListQuery = z.infer<typeof notificationListQuerySchema>;
 

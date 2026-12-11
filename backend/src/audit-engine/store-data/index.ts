@@ -3,8 +3,7 @@ import { db } from '../../db/client.js';
 import { shopifyConnections, stores } from '../../db/schema.js';
 import { getValidAccessToken } from '../../services/shopify-oauth.service.js';
 import { loadAiDiscoveryInputs } from '../../services/ai-discovery.service.js';
-import { latestPageSpeedReports } from '../../services/pagespeed.service.js';
-import { readConnectorRow } from '../../services/integration.service.js';
+import { pageSpeedInputs } from '../../services/pagespeed.service.js';
 import { ShopifyClient } from './shopify-client.js';
 import { ShopifyStoreDataProvider } from './shopify.provider.js';
 import { StoreDataError, type StoreDataProvider } from './types.js';
@@ -73,15 +72,10 @@ export async function resolveStoreDataProvider(storeId: number): Promise<StoreDa
   // snapshot, and that property is what lets every one of them be tested without a database.
   const aiDiscovery = await loadAiDiscoveryInputs(storeId);
 
-  // The store's most recent PageSpeed measurements, taken by the connector on the Integrations
-  // page. READ, NEVER RUN: a measurement is tens of seconds of Google's time per strategy, and
-  // triggering two inside every audit would add minutes to a run for a number that hardly moves
-  // between them. The check reports when the reading was taken, so an old one says it is old
-  // instead of passing as current.
-  const [reports, connector] = await Promise.all([
-    latestPageSpeedReports(storeId),
-    readConnectorRow(storeId, 'pagespeed'),
-  ]);
+  // The store's most recent PageSpeed measurements. Read here, not run here: a measurement is tens of
+  // seconds of Google's time, so a stale one is refreshed beside the analysis by the runner instead
+  // (services/pagespeed.service.ts, startPageSpeedRefresh).
+  const pageSpeed = await pageSpeedInputs(storeId);
 
   return new ShopifyStoreDataProvider(
     client,
@@ -89,6 +83,6 @@ export async function resolveStoreDataProvider(storeId: number): Promise<StoreDa
     connection.shopDomain,
     store.pageLimit,
     aiDiscovery,
-    { reports, lastError: connector?.notice ?? null },
+    pageSpeed,
   );
 }

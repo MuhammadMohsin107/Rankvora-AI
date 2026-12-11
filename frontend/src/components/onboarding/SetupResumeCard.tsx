@@ -19,8 +19,8 @@ import {
  *
  * Sized for the dashboard it sits on, not for the setup page. The flow's own scale would make this
  * shout over the store's actual numbers; what it borrows instead is the flow's language — the same
- * segmented progress, the same step names, the same brand tint — so arriving at setup from here
- * feels like continuing rather than jumping somewhere new.
+ * segmented progress and the same step names — so arriving at setup from here feels like continuing
+ * rather than jumping somewhere new.
  *
  * Renders nothing at all when there is no connected store, when setup is complete, or when the
  * check fails. A card that cannot say something true stays off the page.
@@ -71,17 +71,16 @@ export default function SetupResumeCard() {
   };
 
   return (
-    <section className="relative overflow-hidden rounded-2xl bg-surface-0 ring-1 ring-inset ring-brand-200/80">
-      <div aria-hidden="true" className="pointer-events-none absolute -right-16 -top-20 h-48 w-48 rounded-full bg-brand-100/80 blur-3xl" />
-      <div className="relative flex flex-wrap items-start gap-x-4 gap-y-3 px-4 py-4 sm:px-5">
-        <span className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-600 ring-1 ring-inset ring-brand-100">
-          <Sparkles size={18} strokeWidth={1.9} aria-hidden="true" />
+    <section className="rounded-xl border border-surface-200 bg-surface-0 shadow-[0_1px_2px_var(--c-shadow-sm)]">
+      <div className="flex flex-wrap items-start gap-x-3 gap-y-3 px-4 py-3.5">
+        <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-700">
+          <Sparkles size={17} strokeWidth={1.9} aria-hidden="true" />
         </span>
 
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 basis-56">
           <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
-            <h2 className="text-[15px] font-semibold tracking-[-0.02em] text-surface-950">Finish setup</h2>
-            <span className="text-[12px] font-medium tabular-nums text-brand-700">
+            <h2 className="text-[13px] font-semibold text-surface-950">Finish setup</h2>
+            <span className="text-[11.5px] font-medium tabular-nums text-surface-500">
               {done} of {total} done
             </span>
           </div>
@@ -107,7 +106,7 @@ export default function SetupResumeCard() {
                   />
                   <span className="flex items-baseline gap-1.5 leading-tight">
                     <span
-                      className={`flex items-center gap-1 text-[10px] font-semibold uppercase tracking-[0.08em] ${
+                      className={`flex items-center gap-1 whitespace-nowrap text-[11px] font-semibold ${
                         complete ? 'text-success-700' : 'text-surface-400'
                       }`}
                     >

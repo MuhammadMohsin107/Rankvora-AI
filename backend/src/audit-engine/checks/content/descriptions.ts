@@ -4,6 +4,7 @@ import { scoreSubPillar } from '../../scoring.js';
 import type { StoreSnapshot } from '../../store-data/types.js';
 import { EVIDENCE_ROW_LIMIT, formatCount, takeEvidenceSample } from '../seo/page-inventory.js';
 import { contentFingerprint, htmlToText, wordCount } from '../shared/html.js';
+import { DEFAULT_CHECK_SETTINGS } from '../../check-settings.js';
 
 /**
  * ─── Content · Product & Collection descriptions ─────────────────────
@@ -17,6 +18,7 @@ import { contentFingerprint, htmlToText, wordCount } from '../shared/html.js';
  * THRESHOLDS are word counts, not character counts, and are deliberately modest:
  *   < 1 word    Missing     — nothing to render
  *   < 50 words  Too Short   — thin content; little for a shopper or a crawler to work with
+ *                             (the floor is the merchant's to move on each page's settings)
  *   otherwise   Good
  * Plus Duplicate when the normalized text is byte-identical to another resource's.
  *
@@ -29,8 +31,6 @@ import { contentFingerprint, htmlToText, wordCount } from '../shared/html.js';
  * finds templated copy pasted across products. It does NOT do fuzzy similarity — that is the
  * `dup-templated` sub-pillar's job and needs a different algorithm.
  */
-
-const MIN_DESCRIPTION_WORDS = 50;
 
 const GOOD = 'Good';
 const MISSING = 'Missing';
@@ -46,16 +46,16 @@ interface DescribedResource {
   extra?: Record<string, string | number | null>;
 }
 
-function classify(words: number, isDuplicate: boolean): string {
+function classify(words: number, isDuplicate: boolean, minWords: number): string {
   if (words === 0) return MISSING;
   if (isDuplicate) return DUPLICATE;
-  if (words < MIN_DESCRIPTION_WORDS) return TOO_SHORT;
+  if (words < minWords) return TOO_SHORT;
   return GOOD;
 }
 
-function recommendationFor(status: string): string {
+function recommendationFor(status: string, minWords: number): string {
   if (status === MISSING) return 'Write an original description for this page.';
-  if (status === TOO_SHORT) return `Expand to at least ${MIN_DESCRIPTION_WORDS} words with specifics a buyer needs.`;
+  if (status === TOO_SHORT) return `Expand to at least ${minWords} words with specifics a buyer needs.`;
   if (status === DUPLICATE) return 'Rewrite so this page does not reuse another page’s copy verbatim.';
   return '—';
 }
@@ -71,6 +71,7 @@ function buildFindings(
   counts: Record<string, number>,
   analyzed: number,
   noun: string,
+  minWords: number,
 ): SubPillarFindingResult[] {
   const findings: SubPillarFindingResult[] = [];
   const lift = (n: number) => Math.round((n / analyzed) * 100);
@@ -118,10 +119,10 @@ function buildFindings(
       affectedLabel: `${noun.toLowerCase()}s`,
       scoreLift: lift(counts[TOO_SHORT]),
       resolutionType: 'content',
-      problem: `${formatCount(counts[TOO_SHORT])} descriptions are under ${MIN_DESCRIPTION_WORDS} words.`,
+      problem: `${formatCount(counts[TOO_SHORT])} descriptions are under ${minWords} words.`,
       why: 'Very short copy usually leaves the buyer’s practical questions — sizing, materials, compatibility, delivery — unanswered, which costs conversions as well as search coverage.',
-      recommendation: `Expand these past ${MIN_DESCRIPTION_WORDS} words with the details shoppers actually ask about.`,
-      evidence: [`${formatCount(counts[TOO_SHORT])} of ${formatCount(analyzed)} descriptions are under ${MIN_DESCRIPTION_WORDS} words.`],
+      recommendation: `Expand these past ${minWords} words with the details shoppers actually ask about.`,
+      evidence: [`${formatCount(counts[TOO_SHORT])} of ${formatCount(analyzed)} descriptions are under ${minWords} words.`],
       details: { issueType: TOO_SHORT },
     });
   }
@@ -136,6 +137,7 @@ function evaluate(
   covered: boolean,
   noun: 'Product' | 'Collection',
   labelKey: 'product' | 'collection',
+  minWords: number,
 ): SubPillarResult {
   if (!covered) {
     return unavailableResult(subPillar, `Rankvora AI could not read ${noun.toLowerCase()}s from this store, so descriptions could not be checked.`);
@@ -159,7 +161,7 @@ function evaluate(
     const words = wordCount(resource.bodyHtml);
     const fingerprint = contentFingerprint(resource.bodyHtml);
     const isDuplicate = Boolean(fingerprint) && (seen.get(fingerprint) ?? 0) > 1;
-    const status = classify(words, isDuplicate);
+    const status = classify(words, isDuplicate, minWords);
     counts[status] += 1;
     totalWords += words;
 
@@ -174,7 +176,7 @@ function evaluate(
         ...(resource.extra ?? {}),
         words,
         issue: issueFor(status, words),
-        recommendation: recommendationFor(status),
+        recommendation: recommendationFor(status, minWords),
       },
       current: { label: 'Current description', value: htmlToText(resource.bodyHtml).slice(0, 300), meta: `${words} words` },
     });
@@ -182,7 +184,7 @@ function evaluate(
 
   const analyzed = resources.length;
   const healthy = counts[GOOD];
-  const findings = buildFindings(counts, analyzed, noun);
+  const findings = buildFindings(counts, analyzed, noun, minWords);
   const averageWords = Math.round(totalWords / analyzed);
 
   return {
@@ -194,7 +196,7 @@ function evaluate(
     details: {
       status: 'ok',
       summary: [
-        `${formatCount(healthy)} of ${formatCount(analyzed)} ${noun.toLowerCase()}s have an original description of at least ${MIN_DESCRIPTION_WORDS} words.`,
+        `${formatCount(healthy)} of ${formatCount(analyzed)} ${noun.toLowerCase()}s have an original description of at least ${minWords} words.`,
         counts[MISSING] > 0 ? `${formatCount(counts[MISSING])} have none at all.` : '',
       ].filter(Boolean).join(' '),
       healthChip: `${((healthy / analyzed) * 100).toFixed(1)}% healthy`,
@@ -218,6 +220,7 @@ export const productDescriptionsCheck: AuditCheck = {
       snapshot.coverage.products,
       'Product',
       'product',
+      snapshot.settings?.productDescriptionMinWords ?? DEFAULT_CHECK_SETTINGS.productDescriptionMinWords,
     );
   },
 };
@@ -241,6 +244,7 @@ export const collectionDescriptionsCheck: AuditCheck = {
       snapshot.coverage.collections,
       'Collection',
       'collection',
+      snapshot.settings?.collectionDescriptionMinWords ?? DEFAULT_CHECK_SETTINGS.collectionDescriptionMinWords,
     );
   },
 };

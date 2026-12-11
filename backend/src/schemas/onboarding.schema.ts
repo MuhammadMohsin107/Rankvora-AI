@@ -120,7 +120,9 @@ export const saveOnboardingStepSchema = z
     // Step 4
     targetKeywords: stringList(10, 60).optional(),
     brandedTerms: stringList(10, 80).optional(),
-    competitorDomains: stringList(3, 253).optional(),
+    // Up to the number the Competitors page lists (services/competitor.service.ts MAX_COMPETITORS):
+    // setup sends the saved list back with its step.
+    competitorDomains: stringList(5, 253).optional(),
 
     /**
      * Products and collections to weight ahead of the rest. The merchant picks them from their own

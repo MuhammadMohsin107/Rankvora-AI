@@ -53,6 +53,16 @@ const routeLabels: Record<string, string> = {
   collections: 'Collections',
   'blog-articles': 'Blog articles',
   integrations: 'Integrations',
+  'fix-center': 'Fix Center',
+  'ai-visibility': 'AI visibility',
+  'content-studio': 'Content studio',
+  research: 'Research',
+  publishing: 'Publishing',
+  'index-coverage': 'Index coverage',
+  'product-readiness': 'Product readiness',
+  reports: 'Reports',
+  notifications: 'Notifications',
+  help: 'Help',
 };
 
 /** What one item's page is called in the trail, by the list it belongs to. */

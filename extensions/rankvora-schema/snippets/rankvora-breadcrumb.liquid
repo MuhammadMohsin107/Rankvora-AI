@@ -1,0 +1,29 @@
+{%- comment -%} The trail to the page being viewed: store, then collection or blog, then the page. {%- endcomment -%}
+{%- assign position = 1 -%}
+[{"@type":"ListItem","position":1,"name":{{ shop.name | json | replace: '<', '\u003c' }},"item":{{ request.origin | json }}}
+{%- if product -%}
+  {%- if collection -%}
+    {%- assign position = position | plus: 1 -%}
+    {%- assign crumb_url = request.origin | append: collection.url -%}
+    ,{"@type":"ListItem","position":{{ position }},"name":{{ collection.title | json | replace: '<', '\u003c' }},"item":{{ crumb_url | json }}}
+  {%- endif -%}
+  {%- assign position = position | plus: 1 -%}
+  {%- assign crumb_url = request.origin | append: product.url -%}
+  ,{"@type":"ListItem","position":{{ position }},"name":{{ product.title | json | replace: '<', '\u003c' }},"item":{{ crumb_url | json }}}
+{%- elsif article -%}
+  {%- if blog -%}
+    {%- assign position = position | plus: 1 -%}
+    {%- assign crumb_url = request.origin | append: blog.url -%}
+    ,{"@type":"ListItem","position":{{ position }},"name":{{ blog.title | json | replace: '<', '\u003c' }},"item":{{ crumb_url | json }}}
+  {%- endif -%}
+  {%- assign position = position | plus: 1 -%}
+  {%- assign crumb_url = request.origin | append: article.url -%}
+  ,{"@type":"ListItem","position":{{ position }},"name":{{ article.title | json | replace: '<', '\u003c' }},"item":{{ crumb_url | json }}}
+{%- elsif collection -%}
+  {%- assign crumb_url = request.origin | append: collection.url -%}
+  ,{"@type":"ListItem","position":2,"name":{{ collection.title | json | replace: '<', '\u003c' }},"item":{{ crumb_url | json }}}
+{%- elsif page -%}
+  {%- assign crumb_url = request.origin | append: page.url -%}
+  ,{"@type":"ListItem","position":2,"name":{{ page.title | json | replace: '<', '\u003c' }},"item":{{ crumb_url | json }}}
+{%- endif -%}
+]

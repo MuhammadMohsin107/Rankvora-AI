@@ -31,9 +31,10 @@ import { applyShopifyFacts, factsFromShop } from './store-profile.service.js';
  *   2. else the connection stored for that shop id, which finds a shop whose myshopify address was
  *      renamed — the stable id is the identity, the address is only a label;
  *   3. else a store whose last Shopify-verified read named this domain but whose connection row is
- *      gone (Shopify's shop/redact webhook deletes it ~48h after an uninstall), so a merchant who
- *      comes back later reopens their own store instead of dead-ending or getting a second one.
- * Only when none of them know the shop is an account created.
+ *      gone (Disconnect removes it), so a merchant who comes back later reopens their own store
+ *      instead of dead-ending or getting a second one.
+ * Only when none of them know the shop is an account created — which is also what a shop meets
+ * after Shopify's shop/redact has erased its data (shop-erasure.service.ts).
  *
  * ACCOUNTS ARE NEVER LINKED BY EMAIL. A shop owner controls the email address on their shop, so
  * attaching a shop to whichever Rankvora AI account already uses that address would let anyone who can
@@ -117,7 +118,7 @@ export function matchConnection(
 
 /**
  * The store whose last Shopify-verified read (`stores.shopify_profile`) named this domain and which
- * has no connection row at all — what shop/redact leaves behind. Null when there is none.
+ * has no connection row at all — what Disconnect leaves behind. Null when there is none.
  *
  * More than one is refused rather than guessed: two stores both claiming a shop with no connection
  * between them means nobody can say whose it is from the data alone.
@@ -150,7 +151,7 @@ export async function findRememberedStore(shop: string): Promise<StoreRow | null
  * the token Shopify just issued.
  *
  * Two ways the shop is known: by a stored CONNECTION (the normal case, including one left behind by
- * an uninstall or under a renamed address), or only by a STORE that remembers it after shop/redact
+ * an uninstall or under a renamed address), or only by a STORE that remembers it after Disconnect
  * removed the connection row — then the connection is written again, on that same store, so the
  * audit history the merchant left is still attached to it.
  */
@@ -209,7 +210,7 @@ async function signInToKnownShop(
       tone: 'success',
       link: NOTIFICATION_LINKS.integrations,
     });
-    console.log(`[scorelo-api] shopify: sign-in reinstalled ${shop} (store ${store.id}${connection ? '' : ', connection restored after shop/redact'})`);
+    console.log(`[scorelo-api] shopify: sign-in reinstalled ${shop} (store ${store.id}${connection ? '' : ', connection restored'})`);
   }
 
   return store.ownerId;

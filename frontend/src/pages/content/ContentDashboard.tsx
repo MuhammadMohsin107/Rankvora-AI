@@ -1,4 +1,4 @@
-import { AlertOctagon, AlertTriangle, FileText, Package } from 'lucide-react';
+import { FileText } from 'lucide-react';
 import PillarDashboard from '../../components/pillars/PillarDashboard';
 
 /**
@@ -14,12 +14,6 @@ export default function ContentDashboard() {
       pillar="content"
       title="Content"
       icon={FileText}
-      kpiIcons={{
-        'Open Issues': { icon: AlertTriangle, accent: 'warning' },
-        'Critical Issues': { icon: AlertOctagon, accent: 'critical' },
-        'High Priority': { icon: Package, accent: 'warning' },
-        'Areas Measured': { icon: FileText, accent: 'info' },
-      }}
     />
   );
 }

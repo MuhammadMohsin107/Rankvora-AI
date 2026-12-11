@@ -29,7 +29,7 @@ embedded = true
 #
 # `use_legacy_install_flow` is deliberately absent too. The embedded app gets its access token by
 # exchanging the ID token (no redirect, no authorization code), which needs managed installation.
-scopes = "read_products,read_content,read_themes,read_metaobjects,read_legal_policies,read_online_store_navigation,write_products,write_content"
+scopes = "read_products,read_content,read_themes,read_legal_policies,read_online_store_navigation,write_products,write_content"
 
 [auth]
 # Used by the redirect flows only — connecting Search Console from the app does not touch this, but the
@@ -53,7 +53,7 @@ api_version = "2026-07"
   uri = "/api/shopify/webhooks/app-scopes-update"
 
   # The three mandatory privacy endpoints every App Store app must provide. Rankvora AI reads no
-  # customer or order data, so the first two acknowledge; shop/redact removes the shop's connection.
+  # customer or order data, so the first two acknowledge; shop/redact erases the shop's data.
   [webhooks.privacy_compliance]
   customer_data_request_url = "https://rankvora-ai.cp-chahmad.workers.dev/api/shopify/webhooks/customers-data-request"
   customer_deletion_url = "https://rankvora-ai.cp-chahmad.workers.dev/api/shopify/webhooks/customers-redact"

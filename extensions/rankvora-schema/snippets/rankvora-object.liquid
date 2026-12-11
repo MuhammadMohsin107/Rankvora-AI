@@ -1,0 +1,19 @@
+{%- comment -%}
+  A nested object. Prints nothing when none of its properties has a value. Snippets do not recurse,
+  so an object inside this one is printed by rankvora-inner-object, which goes no deeper.
+{%- endcomment -%}
+{%- capture members -%}
+  {%- for child in node.p -%}
+    {%- capture printed -%}
+      {%- if child.o -%}
+        {%- render 'rankvora-inner-object', node: child, product: product, collection: collection, page: page, article: article, blog: blog -%}
+      {%- else -%}
+        {%- render 'rankvora-value', node: child, product: product, collection: collection, page: page, article: article, blog: blog -%}
+      {%- endif -%}
+    {%- endcapture -%}
+    {%- if printed != blank -%},{{ child.k | json | replace: '<', '\u003c' }}:{{ printed }}{%- endif -%}
+  {%- endfor -%}
+{%- endcapture -%}
+{%- if members != blank -%}
+  {"@type":{{ node.o | json }}{{ members }}}
+{%- endif -%}

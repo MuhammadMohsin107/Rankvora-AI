@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { scrollChaining } from '../../lib/scrollChaining';
-import { Check, ChevronRight, ExternalLink, Loader2, Search } from 'lucide-react';
+import { Check, ChevronRight, ExternalLink, Loader2 } from 'lucide-react';
 import {
   disconnectGoogle,
   fetchGooglePerformance,
@@ -18,6 +18,7 @@ import { ApiError } from '../../lib/api';
 import { ReportWindowPicker } from '../workflows/ReportWindowPicker';
 import { Button, StatusBadge } from '../workflows/WorkflowPrimitives';
 import Banner from '../polaris/Banner';
+import Panel from '../dashboard/Panel';
 
 /**
  * ─── Google Search Console connector ─────────────────────────────────
@@ -36,6 +37,9 @@ import Banner from '../polaris/Banner';
  *                           domain's traffic as this store's.
  *   connected + property    Real numbers.
  */
+
+const TITLE = 'Google Search Console';
+const SUBTITLE = 'Clicks, impressions and queries from Google Search.';
 
 function formatPercent(fraction: number): string {
   return `${(fraction * 100).toFixed(2)}%`;
@@ -277,32 +281,27 @@ export default function GoogleSearchConsoleCard({ onHealthChange, onDisconnected
 
   if (state === 'loading' && !status) {
     return (
-      <article className="rounded-lg border border-surface-200 bg-surface-0 p-3">
-        <div className="flex items-center gap-2 text-[12px] text-surface-500">
+      <Panel title={TITLE} subtitle={SUBTITLE} className="h-full">
+        <div className="flex items-center gap-2 px-4 pb-4 pt-3 text-[12px] text-surface-500">
           <Loader2 size={14} className="animate-spin motion-reduce:animate-none" />
           Checking Google Search Console…
         </div>
-      </article>
+      </Panel>
     );
   }
 
   return (
-    <article className="flex h-full flex-col rounded-lg border border-surface-200 bg-surface-0 p-3">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="flex min-w-0 gap-2.5">
-          <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg bg-surface-100 text-surface-700">
-            <Search size={17} aria-hidden="true" />
-          </span>
-          <h3 className="min-w-0 self-center text-[12.5px] font-bold text-surface-950">Google Search Console</h3>
-        </div>
-
-        {/* Was a green "Connected" the moment Google consent completed — before a property was chosen
-            or a single number read. The verdict says "Working" only once Google has answered a read. */}
-        {health && <StatusBadge label={health.badge.label} tone={health.badge.tone} />}
-      </div>
-
+    <Panel
+      title={TITLE}
+      subtitle={SUBTITLE}
+      // Was a green "Connected" the moment Google consent completed — before a property was chosen
+      // or a single number read. The verdict says "Working" only once Google has answered a read.
+      actions={health ? <StatusBadge label={health.badge.label} tone={health.badge.tone} /> : undefined}
+      className="h-full"
+    >
+      <div className="@container/connector flex flex-1 flex-col gap-2.5 px-4 pb-4 pt-3">
       {state === 'error' && (
-        <div className="mt-2">
+        <div>
           <Banner tone="critical">
             <s-text>{loadError}</s-text>
             <Button slot="secondary-actions" variant="secondary" onClick={() => void load()}>Retry</Button>
@@ -311,7 +310,7 @@ export default function GoogleSearchConsoleCard({ onHealthChange, onDisconnected
       )}
 
       {error && (
-        <div className="mt-2">
+        <div>
           <Banner tone="critical"><s-text>{error}</s-text></Banner>
         </div>
       )}
@@ -319,21 +318,21 @@ export default function GoogleSearchConsoleCard({ onHealthChange, onDisconnected
       {/* Google refused the last read — revoked access, or the property is gone. Surfaced because
           the alternative is a card that says "Connected" beside no data and explains nothing. */}
       {status?.lastError && (
-        <p className="mt-2 rounded-md border border-warning-100 bg-warning-50 px-2.5 py-2 text-[11.5px] leading-[1.4] text-warning-800">
+        <p className="rounded-lg border border-viz-high/25 bg-viz-high/10 px-2.5 py-2 text-[11.5px] leading-[1.45] text-surface-800">
           {status.lastError}
         </p>
       )}
 
       {/* ── Not configured: an operator problem, not a merchant one ─── */}
       {status && !status.configured && (
-        <p className="mt-2 rounded-md bg-surface-50 px-2.5 py-2 text-[11.5px] leading-[1.4] text-surface-600">
+        <p className="rounded-lg border border-surface-200 px-2.5 py-2 text-[11.5px] leading-[1.45] text-surface-600">
           Google sign-in is not configured on this server.
         </p>
       )}
 
       {/* ── Configured, not connected ─────────────────────────────── */}
       {status?.configured && !status.connected && (
-        <div className="mt-2.5 border-t border-surface-100 pt-2.5">
+        <div>
           <p className="text-[11.5px] leading-[1.4] text-surface-500">
             Read-only access. Rankvora AI cannot change anything in Search Console.
           </p>
@@ -347,7 +346,7 @@ export default function GoogleSearchConsoleCard({ onHealthChange, onDisconnected
 
       {/* ── Connected, no property chosen ─────────────────────────── */}
       {status?.connected && !status.siteUrl && (
-        <div className="mt-2.5 border-t border-surface-100 pt-2.5">
+        <div>
           {/* Named as the outstanding STEP, not as a heading over a list. The previous wording sat
               above rows that looked exactly like the read-only fields elsewhere on this page, so
               the badge said "Setup incomplete" while the screen appeared to be reporting a property
@@ -388,7 +387,7 @@ export default function GoogleSearchConsoleCard({ onHealthChange, onDisconnected
                     type="button"
                     onClick={() => void handleSelectSite(site.siteUrl)}
                     disabled={busy}
-                    className="group flex w-full cursor-pointer items-center gap-2.5 rounded-md border border-surface-200 bg-surface-0 px-2.5 py-2 text-left transition-colors hover:border-brand-300 hover:bg-brand-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 disabled:cursor-not-allowed disabled:opacity-60"
+                    className="group flex w-full cursor-pointer items-center gap-2.5 rounded-lg border border-surface-200 bg-surface-0 px-2.5 py-2 text-left transition-colors hover:border-brand-300 hover:bg-brand-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 disabled:cursor-not-allowed disabled:opacity-60"
                   >
                     {/* A radio, so the row reads as one of several choices rather than as a field
                         stating a value. */}
@@ -421,7 +420,7 @@ export default function GoogleSearchConsoleCard({ onHealthChange, onDisconnected
           The two Google cards are equal height now, and without this the shorter one's buttons
           floated mid-card while its neighbour's sat at the bottom. */}
       {status?.connected && status.siteUrl && (
-        <div className="mt-2.5 flex flex-1 flex-col border-t border-surface-100 pt-2.5">
+        <div className="flex flex-1 flex-col">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-surface-700">{status.siteUrl}</p>
             <div className="flex flex-shrink-0 items-center gap-1.5">
@@ -440,23 +439,23 @@ export default function GoogleSearchConsoleCard({ onHealthChange, onDisconnected
 
           {performance ? (
             <>
-              {/* All four on ONE row from `sm`, which is every width the two-column layout uses —
+              {/* All four on ONE row wherever the card is wide enough —
                   the headline figures are read across, and stacking them 2x2 cost a whole row of
-                  card height to no benefit. Two-up below `sm`, where four tiles on a phone would
+                  card height to no benefit. Two-up in a narrower card, where four tiles on a phone would
                   leave ~65px per label and clip every one of them.
 
                   The labels truncate with a title rather than wrapping: a wrapped label pushes its
                   own tile taller than its neighbours and breaks the row's baseline. */}
-              <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <div className="mt-2 grid grid-cols-2 gap-2 @sm/connector:grid-cols-4">
                 {[
                   { label: 'Clicks', value: performance.totals.clicks.toLocaleString() },
                   { label: 'Impressions', value: performance.totals.impressions.toLocaleString() },
                   { label: 'CTR', value: formatPercent(performance.totals.ctr) },
                   { label: 'Avg position', value: formatPosition(performance.totals.position) },
                 ].map((tile) => (
-                  <div key={tile.label} className="min-w-0 rounded-md bg-surface-50 px-2.5 py-1.5">
-                    <p className="truncate text-[10px] font-bold uppercase tracking-[0.1em] text-surface-500" title={tile.label}>{tile.label}</p>
-                    <p className="mt-0.5 truncate text-[14px] font-semibold tabular-nums text-surface-900">{tile.value}</p>
+                  <div key={tile.label} className="min-w-0 rounded-lg border border-surface-200 px-2.5 py-2">
+                    <p className="truncate text-[11px] font-medium text-surface-600" title={tile.label}>{tile.label}</p>
+                    <p className="mt-1 truncate text-[18px] font-semibold leading-none tracking-[-0.02em] tabular-nums text-surface-950">{tile.value}</p>
                   </div>
                 ))}
               </div>
@@ -469,12 +468,12 @@ export default function GoogleSearchConsoleCard({ onHealthChange, onDisconnected
               )}
 
               {performance.topQueries.length > 0 && (
-                <div className="mt-2.5">
+                <div className="mt-3">
                   <div className="flex items-baseline justify-between gap-2">
-                    <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-surface-500">Top queries</p>
+                    <p className="text-[12px] font-semibold text-surface-900">Top queries</p>
                     {/* The real count Google returned, so the list never looks like the whole story
                         when it is not. It is also what tells a merchant the box scrolls. */}
-                    <p className="text-[10.5px] tabular-nums text-surface-400">{performance.topQueries.length} returned</p>
+                    <p className="text-[11px] tabular-nums text-surface-500">{performance.topQueries.length} returned</p>
                   </div>
                   {/*
                     SCROLLS, and shows every row Google sent rather than the first five.
@@ -485,7 +484,7 @@ export default function GoogleSearchConsoleCard({ onHealthChange, onDisconnected
                     DATA means the card keeps its height on this page whatever the catalogue grows
                     to, and the queries below the fifth are a scroll away instead of invisible.
                   */}
-                  <ul ref={scrollChaining} className="mt-1 max-h-44 overflow-y-auto divide-y divide-surface-100 pr-0.5">
+                  <ul ref={scrollChaining} className="mt-1 max-h-44 overflow-y-auto divide-y divide-surface-200/60 pr-0.5">
                     {performance.topQueries.map((row) => (
                       <li key={row.key} className="flex items-center justify-between gap-2 py-1">
                         <span className="min-w-0 truncate text-[12px] text-surface-800" title={row.key}>{row.key}</span>
@@ -502,7 +501,7 @@ export default function GoogleSearchConsoleCard({ onHealthChange, onDisconnected
             <p className="mt-2 text-[11.5px] text-surface-500">Loading search performance…</p>
           )}
 
-          <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-surface-100 pt-2">
+          <div className="mt-auto flex flex-wrap items-center gap-2 pt-3">
             {/* The same action either way — it re-reads live data from Google. Named for what it is
                 worth doing right now, so the test read the verdict asks for is a button that exists
                 rather than an instruction pointing at nothing.
@@ -530,11 +529,12 @@ export default function GoogleSearchConsoleCard({ onHealthChange, onDisconnected
       )}
 
       {status?.connected && status.lastSyncedAt && (
-        <p className="mt-2 flex items-center gap-1 text-[10.5px] text-surface-400">
+        <p className="flex items-center gap-1 text-[10.5px] text-surface-500">
           <Check size={11} aria-hidden="true" />
           Last read {new Date(status.lastSyncedAt).toLocaleString()}
         </p>
       )}
-    </article>
+      </div>
+    </Panel>
   );
 }

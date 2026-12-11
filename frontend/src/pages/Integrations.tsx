@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { AlertCircle, Check, Cloud, Database, Link2, ShieldCheck } from 'lucide-react';
+import { AlertCircle, Check, CircleCheck, Cloud, Database, Link2, Plug, RefreshCw, ShieldCheck, TriangleAlert } from 'lucide-react';
 import {
   fetchConnectorHealth,
   fetchIntegrations,
@@ -24,7 +24,11 @@ import {
 } from '../data/shopify.repository';
 import AppPage from '../components/polaris/AppPage';
 import Banner from '../components/polaris/Banner';
-import { Button, Drawer, MetricTile, SectionHeading, StatusBadge } from '../components/workflows/WorkflowPrimitives';
+import { Button, Drawer, StatusBadge } from '../components/workflows/WorkflowPrimitives';
+import Panel from '../components/dashboard/Panel';
+import StatTile from '../components/dashboard/StatTile';
+import { cardClass } from '../components/dashboard/scoreTone';
+import EmptyState from '../components/layout/EmptyState';
 import GoogleSearchConsoleCard from '../components/integrations/GoogleSearchConsoleCard';
 import GoogleAnalyticsCard from '../components/integrations/GoogleAnalyticsCard';
 import PageSpeedCard from '../components/integrations/PageSpeedCard';
@@ -42,6 +46,14 @@ interface PageNotice {
 }
 
 const bannerTone: Record<PageNotice['tone'], 'success' | 'critical' | 'info'> = { success: 'success', error: 'critical', info: 'info' };
+
+const PURPOSE = 'Connect the sources Rankvora AI reads, and see whether each one is working.';
+/** The row of figures: one layout for the page and its skeleton. */
+const tileRow = `${cardClass} grid grid-cols-2 gap-2 p-2.5 @2xl:grid-cols-4`;
+const warningNote = 'rounded-lg border border-viz-high/25 bg-viz-high/10 px-2.5 py-2 text-[11.5px] leading-[1.45] text-surface-800';
+
+/** "Sep 12, 4:05 PM" for a sync time. */
+const syncTime = (iso: string) => new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
 export default function Integrations() {
   // The catalogue as the API returned it. What renders is `records`, below, with each connector's
@@ -183,28 +195,56 @@ export default function Integrations() {
     }
   };
 
-  // Every state sits in the same page frame, so the title bar keeps its "Integrations" heading while the
-  // list loads or fails to load.
+  // Every state sits in the same page frame, so the title keeps its place while the list loads or
+  // fails to load.
   if (loadState === 'loading') {
-    return <AppPage heading="Integrations"><div className="page-shell text-[12.5px] text-surface-500">Loading integrations…</div></AppPage>;
+    return (
+      <AppPage heading="Integrations" description={PURPOSE}>
+        <div className="space-y-3" aria-busy="true" aria-label="Loading integrations">
+          <span className="sr-only">Loading integrations…</span>
+          <div className={tileRow}>
+            {Array.from({ length: 4 }).map((_, i) => <div key={i} className="skeleton h-[72px] rounded-lg" />)}
+          </div>
+          {Array.from({ length: 2 }).map((_, i) => (
+            <div key={i} className={`${cardClass} space-y-2.5 p-4`}>
+              <div className="skeleton h-4 w-40" />
+              <div className="skeleton h-20 w-full rounded-lg" />
+            </div>
+          ))}
+        </div>
+      </AppPage>
+    );
   }
 
   if (loadState === 'error') {
-    return <AppPage heading="Integrations"><div className="page-shell text-[12.5px] text-critical-600">Failed to load integrations. Please try again.</div></AppPage>;
+    return (
+      <AppPage heading="Integrations" description={PURPOSE}>
+        <EmptyState icon={AlertCircle} tone="critical" title="Failed to load integrations">
+          Please try again.
+        </EmptyState>
+      </AppPage>
+    );
   }
 
+  const comingSoon = records.length - availableCount;
+  // In group order, so each group's sources stay together in the grid.
+  const ordered = groups.flatMap((group) => records.filter((record) => record.group === group));
+
   return (
-    // The title and "Add integration" are in the page frame (AppPage), drawn by the Shopify admin's title
-    // bar. What is left is the content, on the admin's own background.
-    <AppPage heading="Integrations" primaryAction={{ label: 'Add integration', onClick: () => setIsAdding(true) }}>
-    <div className="page-shell section-stack">
+    <AppPage heading="Integrations" description={PURPOSE} primaryAction={{ label: 'Add integration', onClick: () => setIsAdding(true) }}>
       {banner && <BannerNotice banner={banner} onDismiss={() => setBanner(null)} />}
 
-      <section className="grid grid-cols-2 gap-2 lg:grid-cols-4" aria-label="Integration summary">
-        <MetricTile label="Connected" value={connected} tone="success" />
-        <MetricTile label="Needs attention" value={attention} tone="warning" />
-        <MetricTile label="Available" value={availableCount} />
-        <MetricTile label="Last Shopify sync" value={shopify?.lastSyncedAt ? new Date(shopify.lastSyncedAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'Never'} tone="info" />
+      <section className={tileRow} aria-label="Integration summary">
+        <StatTile icon={CircleCheck} iconClass="bg-viz-good/10 text-viz-good-ink" label="Connected" value={connected} caption={`of ${records.length} listed`} />
+        <StatTile icon={TriangleAlert} iconClass="bg-viz-high/10 text-viz-high-ink" label="Needs attention" value={attention} caption={attention > 0 ? 'Marked below' : 'None'} />
+        <StatTile icon={Plug} iconClass="bg-brand-50 text-brand-700" label="Available" value={availableCount} caption={comingSoon > 0 ? `${comingSoon} more coming soon` : undefined} />
+        <StatTile
+          icon={RefreshCw}
+          iconClass="bg-viz-low/10 text-viz-low-ink"
+          label="Last Shopify sync"
+          value={shopify?.lastSyncedAt ? syncTime(shopify.lastSyncedAt) : 'Never'}
+          caption={shopify?.status === 'not_connected' ? 'Shopify is not connected' : shopify?.shopDomain ?? undefined}
+        />
       </section>
 
       <ShopifyPanel
@@ -218,25 +258,21 @@ export default function Integrations() {
         onRequestDisconnect={() => setConfirmingDisconnect(true)}
       />
 
-      {/* Their own panels beside Shopify's, not cards in the catalogue grid below. Both are real
+      {/* Their own panels beside Shopify's, not cards in the catalogue below. Both are real
           OAuth connectors with their own state — connect, choose a property, read live data,
-          disconnect — and neither fits the one-line "View details" card the remaining providers
+          disconnect — and neither fits the short "View details" card the remaining providers
           use, which exists precisely because those have no connector behind them. They ride on the
           SAME Google grant, which is why Analytics is remounted when Search Console ends it.
 
           Each reports back after touching Google, so the catalogue card, the drawer and the counts
           above re-read that connector's verdict instead of keeping the one from page load.
 
-          SIDE BY SIDE FROM `lg`: they answer the two halves of one question — what brought people
-          in, and what they did next — and they are read by comparing them, which stacking made
-          impossible without scrolling past one to reach the other.
+          SIDE BY SIDE where the column is wide enough: they answer the two halves of one question —
+          what brought people in, and what they did next — and they are read by comparing them.
 
-          EQUAL HEIGHT, via the grid's default `stretch`. This was `items-start`, which let each
-          card keep its natural height — and because Search Console carries a scrolling query list
-          and three actions while Analytics carries neither, the pair ended in a ragged step with
-          empty page showing beside the taller one. Two cards that are read as a pair should read
-          as a pair. */}
-      <div className="grid gap-2 lg:grid-cols-2">
+          EQUAL HEIGHT, via the grid's default `stretch`: two cards that are read as a pair should
+          read as a pair. */}
+      <div className="grid gap-3 @3xl:grid-cols-2">
         <GoogleSearchConsoleCard
           onHealthChange={() => void refreshConnectorHealth()}
           onDisconnected={() => setGoogleGrantEpoch((epoch) => epoch + 1)}
@@ -244,69 +280,69 @@ export default function Integrations() {
         <GoogleAnalyticsCard key={googleGrantEpoch} onHealthChange={() => void refreshConnectorHealth()} />
       </div>
 
-      {/* Beside the other two rather than in the catalogue grid, and for the same reason: it is a
+      {/* Beside the other two rather than in the catalogue, and for the same reason: it is a
           real connector with its own state. It is NOT a Google OAuth connector though — PageSpeed
           Insights measures a public url and asks for no account — so it has no Connect action and
           is unaffected by the grant above. What it needs is a Shopify store, because the storefront
           is what it measures. */}
       <PageSpeedCard onHealthChange={() => void refreshConnectorHealth()} />
 
-      {groups.map((group) => {
-        const GroupIcon = iconMap[group] ?? Database;
-        const groupRecords = records.filter((record) => record.group === group);
-        return (
-          <section key={group} className="space-y-2" aria-labelledby={`${group}-integrations`}>
-            <SectionHeading title={group} />
-            {/* Three across from `sm` up, because every group holds three or fewer providers and
-                the previous md:2 / xl:3 left the third alone on its own row at most window
-                widths — a lone card beside dead space, which reads as a layout fault rather than
-                as a set. */}
-            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-              {groupRecords.map((record) => (
-                <article key={record.id} className="group flex flex-col rounded-lg border border-surface-200 bg-surface-0 p-2.5 shadow-[0_8px_24px_-20px_rgba(15,23,42,0.45)] transition hover:-translate-y-0.5 hover:border-brand-200">
-                  {/* Icon, name and status on ONE line. Stacking them cost a full row of height
-                      per card for an icon that identifies nothing the name does not. */}
-                  <div className="flex items-center gap-2">
-                    <span className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-md bg-surface-100 text-surface-700"><GroupIcon size={14} /></span>
-                    <h3 className="min-w-0 flex-1 truncate text-[12.5px] font-bold text-surface-950">{record.name}</h3>
+      <Panel title="All integrations" subtitle="What each source provides and whether it is connected.">
+        {/* One card style, three across where there is room; cards in a row are one height. */}
+        <div className="grid grid-cols-1 gap-2.5 px-4 pb-4 pt-3 @2xl:grid-cols-2 @4xl:grid-cols-3">
+          {ordered.map((record) => {
+            const GroupIcon = iconMap[record.group] ?? Database;
+            const connectedRecord = record.status === 'Connected';
+            return (
+              <article key={record.id} className="flex min-w-0 flex-col rounded-lg border border-surface-200 p-3">
+                <div className="flex items-start gap-2.5">
+                  <span className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-700" aria-hidden="true"><GroupIcon size={14} /></span>
+                  <div className="min-w-0 flex-1">
+                    <h3 className="text-[12.5px] font-semibold leading-snug text-surface-950">{record.name}</h3>
+                    <p className="text-[10.5px] text-surface-500">{record.group}</p>
+                  </div>
+                  <span className="flex-shrink-0">
                     {record.available
                       // A Google connector carries its own verdict — "Not verified", "Choose a
                       // property" — which the three-way status cannot express.
                       ? <StatusBadge label={record.badge?.label ?? record.status} tone={record.badge?.tone ?? statusTone[record.status]} />
                       : <StatusBadge label="Coming soon" tone="neutral" />}
-                  </div>
+                  </span>
+                </div>
 
-                  {record.notice && <p className="mt-1.5 rounded-md bg-warning-50 px-2 py-1 text-[11px] font-medium leading-[1.4] text-warning-700">{record.notice}</p>}
+                {record.notice && <p className={`mt-2 ${warningNote}`}>{record.notice}</p>}
 
-                  {/* Label and value on one line. Stacked, this was two rows to say "Not connected". */}
-                  <div className="mt-2 flex items-baseline gap-1.5 border-t border-surface-100 pt-2">
-                    <span className="flex-shrink-0 text-[10px] font-bold uppercase tracking-[0.12em] text-surface-500">{record.status === 'Connected' ? 'Synced' : 'Connection'}</span>
-                    <span className="min-w-0 flex-1 truncate text-[11.5px] font-semibold text-surface-800">{record.status === 'Connected' ? record.lastSynced : record.detail}</span>
-                  </div>
+                <div className="mt-2.5 border-t border-surface-200/70 pt-2">
+                  <p className="text-[11px] text-surface-500">{connectedRecord ? 'Synced' : 'Connection'}</p>
+                  <p className="mt-0.5 line-clamp-2 text-[12px] font-medium text-surface-800 [overflow-wrap:anywhere]" title={connectedRecord ? record.lastSynced : record.detail}>
+                    {connectedRecord ? record.lastSynced : record.detail}
+                  </p>
+                </div>
 
-                  <div className="mt-1.5 flex flex-wrap gap-1">
-                    {record.data.slice(0, 2).map((item) => <span key={item} className="rounded bg-surface-100 px-1.5 py-0.5 text-[10.5px] text-surface-600">{item}</span>)}
-                  </div>
+                <div className="mt-2 flex flex-wrap gap-1">
+                  {record.data.slice(0, 2).map((item) => <span key={item} className="rounded-md bg-surface-100 px-1.5 py-0.5 text-[10.5px] text-surface-600">{item}</span>)}
+                </div>
 
-                  {/* mt-auto pins the action to the card's floor, so buttons share a baseline
-                      across a row whatever each description ran to. */}
-                  <div className="mt-auto flex items-center gap-2 pt-2">
+                {/* mt-auto pins the action to the card's floor, so buttons share a baseline
+                    across a row whatever each description ran to. */}
+                <div className="mt-auto pt-2.5">
+                  <div className="flex min-h-7 items-center">
                     {record.available
                       ? <Button variant="secondary" onClick={() => setSelected(record)}>View details</Button>
                       // No Connect action without a connector behind it. The previous build offered
                       // one for all six providers and "connected" them by writing a status column.
-                      : <p className="text-[11.5px] leading-[1.4] text-surface-500">Not available yet.</p>}
+                      : <p className="text-[11.5px] text-surface-500">Not available yet.</p>}
                   </div>
-                </article>
-              ))}
-            </div>
-          </section>
-        );
-      })}
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      </Panel>
 
       <Drawer open={Boolean(selected)} title={selected?.name ?? ''} onClose={() => setSelected(null)}>
         {selected && (
-          <div className="space-y-2">
+          <div className="space-y-3">
             <div className="flex flex-wrap gap-2">
               <StatusBadge
                 label={selectedHealth?.badge.label ?? selected.badge?.label ?? selected.status}
@@ -317,30 +353,34 @@ export default function Integrations() {
 
             {selectedHealth && <p className="text-[12px] leading-[1.45] text-surface-700">{selectedHealth.summary}</p>}
 
-            <div className="rounded-md border border-surface-200 bg-surface-50 px-2.5 py-2">
-              <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-surface-500">Account / store</p>
-              <p className="mt-0.5 text-[12px] font-bold text-surface-900">{selectedHealth?.account ?? selected.detail}</p>
-              <p className="mt-1.5 text-[10px] font-bold uppercase tracking-[0.14em] text-surface-500">Last read</p>
-              <p className="mt-0.5 text-[12px] text-surface-700">{selected.lastSynced}</p>
-            </div>
+            <dl className="space-y-2 rounded-lg border border-surface-200 px-3 py-2.5">
+              <div>
+                <dt className="text-[11px] text-surface-500">Account / store</dt>
+                <dd className="mt-0.5 text-[12px] font-semibold text-surface-900 [overflow-wrap:anywhere]">{selectedHealth?.account ?? selected.detail}</dd>
+              </div>
+              <div>
+                <dt className="text-[11px] text-surface-500">Last read</dt>
+                <dd className="mt-0.5 text-[12px] text-surface-700">{selected.lastSynced}</dd>
+              </div>
+            </dl>
 
             {/* The connector's own checks, in the order they have to be fixed — what is actually
                 standing between this store and real data, rather than a list of what it could send. */}
             {selectedHealth ? (
               <div>
-                <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-surface-500">Connection checks</p>
-                <ul className="mt-1.5 space-y-1">
+                <p className="text-[12px] font-semibold text-surface-900">Connection checks</p>
+                <ul className="mt-1.5 space-y-1.5">
                   {selectedHealth.checks.map((check) => (
                     <li key={check.label} className="flex gap-2 text-[12px]">
                       {check.outcome === 'pass' ? (
-                        <Check size={14} className="mt-px flex-shrink-0 text-success-600" aria-hidden="true" />
+                        <Check size={14} className="mt-px flex-shrink-0 text-viz-good-ink" aria-hidden="true" />
                       ) : check.outcome === 'fail' ? (
-                        <AlertCircle size={14} className="mt-px flex-shrink-0 text-critical-600" aria-hidden="true" />
+                        <AlertCircle size={14} className="mt-px flex-shrink-0 text-viz-critical-ink" aria-hidden="true" />
                       ) : (
                         <span aria-hidden="true" className="mt-1.5 h-1.5 w-1.5 flex-shrink-0 rounded-full bg-surface-300" />
                       )}
                       <span className="min-w-0">
-                        <span className={`block font-semibold ${check.outcome === 'fail' ? 'text-critical-700' : 'text-surface-800'}`}>
+                        <span className={`block font-semibold ${check.outcome === 'fail' ? 'text-viz-critical-ink' : 'text-surface-800'}`}>
                           {check.label}
                         </span>
                         <span className="block text-[11.5px] leading-[1.4] text-surface-500">{check.detail}</span>
@@ -353,7 +393,7 @@ export default function Integrations() {
               <div>
                 {/* "Data received" only where something was received: a green tick beside a connector
                     that has never been read claims data nobody sent. */}
-                <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-surface-500">
+                <p className="text-[12px] font-semibold text-surface-900">
                   {selected.lastSynced === 'Never synced' ? 'Data this connector provides' : 'Data received'}
                 </p>
                 <ul className="mt-1.5 space-y-1">
@@ -361,7 +401,7 @@ export default function Integrations() {
                     <li key={item} className="flex gap-2 text-[12px] text-surface-700">
                       {selected.lastSynced === 'Never synced'
                         ? <span aria-hidden="true" className="mt-1.5 h-1.5 w-1.5 flex-shrink-0 rounded-full bg-surface-300" />
-                        : <Check size={14} className="mt-px flex-shrink-0 text-success-600" aria-hidden="true" />}
+                        : <Check size={14} className="mt-px flex-shrink-0 text-viz-good-ink" aria-hidden="true" />}
                       {item}
                     </li>
                   ))}
@@ -371,15 +411,15 @@ export default function Integrations() {
 
             {selected.id === 'shopify' && shopify?.scopes.length ? (
               <div>
-                <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-surface-500">Permissions granted</p>
+                <p className="text-[12px] font-semibold text-surface-900">Permissions granted</p>
                 <div className="mt-1.5 flex flex-wrap gap-1">
-                  {shopify.scopes.map((scope) => <span key={scope} className="rounded bg-surface-100 px-1.5 py-0.5 font-mono text-[10.5px] text-surface-600">{scope}</span>)}
+                  {shopify.scopes.map((scope) => <span key={scope} className="rounded-md bg-surface-100 px-1.5 py-0.5 font-mono text-[10.5px] text-surface-600">{scope}</span>)}
                 </div>
               </div>
             ) : null}
 
             {selectedHealth?.nextStep && (
-              <p className="rounded-md border border-warning-100 bg-warning-50 px-2.5 py-2 text-[11.5px] leading-[1.45] text-warning-800">
+              <p className={warningNote}>
                 {selectedHealth.nextStep}
               </p>
             )}
@@ -399,15 +439,15 @@ export default function Integrations() {
             <button
               key={record.id}
               onClick={() => { setIsAdding(false); setSelected(null); document.getElementById('shopify-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}
-              className="flex w-full items-center gap-2.5 rounded-lg border border-surface-200 p-2.5 text-left transition hover:border-brand-200 hover:bg-brand-50"
+              className="flex w-full items-center gap-2.5 rounded-lg border border-surface-200 p-2.5 text-left transition hover:border-surface-300 hover:bg-surface-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
             >
-              <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-md bg-surface-100"><Database size={16} /></div>
-              <p className="min-w-0 flex-1 text-[12px] font-bold text-surface-900">{record.name}</p>
+              <span className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-700" aria-hidden="true"><Database size={14} /></span>
+              <span className="min-w-0 flex-1 text-[12.5px] font-semibold text-surface-900">{record.name}</span>
               <span aria-hidden="true" className="text-surface-400">&#8250;</span>
             </button>
           ))}
           {!records.some((record) => record.available && record.status === 'Not Connected') && (
-            <div className="rounded-md bg-surface-50 px-2.5 py-2 text-[11px] leading-[1.4] text-surface-500">
+            <div className="rounded-lg border border-surface-200 px-2.5 py-2 text-[11.5px] leading-[1.4] text-surface-500">
               Every available connector is set up.
             </div>
           )}
@@ -428,7 +468,6 @@ export default function Integrations() {
           </div>
         </div>
       </Drawer>
-    </div>
     </AppPage>
   );
 }
@@ -464,130 +503,133 @@ function ShopifyPanel({ status, busy, shopInput, shopInputError, onShopInputChan
   const summary = status.lastSyncSummary;
 
   return (
-    <section id="shopify-panel" className="scroll-mt-6 rounded-lg border border-surface-200 bg-surface-0 p-2.5 shadow-[0_8px_24px_-20px_rgba(15,23,42,0.45)]">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="flex items-start gap-2.5">
-          <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg bg-surface-100 text-surface-700"><Database size={18} /></div>
-          <h2 className="min-w-0 self-center text-[13px] font-bold text-surface-950">Shopify</h2>
-        </div>
-        <StatusBadge
-          label={
-            status.status === 'connected' ? 'Connected'
-              : status.status === 'reauthorization_required' ? 'Reauthorization required'
-              : status.status === 'error' ? 'Sync failed'
-              : 'Not connected'
-          }
-          tone={status.status === 'connected' ? 'success' : status.status === 'not_connected' ? 'neutral' : 'warning'}
-        />
-      </div>
-
-      {!status.configured && (
-        <p className="mt-2 rounded-md border border-warning-100 bg-warning-50 px-2.5 py-1.5 text-[11px] leading-[1.4] text-warning-800">
-          Shopify is not configured on this server. An administrator must add the app credentials.
-        </p>
-      )}
-
-      {status.status === 'not_connected' && isEmbedded() ? (
-        // Inside the Shopify admin the store is connected by opening the app — Shopify identifies it —
-        // so there is no address to type, and asking for one is not allowed: installation and sign-in
-        // must start from a Shopify surface. Reloading opens the app for the shop again.
-        <div className="mt-2 max-w-lg">
-          <p className="text-[11.5px] leading-[1.45] text-surface-500">
-            Reload to reconnect this store.
-          </p>
-          <div className="mt-2">
-            <Button onClick={() => window.location.reload()}>Reload</Button>
-          </div>
-        </div>
-      ) : status.status === 'not_connected' ? (
-        <div className="mt-2 max-w-lg">
-          {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- Enter inside the text field submits the form */}
-          <div className="mt-1.5 flex flex-wrap items-end gap-2" onKeyDown={(event) => { if (event.key === 'Enter') onConnect(); }}>
-            <div className="min-w-[16rem] flex-1">
-              <TextField
-                id="shop-domain"
-                label="Your Shopify store address"
-                value={shopInput}
-                onChange={onShopInputChange}
-                placeholder="my-store.myshopify.com"
-                error={shopInputError ?? undefined}
-                disabled={!status.configured || busy === 'connecting'}
-              />
-            </div>
-            <Button onClick={onConnect} disabled={!status.configured || busy === 'connecting'}>
-              {busy === 'connecting' ? 'Opening Shopify…' : 'Connect Shopify'}
-            </Button>
-          </div>
-          {/* The address only tells Shopify which admin to open. Approval happens in Shopify's own
-              UI, and only its signed callback creates a connection here. */}
-          <p className="mt-1.5 text-[11px] leading-[1.4] text-surface-500">
-            You approve the permissions in Shopify before anything connects.
-          </p>
-        </div>
-      ) : (
-        <div className="mt-2 space-y-2">
-          <div className="grid gap-2 sm:grid-cols-3">
-            <Field label="Store" value={status.shopDomain ?? '—'} />
-            <Field label="Connected since" value={status.installedAt ? new Date(status.installedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '—'} />
-            <Field label="Last synced" value={status.lastSyncedAt ? new Date(status.lastSyncedAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : 'Never synced'} />
-          </div>
-
-          {status.status === 'reauthorization_required' && (
-            <p className="rounded-md border border-warning-100 bg-warning-50 px-2.5 py-1.5 text-[11px] leading-[1.4] text-warning-800">
-              Shopify authorization expired. Reconnect to resume audits.
+    // The wrapper is what "Add integration" scrolls to.
+    <div id="shopify-panel" className="scroll-mt-6">
+      <Panel
+        title="Shopify"
+        subtitle="The store Rankvora AI audits."
+        actions={
+          <StatusBadge
+            label={
+              status.status === 'connected' ? 'Connected'
+                : status.status === 'reauthorization_required' ? 'Reauthorization required'
+                : status.status === 'error' ? 'Sync failed'
+                : 'Not connected'
+            }
+            tone={status.status === 'connected' ? 'success' : status.status === 'not_connected' ? 'neutral' : 'warning'}
+          />
+        }
+      >
+        <div className="space-y-2.5 px-4 pb-4 pt-3">
+          {!status.configured && (
+            <p className={warningNote}>
+              Shopify is not configured on this server. An administrator must add the app credentials.
             </p>
           )}
-          {status.lastSyncError && (
-            <p className="rounded-md border border-critical-100 bg-critical-50 px-2.5 py-1.5 text-[11px] leading-[1.4] text-critical-800">{status.lastSyncError}</p>
-          )}
 
-          {summary ? (
-            <div>
-              <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-surface-500">Store data</p>
-              <div className="mt-1.5 grid grid-cols-2 gap-2 sm:grid-cols-5">
-                <Field label="Products" value={String(summary.products)} />
-                <Field label="Collections" value={String(summary.collections)} />
-                <Field label="Pages" value={String(summary.pages)} />
-                <Field label="Articles" value={String(summary.articles)} />
-                <Field label="Policies" value={String(summary.policies)} />
+          {status.status === 'not_connected' && isEmbedded() ? (
+            // Inside the Shopify admin the store is connected by opening the app — Shopify identifies it —
+            // so there is no address to type, and asking for one is not allowed: installation and sign-in
+            // must start from a Shopify surface. Reloading opens the app for the shop again.
+            <div className="max-w-lg">
+              <p className="text-[11.5px] leading-[1.45] text-surface-500">
+                Reload to reconnect this store.
+              </p>
+              <div className="mt-2">
+                <Button onClick={() => window.location.reload()}>Reload</Button>
               </div>
-              {summary.truncated.length > 0 && (
-                <p className="mt-2 text-[11.5px] leading-[1.4] text-warning-700">
-                  Scope limit reached for {summary.truncated.join(', ')} — counts are partial.
-                </p>
-              )}
-              {summary.unavailable.length > 0 && (
-                <p className="mt-2 text-[11.5px] leading-[1.4] text-surface-500">Could not read: {summary.unavailable.join(', ')}.</p>
-              )}
+            </div>
+          ) : status.status === 'not_connected' ? (
+            <div className="max-w-lg">
+              {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- Enter inside the text field submits the form */}
+              <div className="flex flex-wrap items-end gap-2" onKeyDown={(event) => { if (event.key === 'Enter') onConnect(); }}>
+                <div className="min-w-0 flex-1 basis-64">
+                  <TextField
+                    id="shop-domain"
+                    label="Your Shopify store address"
+                    value={shopInput}
+                    onChange={onShopInputChange}
+                    placeholder="my-store.myshopify.com"
+                    error={shopInputError ?? undefined}
+                    disabled={!status.configured || busy === 'connecting'}
+                  />
+                </div>
+                <Button onClick={onConnect} disabled={!status.configured || busy === 'connecting'}>
+                  {busy === 'connecting' ? 'Opening Shopify…' : 'Connect Shopify'}
+                </Button>
+              </div>
+              {/* The address only tells Shopify which admin to open. Approval happens in Shopify's own
+                  UI, and only its signed callback creates a connection here. */}
+              <p className="mt-1.5 text-[11px] leading-[1.4] text-surface-500">
+                You approve the permissions in Shopify before anything connects.
+              </p>
             </div>
           ) : (
-            <p className="rounded-md bg-surface-50 px-2.5 py-1.5 text-[11px] leading-[1.4] text-surface-500">
-              No data yet. Run a sync.
-            </p>
-          )}
+            <>
+              <div className="grid gap-2 @md:grid-cols-3">
+                <Field label="Store" value={status.shopDomain ?? '—'} />
+                <Field label="Connected since" value={status.installedAt ? new Date(status.installedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '—'} />
+                <Field label="Last synced" value={status.lastSyncedAt ? syncTime(status.lastSyncedAt) : 'Never synced'} />
+              </div>
 
-          <div className="flex flex-wrap gap-2">
-            <Button onClick={onSync} disabled={busy === 'syncing' || status.status === 'reauthorization_required'}>
-              {busy === 'syncing' ? 'Syncing…' : 'Sync now'}
-            </Button>
-            {status.storeUrl && (
-              <Button variant="secondary" href={status.storeUrl} newTab>View store</Button>
-            )}
-            {/* Not inside the Shopify admin: there the store is removed by uninstalling the app from
-                Shopify, and a Disconnect here would only be undone the next time the app opens. */}
-            {!isEmbedded() && <Button variant="danger" onClick={onRequestDisconnect}>Disconnect</Button>}
-          </div>
+              {status.status === 'reauthorization_required' && (
+                <p className={warningNote}>
+                  Shopify authorization expired. Reconnect to resume audits.
+                </p>
+              )}
+              {status.lastSyncError && (
+                <p className="rounded-lg border border-viz-critical/25 bg-viz-critical/10 px-2.5 py-2 text-[11.5px] leading-[1.45] text-viz-critical-ink">{status.lastSyncError}</p>
+              )}
+
+              {summary ? (
+                <div>
+                  <p className="text-[12px] font-semibold text-surface-900">Store data</p>
+                  <div className="mt-1.5 grid grid-cols-2 gap-2 @md:grid-cols-5">
+                    <Field label="Products" value={String(summary.products)} />
+                    <Field label="Collections" value={String(summary.collections)} />
+                    <Field label="Pages" value={String(summary.pages)} />
+                    <Field label="Articles" value={String(summary.articles)} />
+                    <Field label="Policies" value={String(summary.policies)} />
+                  </div>
+                  {summary.truncated.length > 0 && (
+                    <p className="mt-2 text-[11.5px] leading-[1.4] text-viz-high-ink">
+                      Scope limit reached for {summary.truncated.join(', ')} — counts are partial.
+                    </p>
+                  )}
+                  {summary.unavailable.length > 0 && (
+                    <p className="mt-2 text-[11.5px] leading-[1.4] text-surface-500">Could not read: {summary.unavailable.join(', ')}.</p>
+                  )}
+                </div>
+              ) : (
+                <p className="rounded-lg border border-surface-200 px-2.5 py-2 text-[11.5px] leading-[1.4] text-surface-500">
+                  No data yet. Run a sync.
+                </p>
+              )}
+
+              <div className="flex flex-wrap gap-2">
+                <Button onClick={onSync} disabled={busy === 'syncing' || status.status === 'reauthorization_required'}>
+                  {busy === 'syncing' ? 'Syncing…' : 'Sync now'}
+                </Button>
+                {status.storeUrl && (
+                  <Button variant="secondary" href={status.storeUrl} newTab>View store</Button>
+                )}
+                {/* Not inside the Shopify admin: there the store is removed by uninstalling the app from
+                    Shopify, and a Disconnect here would only be undone the next time the app opens. */}
+                {!isEmbedded() && <Button variant="danger" onClick={onRequestDisconnect}>Disconnect</Button>}
+              </div>
+            </>
+          )}
         </div>
-      )}
-    </section>
+      </Panel>
+    </div>
   );
 }
 
 function Field({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-md border border-surface-200 bg-surface-50 px-2.5 py-1.5">
-      <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-surface-500">{label}</p>
-      <p className="mt-0.5 truncate text-[12px] font-semibold text-surface-900" title={value}>{value}</p>
+    <div className="min-w-0 rounded-lg border border-surface-200 px-2.5 py-2">
+      <p className="text-[11px] font-medium text-surface-600">{label}</p>
+      <p className="mt-0.5 truncate text-[13px] font-semibold tabular-nums text-surface-950" title={value}>{value}</p>
     </div>
   );
 }

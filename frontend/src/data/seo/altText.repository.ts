@@ -3,11 +3,9 @@ import { api } from '../../lib/api';
 /**
  * ─── Image alt-text template configuration ───────────────────────────
  * Talks to the existing page-settings API (store-scoped, authenticated). Configuration only: this
- * saves and loads one JSON document and never reaches Shopify.
+ * saves and loads one JSON document and never reaches Shopify. There is one template, for product
+ * images — the only alt text Rankvora AI can write.
  */
-
-export const ALT_TEXT_CONTENT_TYPES = ['products', 'articles'] as const;
-export type AltTextContentType = (typeof ALT_TEXT_CONTENT_TYPES)[number];
 
 export const AUTO_FORMATS = ['none', 'sentence', 'lower', 'upper'] as const;
 export type AutoFormat = (typeof AUTO_FORMATS)[number];
@@ -17,11 +15,6 @@ export const AUTO_FORMAT_LABELS: Record<AutoFormat, string> = {
   sentence: 'Sentence case',
   lower: 'Lowercase',
   upper: 'Uppercase',
-};
-
-export const CONTENT_TYPE_LABELS: Record<AltTextContentType, string> = {
-  products: 'Products',
-  articles: 'Articles',
 };
 
 export const MIN_CHARACTER_LIMIT = 40;
@@ -37,7 +30,9 @@ export interface AltTextTypeConfig {
   autoGenerate: boolean;
 }
 
-export type AltTextConfig = Record<AltTextContentType, AltTextTypeConfig>;
+export interface AltTextConfig {
+  products: AltTextTypeConfig;
+}
 
 export interface AltTextConfigResponse {
   config: AltTextConfig;
@@ -58,20 +53,13 @@ export interface PlaceholderDefinition {
  * save, so a stale entry here surfaces as an error rather than as a value the merchant believes
  * will resolve.
  */
-export const PLACEHOLDERS: Record<AltTextContentType, PlaceholderDefinition[]> = {
-  products: [
-    { key: 'product_title', label: 'Product title', hint: "The product's own name" },
-    { key: 'product_type', label: 'Product type', hint: 'Shopify product type, when set' },
-    { key: 'vendor', label: 'Vendor', hint: 'Shopify vendor / brand, when set' },
-    { key: 'shop_name', label: 'Shop name', hint: 'Your store name' },
-    { key: 'image_position', label: 'Image number', hint: "The image's position in the gallery" },
-  ],
-  articles: [
-    { key: 'article_title', label: 'Article title', hint: "The article's own title" },
-    { key: 'blog_title', label: 'Blog', hint: 'The blog the article belongs to' },
-    { key: 'shop_name', label: 'Shop name', hint: 'Your store name' },
-  ],
-};
+export const PLACEHOLDERS: PlaceholderDefinition[] = [
+  { key: 'product_title', label: 'Product title', hint: "The product's own name" },
+  { key: 'product_type', label: 'Product type', hint: 'Shopify product type, when set' },
+  { key: 'vendor', label: 'Vendor', hint: 'Shopify vendor / brand, when set' },
+  { key: 'shop_name', label: 'Shop name', hint: 'Your store name' },
+  { key: 'image_position', label: 'Image number', hint: "The image's position in the gallery" },
+];
 
 export function fetchAltTextConfig(): Promise<AltTextConfigResponse> {
   return api.get<AltTextConfigResponse>('/page-settings/image-alt-text/template');
@@ -86,7 +74,7 @@ export function saveAltTextConfig(config: AltTextConfig): Promise<AltTextConfigR
 
 const TOKEN = /\{\{\s*([a-z0-9_]+)\s*\}\}/gi;
 
-export function templateError(template: string, contentType: AltTextContentType): string | null {
+export function templateError(template: string): string | null {
   if (!template.trim()) return 'Enter a template.';
   if (template.length > MAX_TEMPLATE_LENGTH) return `Templates are limited to ${MAX_TEMPLATE_LENGTH} characters.`;
 
@@ -96,18 +84,11 @@ export function templateError(template: string, contentType: AltTextContentType)
     return 'Placeholders need double braces, for example {{product_title}}.';
   }
 
-  const allowed = new Set(PLACEHOLDERS[contentType].map((placeholder) => placeholder.key));
-  const others = new Set(
-    ALT_TEXT_CONTENT_TYPES.flatMap((type) => (type === contentType ? [] : PLACEHOLDERS[type].map((placeholder) => placeholder.key))),
-  );
+  const allowed = new Set(PLACEHOLDERS.map((placeholder) => placeholder.key));
   const used = [...new Set([...template.matchAll(TOKEN)].map((match) => match[1]!.toLowerCase()))];
   const unknown = used.filter((key) => !allowed.has(key));
   if (unknown.length === 0) return null;
 
-  const wrongType = unknown.filter((key) => others.has(key));
-  if (wrongType.length > 0) {
-    return `${wrongType.map((key) => `{{${key}}}`).join(', ')} is not available for ${CONTENT_TYPE_LABELS[contentType].toLowerCase()}.`;
-  }
   return `Rankvora AI has no data for ${unknown.map((key) => `{{${key}}}`).join(', ')}.`;
 }
 

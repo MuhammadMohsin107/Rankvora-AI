@@ -1,10 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertCircle, Check, Info, Loader2 } from 'lucide-react';
 import {
-  ALT_TEXT_CONTENT_TYPES,
   AUTO_FORMATS,
   AUTO_FORMAT_LABELS,
-  CONTENT_TYPE_LABELS,
   MAX_CHARACTER_LIMIT,
   MAX_TEMPLATE_LENGTH,
   MIN_CHARACTER_LIMIT,
@@ -14,12 +12,11 @@ import {
   saveAltTextConfig,
   templateError,
   type AltTextConfig,
-  type AltTextContentType,
   type AltTextTypeConfig,
   type AutoFormat,
 } from '../../data/seo/altText.repository';
 import { ApiError } from '../../lib/api';
-import { card, cardHeader, cardTitle } from './subpillar/tone';
+import { card, cardTitle, sectionTitle } from './subpillar/tone';
 import Button from '../../components/polaris/Button';
 import Banner from '../polaris/Banner';
 
@@ -34,43 +31,14 @@ import Banner from '../polaris/Banner';
  * the merchant's OWN existing alt text at its own length. The panel demonstrated nothing about the
  * template being edited, while its character counts — 137, 208, 255 against a 125 limit — read as
  * though the limit were being ignored. A Shopify read per keystroke-batch for that is a bad trade.
- *
- * Each content type keeps its own configuration: editing Products cannot alter Articles, because
- * the whole document is held in state and only the active type's slice is replaced.
  */
 
 type LoadState = 'loading' | 'ready' | 'error';
-
-/** Renders the tab strip. Roving focus is left to the browser: these are real buttons. */
-function TypeTabs({ active, onSelect }: { active: AltTextContentType; onSelect: (type: AltTextContentType) => void }) {
-  return (
-    <div className="inline-flex gap-0.5 rounded-md border border-surface-200 bg-surface-100/70 p-0.5" role="tablist" aria-label="Content type">
-      {ALT_TEXT_CONTENT_TYPES.map((type) => {
-        const selected = type === active;
-        return (
-          <button
-            key={type}
-            type="button"
-            role="tab"
-            aria-selected={selected}
-            onClick={() => onSelect(type)}
-            className={`cursor-pointer rounded px-2.5 py-1 text-[11.5px] font-medium transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 ${
-              selected ? 'bg-surface-0 text-surface-950 shadow-[0_1px_2px_var(--c-shadow-md)]' : 'text-surface-500 hover:text-surface-800'
-            }`}
-          >
-            {CONTENT_TYPE_LABELS[type]}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
 
 export default function AltTextTemplateBuilder() {
   const [config, setConfig] = useState<AltTextConfig | null>(null);
   const [state, setState] = useState<LoadState>('loading');
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [contentType, setContentType] = useState<AltTextContentType>('products');
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   /** True only after a save this session. Loading an already-saved configuration is not a save,
@@ -94,26 +62,17 @@ export default function AltTextTemplateBuilder() {
     return () => { active = false; };
   }, []);
 
-  const current: AltTextTypeConfig | null = config ? config[contentType] : null;
+  const current: AltTextTypeConfig | null = config ? config.products : null;
 
   const update = useCallback((patch: Partial<AltTextTypeConfig>) => {
-    // Only the active content type's slice is replaced, which is what keeps the other type's
-    // configuration intact while the merchant edits this one.
-    setConfig((previous) => (previous ? { ...previous, [contentType]: { ...previous[contentType], ...patch } } : previous));
+    setConfig((previous) => (previous ? { ...previous, products: { ...previous.products, ...patch } } : previous));
     setJustSaved(false);
     setSaveError(null);
-  }, [contentType]);
+  }, []);
 
-  const templateIssue = current ? templateError(current.template, contentType) : null;
+  const templateIssue = current ? templateError(current.template) : null;
   const limitIssue = current ? characterLimitError(current.characterLimit) : null;
   const canSave = Boolean(current) && !templateIssue && !limitIssue && !saving;
-
-  // Switching content type is not an edit — it reveals the other type's own saved configuration.
-  const selectContentType = (type: AltTextContentType) => {
-    setContentType(type);
-    setJustSaved(false);
-    setSaveError(null);
-  };
 
   const insertPlaceholder = (key: string) => {
     const field = templateRef.current;
@@ -148,8 +107,8 @@ export default function AltTextTemplateBuilder() {
 
   if (state === 'loading') {
     return (
-      <section className={`${card} px-3.5 py-6`} aria-busy="true">
-        <p className="flex items-center gap-1.5 text-[12.5px] text-surface-500">
+      <section className={`${card} px-4 py-6`} aria-busy="true">
+        <p className="flex items-center gap-1.5 text-[12px] text-surface-500">
           <Loader2 size={13} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
           Loading alt-text settings…
         </p>
@@ -159,9 +118,11 @@ export default function AltTextTemplateBuilder() {
 
   if (state === 'error' || !config || !current) {
     return (
-      <section className={`${card} px-3.5 py-5 text-center`}>
-        <AlertCircle size={16} className="mx-auto text-critical-600" aria-hidden="true" />
-        <p className="mt-1.5 text-[12.5px] text-surface-700">{loadError}</p>
+      <section className={`${card} flex flex-col items-center px-4 py-5 text-center`}>
+        <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-viz-critical/10 text-viz-critical-ink" aria-hidden="true">
+          <AlertCircle size={18} />
+        </span>
+        <p className="mt-2 text-[12px] text-surface-700">{loadError}</p>
       </section>
     );
   }
@@ -169,20 +130,17 @@ export default function AltTextTemplateBuilder() {
   return (
     <div className="flex flex-col gap-3">
       {/* ── Builder ───────────────────────────────────────────────── */}
-      <section className={`${card} overflow-hidden`} aria-labelledby="alt-template-title">
-        <div className={`${cardHeader} flex flex-wrap items-center justify-between gap-2`}>
-          <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
-            <h2 id="alt-template-title" className={cardTitle}>Alt-text template</h2>
-          </div>
-          <TypeTabs active={contentType} onSelect={selectContentType} />
+      <section className={card} aria-labelledby="alt-template-title">
+        <div className="px-4 pt-3.5">
+          <h2 id="alt-template-title" className={cardTitle}>Alt-text template for product images</h2>
         </div>
 
         {/* The card header names this thing once. A description paragraph under it repeated that
             in longer words and read as a second heading, so it is gone — what a placeholder does
             is explained where placeholders are, on the chips themselves. */}
-        <div className="px-3.5 py-3">
+        <div className="px-4 pb-4 pt-3">
           <div>
-            <label htmlFor="alt-template" className="block text-[12px] font-semibold text-surface-800">
+            <label htmlFor="alt-template" className={`block ${sectionTitle}`}>
               Template
             </label>
             <textarea
@@ -194,35 +152,35 @@ export default function AltTextTemplateBuilder() {
               onChange={(event) => update({ template: event.target.value })}
               aria-invalid={templateIssue ? true : undefined}
               aria-describedby={templateIssue ? 'alt-template-error' : 'alt-template-hint'}
-              className={`mt-1 w-full resize-y rounded-md border bg-surface-50 px-2.5 py-1.5 font-mono text-[12px] leading-[1.5] text-surface-900 outline-none transition-colors focus:bg-surface-0 focus:ring-2 ${
+              className={`mt-1 w-full resize-y rounded-lg border bg-surface-50 px-2.5 py-1.5 font-mono text-[12px] leading-[1.5] text-surface-900 outline-none transition-colors focus:bg-surface-0 focus:ring-2 ${
                 templateIssue
-                  ? 'border-critical-300 focus:border-critical-500 focus:ring-critical-100'
+                  ? 'border-viz-critical/50 focus:border-viz-critical focus:ring-viz-critical/20'
                   : 'border-surface-200 focus:border-brand-400 focus:ring-brand-100'
               }`}
             />
             {templateIssue ? (
-              <p id="alt-template-error" className="mt-1 flex items-start gap-1 text-[11px] font-medium text-critical-700">
+              <p id="alt-template-error" className="mt-1 flex items-start gap-1 text-[11px] font-medium text-viz-critical-ink">
                 <AlertCircle size={11} className="mt-0.5 flex-shrink-0" aria-hidden="true" />
                 {templateIssue}
               </p>
             ) : (
-              <p id="alt-template-hint" className="mt-1 text-[10.5px] text-surface-400">
+              <p id="alt-template-hint" className="mt-1 text-[11px] text-surface-500">
                 Mix plain text with placeholders — for example <span className="font-mono">{'{{product_title}} by {{vendor}}'}</span>.
               </p>
             )}
           </div>
 
           <div className="mt-2.5">
-            <p className="text-[12px] font-semibold text-surface-800">Available fields</p>
+            <p className={sectionTitle}>Available fields</p>
             <div className="mt-1 flex flex-wrap gap-1">
-              {PLACEHOLDERS[contentType].map((placeholder) => (
+              {PLACEHOLDERS.map((placeholder) => (
                 <button
                   key={placeholder.key}
                   type="button"
                   onClick={() => insertPlaceholder(placeholder.key)}
                   title={`${placeholder.hint} — inserts {{${placeholder.key}}}`}
                   aria-label={`Insert ${placeholder.label} placeholder`}
-                  className="cursor-pointer rounded border border-surface-200 bg-surface-0 px-1.5 py-0.5 text-[11px] font-medium text-surface-700 transition-colors hover:border-brand-200 hover:bg-brand-50 hover:text-brand-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+                  className="cursor-pointer rounded-md border border-surface-200 bg-surface-0 px-1.5 py-0.5 text-[11px] font-medium text-surface-700 transition-colors hover:border-brand-200 hover:bg-brand-50 hover:text-brand-700 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
                 >
                   {placeholder.label}
                 </button>
@@ -230,9 +188,9 @@ export default function AltTextTemplateBuilder() {
             </div>
           </div>
 
-          <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
             <div>
-              <label htmlFor="alt-character-limit" className="block text-[12px] font-semibold text-surface-800">
+              <label htmlFor="alt-character-limit" className={`block ${sectionTitle}`}>
                 Character limit
               </label>
               <input
@@ -245,26 +203,26 @@ export default function AltTextTemplateBuilder() {
                 onChange={(event) => update({ characterLimit: Number.parseInt(event.target.value, 10) || 0 })}
                 aria-invalid={limitIssue ? true : undefined}
                 aria-describedby={limitIssue ? 'alt-character-limit-error' : undefined}
-                className={`mt-1 w-full rounded-md border bg-surface-0 px-2.5 py-1.5 text-[12.5px] text-surface-900 outline-none transition-colors focus:ring-2 ${
+                className={`mt-1 w-full rounded-lg border bg-surface-0 px-2.5 py-1.5 text-[12px] text-surface-900 outline-none transition-colors focus:ring-2 ${
                   limitIssue
-                    ? 'border-critical-300 focus:border-critical-500 focus:ring-critical-100'
+                    ? 'border-viz-critical/50 focus:border-viz-critical focus:ring-viz-critical/20'
                     : 'border-surface-200 focus:border-brand-400 focus:ring-brand-100'
                 }`}
               />
               {limitIssue && (
-                <p id="alt-character-limit-error" className="mt-1 text-[11px] font-medium text-critical-700">{limitIssue}</p>
+                <p id="alt-character-limit-error" className="mt-1 text-[11px] font-medium text-viz-critical-ink">{limitIssue}</p>
               )}
             </div>
 
             <div>
-              <label htmlFor="alt-auto-format" className="block text-[12px] font-semibold text-surface-800">
+              <label htmlFor="alt-auto-format" className={`block ${sectionTitle}`}>
                 Auto format
               </label>
               <select
                 id="alt-auto-format"
                 value={current.autoFormat}
                 onChange={(event) => update({ autoFormat: event.target.value as AutoFormat })}
-                className="mt-1 w-full cursor-pointer rounded-md border border-surface-200 bg-surface-0 px-2 py-1.5 text-[12.5px] text-surface-900 outline-none transition-colors focus:border-brand-400 focus:ring-2 focus:ring-brand-100"
+                className="mt-1 w-full cursor-pointer rounded-lg border border-surface-200 bg-surface-0 px-2 py-1.5 text-[12px] text-surface-900 outline-none transition-colors focus:border-brand-400 focus:ring-2 focus:ring-brand-100"
               >
                 {AUTO_FORMATS.map((format) => (
                   <option key={format} value={format}>{AUTO_FORMAT_LABELS[format]}</option>
@@ -296,7 +254,7 @@ export default function AltTextTemplateBuilder() {
 
             {/* Disabled, with the reason stated. A toggle the merchant could switch on that quietly
                 did nothing would be worse than not offering it. */}
-            <div className="flex items-start gap-2 rounded-md border border-surface-200 bg-surface-50 px-2 py-1.5">
+            <div className="flex items-start gap-2 rounded-lg border border-surface-200 bg-surface-50 px-2.5 py-1.5">
               <input
                 type="checkbox"
                 checked={false}
@@ -319,13 +277,13 @@ export default function AltTextTemplateBuilder() {
             </div>
           </div>
 
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-surface-100 pt-2.5">
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-surface-200 pt-3">
             <p className="text-[10.5px] leading-[1.4] text-surface-500">
               Saving does not change your store.
             </p>
             <div className="flex items-center gap-2">
               {justSaved && !saving && (
-                <span role="status" className="inline-flex items-center gap-1 text-[11px] font-medium text-success-700">
+                <span role="status" className="inline-flex items-center gap-1 text-[11px] font-medium text-viz-good-ink">
                   <Check size={12} aria-hidden="true" />
                   Template saved
                 </span>

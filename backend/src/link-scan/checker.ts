@@ -57,6 +57,8 @@ export interface CheckResult extends Classified {
 export interface LoadedDocument extends CheckResult {
   /** The document, only for a 2xx answer of the kind asked for. */
   body: string | null;
+  /** The Content-Type of the final response, or null when none arrived or none was stated. */
+  contentType: string | null;
 }
 
 type Raw =
@@ -220,5 +222,9 @@ export async function probe(url: string, options: RequestOptions): Promise<Check
 export async function load(url: string, kind: 'html' | 'xml', options: RequestOptions): Promise<LoadedDocument> {
   const raw = await attempt('GET', url, options, kind);
   const result = judge(raw, url, options);
-  return { ...result, body: raw.kind === 'response' && result.outcome !== 'unverified' ? raw.body : null };
+  return {
+    ...result,
+    body: raw.kind === 'response' && result.outcome !== 'unverified' ? raw.body : null,
+    contentType: raw.kind === 'response' ? raw.contentType : null,
+  };
 }

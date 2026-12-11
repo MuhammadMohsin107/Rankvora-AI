@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { scrollChaining } from '../../lib/scrollChaining';
-import { BarChart3, ChevronRight, Loader2 } from 'lucide-react';
+import { ChevronRight, Loader2 } from 'lucide-react';
 import {
   fetchAnalyticsPerformance,
   fetchAnalyticsProperties,
@@ -17,6 +17,7 @@ import { ApiError } from '../../lib/api';
 import { ReportWindowPicker } from '../workflows/ReportWindowPicker';
 import { Button, StatusBadge } from '../workflows/WorkflowPrimitives';
 import Banner from '../polaris/Banner';
+import Panel from '../dashboard/Panel';
 
 /**
  * ─── Google Analytics 4 connector ────────────────────────────────────
@@ -37,6 +38,9 @@ import Banner from '../polaris/Banner';
  *                           another company's traffic as this store's.
  *   connected + property    Real numbers.
  */
+
+const TITLE = 'Google Analytics';
+const SUBTITLE = 'Sessions, landing pages and channels from GA4.';
 
 function formatPercent(fraction: number): string {
   return `${(fraction * 100).toFixed(1)}%`;
@@ -226,34 +230,29 @@ export default function GoogleAnalyticsCard({ onHealthChange }: GoogleAnalyticsC
 
   if (state === 'loading' && !status) {
     return (
-      <article className="rounded-lg border border-surface-200 bg-surface-0 p-3">
-        <div className="flex items-center gap-2 text-[12px] text-surface-500">
+      <Panel title={TITLE} subtitle={SUBTITLE} className="h-full">
+        <div className="flex items-center gap-2 px-4 pb-4 pt-3 text-[12px] text-surface-500">
           <Loader2 size={14} className="animate-spin motion-reduce:animate-none" />
           Checking Google Analytics…
         </div>
-      </article>
+      </Panel>
     );
   }
 
   const usable = Boolean(status?.connected && status.scopeGranted);
 
   return (
-    <article className="flex h-full flex-col rounded-lg border border-surface-200 bg-surface-0 p-3">
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="flex min-w-0 gap-2.5">
-          <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg bg-surface-100 text-surface-700">
-            <BarChart3 size={17} aria-hidden="true" />
-          </span>
-          <h3 className="min-w-0 self-center text-[12.5px] font-bold text-surface-950">Google Analytics</h3>
-        </div>
-
-        {/* Was a green "Connected" for any grant carrying the Analytics scope — before a property was
-            chosen or a single number read. The verdict says "Working" only once Google answered a read. */}
-        {health && <StatusBadge label={health.badge.label} tone={health.badge.tone} />}
-      </div>
-
+    <Panel
+      title={TITLE}
+      subtitle={SUBTITLE}
+      // Was a green "Connected" for any grant carrying the Analytics scope — before a property was
+      // chosen or a single number read. The verdict says "Working" only once Google answered a read.
+      actions={health ? <StatusBadge label={health.badge.label} tone={health.badge.tone} /> : undefined}
+      className="h-full"
+    >
+      <div className="@container/connector flex flex-1 flex-col gap-2.5 px-4 pb-4 pt-3">
       {state === 'error' && (
-        <div className="mt-2">
+        <div>
           <Banner tone="critical">
             <s-text>{loadError}</s-text>
             <Button slot="secondary-actions" variant="secondary" onClick={() => void load()}>Retry</Button>
@@ -262,21 +261,21 @@ export default function GoogleAnalyticsCard({ onHealthChange }: GoogleAnalyticsC
       )}
 
       {error && (
-        <div className="mt-2">
+        <div>
           <Banner tone="critical"><s-text>{error}</s-text></Banner>
         </div>
       )}
 
       {/* ── Not configured: an operator problem, not a merchant one ─── */}
       {status && !status.configured && (
-        <p className="mt-2 rounded-md bg-surface-50 px-2.5 py-2 text-[11.5px] leading-[1.4] text-surface-600">
+        <p className="rounded-lg border border-surface-200 px-2.5 py-2 text-[11.5px] leading-[1.45] text-surface-600">
           Google sign-in is not configured on this server.
         </p>
       )}
 
       {/* ── Configured, no Google connection at all ───────────────── */}
       {status?.configured && !status.connected && (
-        <div className="mt-2.5 border-t border-surface-100 pt-2.5">
+        <div>
           <p className="text-[11.5px] leading-[1.4] text-surface-500">
             Read-only access. Rankvora AI cannot change anything in Google Analytics.
           </p>
@@ -290,8 +289,8 @@ export default function GoogleAnalyticsCard({ onHealthChange }: GoogleAnalyticsC
 
       {/* ── Connected, but the grant predates Analytics support ───── */}
       {status?.connected && !status.scopeGranted && (
-        <div className="mt-2.5 border-t border-surface-100 pt-2.5">
-          <p className="rounded-md border border-warning-100 bg-warning-50 px-2.5 py-2 text-[11.5px] leading-[1.4] text-warning-800">
+        <div>
+          <p className="rounded-lg border border-viz-high/25 bg-viz-high/10 px-2.5 py-2 text-[11.5px] leading-[1.45] text-surface-800">
             {/* Not an error. The connection works — it just was not granted Analytics access, and
                 Google only issues scopes on fresh consent, so the fix is a reconnect. */}
             This connection lacks Analytics access. Reconnect to grant it.
@@ -306,7 +305,7 @@ export default function GoogleAnalyticsCard({ onHealthChange }: GoogleAnalyticsC
 
       {/* ── Connected, no property chosen ─────────────────────────── */}
       {usable && !status?.propertyId && (
-        <div className="mt-2.5 border-t border-surface-100 pt-2.5">
+        <div>
           {/* Named as the outstanding STEP, not as a heading over a list. The previous wording sat
               above rows that looked exactly like the read-only fields elsewhere on this page, so
               the badge said "Setup incomplete" while the screen appeared to be reporting a property
@@ -346,7 +345,7 @@ export default function GoogleAnalyticsCard({ onHealthChange }: GoogleAnalyticsC
                     type="button"
                     onClick={() => void handleSelectProperty(property.propertyId)}
                     disabled={busy}
-                    className="group flex w-full cursor-pointer items-center gap-2.5 rounded-md border border-surface-200 bg-surface-0 px-2.5 py-2 text-left transition-colors hover:border-brand-300 hover:bg-brand-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 disabled:cursor-not-allowed disabled:opacity-60"
+                    className="group flex w-full cursor-pointer items-center gap-2.5 rounded-lg border border-surface-200 bg-surface-0 px-2.5 py-2 text-left transition-colors hover:border-brand-300 hover:bg-brand-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 disabled:cursor-not-allowed disabled:opacity-60"
                   >
                     {/* A radio, so the row reads as one of several choices rather than as a field
                         stating a value. */}
@@ -381,7 +380,7 @@ export default function GoogleAnalyticsCard({ onHealthChange }: GoogleAnalyticsC
       {/* `flex-1 flex-col`, matching Search Console: the pair is equal height now, so this card's
           Refresh has to sit on the same floor as its neighbour's rather than floating mid-card. */}
       {usable && status?.propertyId && (
-        <div className="mt-2.5 flex flex-1 flex-col border-t border-surface-100 pt-2.5">
+        <div className="flex flex-1 flex-col">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-surface-700">properties/{status.propertyId}</p>
             <div className="flex flex-shrink-0 items-center gap-1.5">
@@ -398,19 +397,19 @@ export default function GoogleAnalyticsCard({ onHealthChange }: GoogleAnalyticsC
 
           {performance ? (
             <>
-              {/* One row from `sm`, matching Search Console beside it — the two cards sit side by
+              {/* One row wherever the card is wide enough, matching Search Console beside it — the two cards sit side by
                   side and their headline rows have to line up. Same truncation rule: a wrapped
                   label would push its tile taller than its neighbours. */}
-              <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <div className="mt-2 grid grid-cols-2 gap-2 @sm/connector:grid-cols-4">
                 {[
                   { label: 'Sessions', value: performance.totals.sessions.toLocaleString() },
                   { label: 'Engaged', value: performance.totals.engagedSessions.toLocaleString() },
                   { label: 'Engagement', value: formatPercent(performance.totals.engagementRate) },
                   { label: 'Conversions', value: performance.totals.conversions.toLocaleString() },
                 ].map((tile) => (
-                  <div key={tile.label} className="min-w-0 rounded-md bg-surface-50 px-2.5 py-1.5">
-                    <p className="truncate text-[10px] font-bold uppercase tracking-[0.1em] text-surface-500" title={tile.label}>{tile.label}</p>
-                    <p className="mt-0.5 truncate text-[14px] font-semibold tabular-nums text-surface-900">{tile.value}</p>
+                  <div key={tile.label} className="min-w-0 rounded-lg border border-surface-200 px-2.5 py-2">
+                    <p className="truncate text-[11px] font-medium text-surface-600" title={tile.label}>{tile.label}</p>
+                    <p className="mt-1 truncate text-[18px] font-semibold leading-none tracking-[-0.02em] tabular-nums text-surface-950">{tile.value}</p>
                   </div>
                 ))}
               </div>
@@ -419,7 +418,7 @@ export default function GoogleAnalyticsCard({ onHealthChange }: GoogleAnalyticsC
                 // A real zero, said plainly — and for GA4 the likeliest cause is worth naming,
                 // because a property with no tag on the storefront stays empty forever and looks
                 // exactly like a broken connection.
-                <p className="mt-2 rounded-md bg-surface-50 px-2.5 py-2 text-[11.5px] leading-[1.4] text-surface-600">
+                <p className="mt-2 rounded-lg border border-surface-200 px-2.5 py-2 text-[11.5px] leading-[1.45] text-surface-600">
                   No sessions in this period. Check the GA4 tag is installed on your storefront.
                 </p>
               )}
@@ -429,12 +428,12 @@ export default function GoogleAnalyticsCard({ onHealthChange }: GoogleAnalyticsC
                   later, and slicing to five threw away rows the request had already paid for.
                   Capping the box rather than the data keeps the card's height stable. */}
               {performance.topLandingPages.length > 0 && (
-                <div className="mt-2.5">
+                <div className="mt-3">
                   <div className="flex items-baseline justify-between gap-2">
-                    <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-surface-500">Top landing pages</p>
-                    <p className="text-[10.5px] tabular-nums text-surface-400">{performance.topLandingPages.length} returned</p>
+                    <p className="text-[12px] font-semibold text-surface-900">Top landing pages</p>
+                    <p className="text-[11px] tabular-nums text-surface-500">{performance.topLandingPages.length} returned</p>
                   </div>
-                  <ul ref={scrollChaining} className="mt-1 max-h-44 overflow-y-auto divide-y divide-surface-100 pr-0.5">
+                  <ul ref={scrollChaining} className="mt-1 max-h-44 overflow-y-auto divide-y divide-surface-200/60 pr-0.5">
                     {performance.topLandingPages.map((row) => (
                       <li key={row.key} className="flex items-center justify-between gap-2 py-1">
                         {/* '(not set)' is GA4's own label for a row it could not attribute — shown
@@ -450,12 +449,12 @@ export default function GoogleAnalyticsCard({ onHealthChange }: GoogleAnalyticsC
               )}
 
               {performance.topChannels.length > 0 && (
-                <div className="mt-2.5">
+                <div className="mt-3">
                   <div className="flex items-baseline justify-between gap-2">
-                    <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-surface-500">Channels</p>
-                    <p className="text-[10.5px] tabular-nums text-surface-400">{performance.topChannels.length} returned</p>
+                    <p className="text-[12px] font-semibold text-surface-900">Channels</p>
+                    <p className="text-[11px] tabular-nums text-surface-500">{performance.topChannels.length} returned</p>
                   </div>
-                  <ul ref={scrollChaining} className="mt-1 max-h-36 overflow-y-auto divide-y divide-surface-100 pr-0.5">
+                  <ul ref={scrollChaining} className="mt-1 max-h-36 overflow-y-auto divide-y divide-surface-200/60 pr-0.5">
                     {performance.topChannels.map((row) => (
                       <li key={row.key} className="flex items-center justify-between gap-2 py-1">
                         <span className="min-w-0 truncate text-[12px] text-surface-800" title={row.key || '(not set)'}>{row.key || '(not set)'}</span>
@@ -472,7 +471,7 @@ export default function GoogleAnalyticsCard({ onHealthChange }: GoogleAnalyticsC
             <p className="mt-2 text-[11.5px] text-surface-500">Loading Analytics performance…</p>
           )}
 
-          <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-surface-100 pt-2">
+          <div className="mt-auto flex flex-wrap items-center gap-2 pt-3">
             {/* The same action either way — it re-reads live data from Google. Named for what it is
                 worth doing right now, so the test read the verdict asks for is a button that exists
                 rather than an instruction pointing at nothing.
@@ -489,10 +488,11 @@ export default function GoogleAnalyticsCard({ onHealthChange }: GoogleAnalyticsC
       {/* Google refused the last read — revoked access, or the property is gone. Surfaced because
           the alternative is a card that says "Connected" beside no data and explains nothing. */}
       {status?.lastError && (
-        <p className="mt-2 rounded-md border border-warning-100 bg-warning-50 px-2.5 py-2 text-[11.5px] leading-[1.4] text-warning-800">
+        <p className="rounded-lg border border-viz-high/25 bg-viz-high/10 px-2.5 py-2 text-[11.5px] leading-[1.45] text-surface-800">
           {status.lastError}
         </p>
       )}
-    </article>
+      </div>
+    </Panel>
   );
 }

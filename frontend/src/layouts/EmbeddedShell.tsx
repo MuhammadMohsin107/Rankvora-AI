@@ -3,6 +3,7 @@ import { useLocation } from 'react-router-dom';
 import AnalysisBanner from '../components/audit/AnalysisBanner';
 import { CATALOG_KIND_LIST } from '../data/catalogKinds';
 import { pillarList, pillarRoutes } from '../data/pillarMeta';
+import { TOOL_PAGES } from '../data/toolPages';
 
 /**
  * ─── The app's frame inside the Shopify admin ────────────────────────
@@ -31,7 +32,9 @@ interface NavLinkItem {
 const NAV_LINKS: NavLinkItem[] = [
   ...pillarList.map((pillar) => ({ to: pillarRoutes[pillar.key], label: pillar.label })),
   ...CATALOG_KIND_LIST.map((config) => ({ to: config.listPath, label: config.navLabel })),
+  ...TOOL_PAGES.map(({ to, label }) => ({ to, label })),
   { to: '/integrations', label: 'Integrations' },
+  { to: '/help', label: 'Help' },
 ];
 
 export default function EmbeddedShell({ children }: { children: ReactNode }) {

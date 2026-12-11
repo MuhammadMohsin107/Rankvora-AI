@@ -194,12 +194,14 @@ function PanelBody({ onClose, initialProductId, onImageAdded }: {
       >
         {/* Header */}
         <div className="flex items-start justify-between gap-3 border-b border-surface-200 px-4 py-3">
-          <div className="min-w-0">
-            <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-surface-500">Media richness</p>
-            <h2 id="missing-images-title" className="mt-0.5 flex items-center gap-2 text-[16px] font-semibold tracking-tight text-surface-950">
-              <ImagePlus size={17} className="text-brand-600" aria-hidden="true" />
-              Add product images
-            </h2>
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-700" aria-hidden="true">
+              <ImagePlus size={16} />
+            </span>
+            <div className="min-w-0">
+              <h2 id="missing-images-title" className="text-[14px] font-semibold tracking-[-0.01em] text-surface-950">Add product images</h2>
+              <p className="text-[11px] text-surface-500">Media richness</p>
+            </div>
           </div>
           <button
             ref={closeRef}
@@ -268,10 +270,10 @@ function PanelBody({ onClose, initialProductId, onImageAdded }: {
 
               {listState === 'ready' && products.length === 0 && (
                 <div className="px-4 py-10 text-center">
-                  <span className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-success-50 text-success-600 ring-1 ring-inset ring-success-100">
+                  <span className="mx-auto flex h-9 w-9 items-center justify-center rounded-lg bg-viz-good/10 text-viz-good-ink">
                     <CheckCircle2 size={18} aria-hidden="true" />
                   </span>
-                  <p className="mt-2.5 text-[13px] font-semibold text-surface-900">
+                  <p className="mt-2.5 text-[13px] font-semibold text-surface-950">
                     {query ? `No match for “${query}”` : scanned === 0 ? 'No products yet' : 'Every product has an image'}
                   </p>
                   <p className="mx-auto mt-1 max-w-[16rem] text-[11.5px] leading-[1.5] text-surface-500">
@@ -304,7 +306,7 @@ function PanelBody({ onClose, initialProductId, onImageAdded }: {
                             {isDone ? <CheckCircle2 size={17} className="text-success-600" /> : <ImageOff size={16} />}
                           </span>
                           <span className="min-w-0 flex-1">
-                            <span className="block truncate text-[12.5px] font-semibold text-surface-900">{product.title}</span>
+                            <span className="block truncate text-[12px] font-semibold text-surface-900">{product.title}</span>
                             <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[11px] text-surface-500">
                               {isDone
                                 ? <span className="font-semibold text-success-700">Image added</span>
@@ -334,7 +336,7 @@ function PanelBody({ onClose, initialProductId, onImageAdded }: {
             </div>
 
             {doneCount > 0 && (
-              <p className="border-t border-surface-200 bg-success-50 px-3 py-1.5 text-[11.5px] font-medium text-success-800">
+              <p className="border-t border-surface-200 bg-success-50 px-3 py-1.5 text-[11.5px] font-medium text-success-700">
                 {doneCount} {doneCount === 1 ? 'product has' : 'products have'} a new image
               </p>
             )}
@@ -344,8 +346,8 @@ function PanelBody({ onClose, initialProductId, onImageAdded }: {
           <section className={`min-h-0 overflow-y-auto md:block ${showingList ? 'hidden' : 'block'}`} aria-label="Add an image" ref={scrollChaining}>
             {selectedId === null && (
               <div className="flex h-full min-h-[18rem] flex-col items-center justify-center px-6 py-10 text-center">
-                <span className="flex h-12 w-12 items-center justify-center rounded-full bg-surface-100 text-surface-400"><Package size={22} aria-hidden="true" /></span>
-                <p className="mt-3 text-[14px] font-semibold text-surface-900">Choose a product</p>
+                <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-surface-100 text-surface-600"><Package size={18} aria-hidden="true" /></span>
+                <p className="mt-2.5 text-[13px] font-semibold text-surface-950">Choose a product</p>
               </div>
             )}
 
@@ -360,7 +362,7 @@ function PanelBody({ onClose, initialProductId, onImageAdded }: {
                   <div className="space-y-3" aria-busy="true" aria-label="Reading the product from Shopify">
                     <div className="skeleton h-6 w-2/3" />
                     <div className="skeleton h-4 w-1/3" />
-                    <div className="skeleton h-56 rounded-xl" />
+                    <div className="skeleton h-56 rounded-lg" />
                   </div>
                 )}
 
@@ -376,11 +378,11 @@ function PanelBody({ onClose, initialProductId, onImageAdded }: {
                 {subjectState === 'ready' && subject && capabilities && (
                   <>
                     <header>
-                      <h3 className="text-[16px] font-semibold leading-snug tracking-tight text-surface-950">{subject.title}</h3>
+                      <h3 className="text-[14px] font-semibold leading-snug tracking-[-0.01em] text-surface-950">{subject.title}</h3>
                       <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[11.5px] text-surface-500">
                         {subject.status && <span className="meta-chip">{STATUS_LABEL[subject.status] ?? subject.status}</span>}
                         <span className="meta-chip">Shopify id <span className="font-mono text-surface-800">{subject.id}</span></span>
-                        <span className={`meta-chip ${subject.images.length === 0 ? '!border-warning-200 !bg-warning-50 !text-warning-800' : ''}`}>
+                        <span className={`meta-chip ${subject.images.length === 0 ? '!border-warning-100 !bg-warning-50 !text-warning-700' : ''}`}>
                           {subject.images.length === 0 ? 'No images yet' : `${subject.images.length}${subject.moreImages ? '+' : ''} ${subject.images.length === 1 ? 'image' : 'images'} already`}
                         </span>
                       </p>
@@ -405,7 +407,7 @@ function PanelBody({ onClose, initialProductId, onImageAdded }: {
                           aria-selected={tab === id}
                           disabled={busy && tab !== id}
                           onClick={() => setTab(id)}
-                          className={`inline-flex items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-[12.5px] font-semibold transition-colors disabled:opacity-50 ${
+                          className={`inline-flex items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-[12px] font-semibold transition-colors disabled:opacity-50 ${
                             tab === id ? 'bg-surface-0 text-surface-950 shadow-sm ring-1 ring-surface-200' : 'text-surface-600 hover:text-surface-900'
                           }`}
                         >
@@ -426,7 +428,7 @@ function PanelBody({ onClose, initialProductId, onImageAdded }: {
                 )}
 
                 {subjectState === 'ready' && subject && !capabilities && !capabilityError && (
-                  <div className="skeleton h-40 rounded-xl" aria-busy="true" />
+                  <div className="skeleton h-40 rounded-lg" aria-busy="true" />
                 )}
               </div>
             )}

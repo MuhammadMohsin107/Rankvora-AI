@@ -354,6 +354,7 @@ describe('the merchant’s order of pillars', () => {
 describe('the business context in an AI draft', () => {
   it('adds nothing for a store that answered nothing, so its prompt is unchanged', () => {
     assert.deepEqual(businessContextLines(undefined), []);
+    assert.deepEqual(businessContextLines({ brandName: null, industries: [], sells: null, contentLanguage: null, targetKeywords: [] }), []);
     assert.deepEqual(businessContextLines({ brandName: null, industries: [], sells: null, contentLanguage: null }), []);
   });
 

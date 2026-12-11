@@ -133,6 +133,7 @@ Rules you must not break:
 - REWRITE, DO NOT PAD. Appending the shop name, a separator and a suffix to the existing value is not a rewrite: "Gift Card" must not become "Gift Card | Acme Store". Every word you add has to describe THIS resource — what it is, what it is for, who it suits — using only the supplied context. If the only way you can reach the character range is boilerplate, return the best short description you can instead.
 - READ ITS OWN COPY FIRST. Keep the meaning and the important specifics it states — what the item is, what it is made of or contains, what it is for, who it suits, and the terms a shopper would search for. Do not change what is being sold or claimed.
 - No keyword stuffing: use each search term at most once, and write a sentence a person would want to read.
+- Where the message lists the merchant's target search terms, work one in only if it truthfully describes THAT resource, going by its own copy and facts. Most terms will not fit a given resource: leave them out. Never claim something because a term suggests it.
 - No generic copy that would fit any store ("high quality products at great prices", "shop now for the best"). If a sentence would be equally true of another product, rewrite it about this one.
 - "reason" is one short sentence saying what you changed and why, for a merchant to read while approving.
 

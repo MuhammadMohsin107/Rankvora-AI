@@ -1,26 +1,29 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { scrollChaining } from '../../lib/scrollChaining';
-import {
-  AlertOctagon,
-  AlertTriangle,
-  ArrowRight,
-  ChevronRight,
-  FileSearch,
-  Flag,
-  type LucideIcon,
-} from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { ArrowRight, CheckCircle2, Gauge, LayoutGrid, ListChecks, OctagonAlert, TriangleAlert, type LucideIcon } from 'lucide-react';
 import AppPage from '../polaris/AppPage';
-import Badge, { type BadgeTone } from '../polaris/Badge';
-import PillarKpiCard, { type KpiAccent } from './PillarKpiCard';
-import PillarScoreRing from './PillarScoreRing';
-import { PillarDashboardEmpty, PillarDashboardError, PillarDashboardSkeleton, SeedDataNotice } from './PillarDashboardState';
-import { fetchPillarDashboard, isNoAuditError, type PillarDashboardData } from '../../data/pillars/pillarDashboard.repository';
-import type { PillarKey } from '../../data/dashboard/dashboard.types';
-import { useAuditCompletion, useAuditRun } from '../../data/useAuditRun';
-import Button from '../../components/polaris/Button';
-import Tabs, { type TabItem } from '../ui/Tabs';
+import Badge from '../polaris/Badge';
+import Button from '../polaris/Button';
+import Panel from '../dashboard/Panel';
+import ScoreGauge, { ScoreBandLegend } from '../dashboard/ScoreGauge';
+import ScoreRing from '../dashboard/ScoreRing';
+import StatTile from '../dashboard/StatTile';
+import { plural } from '../dashboard/format';
+import { SCORE_TARGET, cardClass, severityOrder, severityTone, statusBadgeTone, statusTone } from '../dashboard/scoreTone';
 import SeverityBar from '../ui/SeverityBar';
+import Tabs, { type TabItem } from '../ui/Tabs';
+import { PillarDashboardEmpty, PillarDashboardError, PillarDashboardSkeleton, SeedDataNotice } from './PillarDashboardState';
+import {
+  fetchPillarDashboard,
+  isNoAuditError,
+  type PillarArea,
+  type PillarDashboardData,
+  type PillarIssue,
+} from '../../data/pillars/pillarDashboard.repository';
+import type { PillarKey, Severity } from '../../data/dashboard/dashboard.types';
+import { useAuditCompletion, useAuditRun } from '../../data/useAuditRun';
+import { pillarMeta, scoreToStatus } from '../../data/pillarMeta';
+import { scrollChaining } from '../../lib/scrollChaining';
 
 /**
  * ─── The pillar dashboard ────────────────────────────────────────────
@@ -28,12 +31,14 @@ import SeverityBar from '../ui/SeverityBar';
  *
  * /seo, /content, /speed, /cro and /ai-discovery were five separate 400-line files describing the
  * same page: the same header band, the same four KPIs, the same area grid, the same priority list.
- * They had drifted apart in every detail that was not load-bearing — 3 columns here and 4 there,
- * `rounded-xl` here and `rounded-2xl` there, a 104px score ring beside a 96px one — because a
- * change made on one page had no way to reach the other four.
+ * They had drifted apart in every detail that was not load-bearing, because a change made on one page
+ * had no way to reach the other four.
  *
  * A pillar now supplies only what genuinely differs: its key, its name and its icon.
  * Everything structural lives here, so the five pages cannot disagree again.
+ *
+ * It is drawn with the main Dashboard's pieces (components/dashboard): the score gauge and number
+ * tiles, one card per area, and the titled panels, laid out by the width of the column.
  *
  * DATA IS UNCHANGED. This calls the same fetchPillarDashboard(pillar) each page already called,
  * renders only what the API returns, and keeps the three real states — a store with no audit gets
@@ -43,12 +48,12 @@ import SeverityBar from '../ui/SeverityBar';
 export interface PillarDashboardProps {
   /** Which pillar to load. The only argument the data layer needs. */
   pillar: PillarKey;
-  /** Display name, used in the title, the states and the health card. */
+  /** Display name, used in the title, the states and the score card. */
   title: string;
-  /** Pillar mark shown beside the title. */
+  /** Pillar mark, shown when there is no audit yet. */
   icon: LucideIcon;
-  /** Optional per-pillar KPI icons. The labels are fixed; only the glyphs vary. */
-  kpiIcons?: Record<string, { icon: LucideIcon; accent: KpiAccent }>;
+  /** A page's own glyph for a number tile, by its label. The tint follows what the figure means. */
+  kpiIcons?: Record<string, { icon: LucideIcon; accent?: string }>;
   /**
    * Panels a single pillar adds below the shared layout, for data that does not come from the
    * audit at all.
@@ -58,129 +63,209 @@ export interface PillarDashboardProps {
    * depend on an audit having run, and hiding them behind "no audit yet" would tell a merchant
    * there is nothing to see when there is.
    */
-  extraPanels?: React.ReactNode;
+  extraPanels?: ReactNode;
 }
 
-type IssueSeverity = 'critical' | 'high' | 'medium' | 'low';
 type LoadState = 'loading' | 'ready' | 'empty' | 'error';
+type IssueFilter = 'all' | Severity;
 
-/** Shared thresholds: ≥85 Excellent · 70-84 Good · 50-69 Needs Work · <50 Critical. */
-const statusLabel = (score: number) =>
-  score >= 85 ? 'Excellent' : score >= 70 ? 'Good' : score >= 50 ? 'Needs Work' : 'Critical';
-
-// Full class strings so Tailwind sees them at build time.
-// The score's verdict, as a Polaris badge. A label that is none of these (such as "Not measured") is neutral.
-const labelBadgeTone: Record<string, BadgeTone> = {
-  Excellent: 'success',
-  Good: 'info',
-  'Needs Work': 'warning',
-  Critical: 'critical',
+/** The line under the page title: what the page is for. */
+const descriptions: Record<PillarKey, string> = {
+  seo: 'How well search engines can read and index your store, and what to fix first.',
+  content: 'How complete and original your product, collection and blog content is, and what to fix first.',
+  speed: 'How fast your store loads, and what to fix first.',
+  cro: 'How well your store turns visitors into buyers, and what to fix first.',
+  'ai-discovery': 'Whether AI assistants and shopping agents can find and use your store, and what to fix first.',
 };
 
-const statusBar: Record<string, string> = {
-  Excellent: 'bg-success-500',
-  Good: 'bg-info-500',
-  'Needs Work': 'bg-warning-500',
-  Critical: 'bg-critical-500',
+const severityRowLabel: Record<Severity, string> = {
+  critical: 'Critical issues',
+  high: 'High priority',
+  medium: 'Medium priority',
+  low: 'Low priority',
 };
 
-const severityRank: Record<IssueSeverity, number> = { critical: 0, high: 1, medium: 2, low: 3 };
+/** The same words the main dashboard uses for the same score (data/pillarMeta.ts). */
+const statusOf = (score: number | null) =>
+  score === null ? ({ status: 'not-measured', statusLabel: 'Not measured' } as const) : scoreToStatus(score);
 
-const severityBadge: Record<IssueSeverity, string> = {
-  critical: 'bg-critical-50 text-critical-700 border border-critical-100',
-  high: 'bg-warning-50 text-warning-700 border border-warning-100',
-  medium: 'bg-surface-100 text-surface-600 border border-surface-200',
-  low: 'bg-surface-100 text-surface-500 border border-surface-200',
-};
-
-const defaultKpiIcons: Record<string, { icon: LucideIcon; accent: KpiAccent }> = {
-  'Open Issues': { icon: AlertTriangle, accent: 'warning' },
-  'Critical Issues': { icon: AlertOctagon, accent: 'critical' },
-  'High Priority': { icon: Flag, accent: 'warning' },
-  'Areas Measured': { icon: FileSearch, accent: 'info' },
-};
-
-type IssueFilter = 'all' | IssueSeverity;
-
-/**
- * Severity filter for this pillar's own Priority Issues — the same chip pattern the main
- * dashboard's issue list uses, scoped to one pillar's counts (`data.counts`) so it never needs to
- * recompute what the KPI cards above already show.
- */
-function SeverityChips({ counts, total, active, onChange }: {
-  counts: { critical: number; high: number; medium: number; low: number };
-  total: number;
-  active: IssueFilter;
-  onChange: (next: IssueFilter) => void;
-}) {
-  const items: TabItem<IssueFilter>[] = [
-    { id: 'all', label: 'All', count: total },
-    { id: 'critical', label: 'Critical', count: counts.critical },
-    { id: 'high', label: 'High', count: counts.high },
-    { id: 'medium', label: 'Medium', count: counts.medium },
-    { id: 'low', label: 'Low', count: counts.low },
-  ];
-  return <Tabs tabs={items} active={active} onChange={onChange} label="Filter issues by severity" />;
+/** A severity's icon tile, as the Dashboard's issue rows draw it. Never colour alone: it is named. */
+function SeverityMark({ severity }: { severity: Severity }) {
+  const tone = severityTone[severity];
+  const Icon = tone.icon;
+  return (
+    <span className={`flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full ${tone.tile}`} role="img" aria-label={tone.label} title={tone.label}>
+      <Icon size={14} aria-hidden="true" />
+    </span>
+  );
 }
 
-/** One issue row. Used by Priority Issues and Quick Wins, which differ only in their leading mark. */
-function IssueRow({ lead, title, detail, onReview }: { lead: React.ReactNode; title: string; detail: string; onReview: () => void }) {
+/** One issue row. Used by Priority issues and Quick wins, which differ only in the rank number. */
+function IssueRow({ issue, rank, onReview }: { issue: PillarIssue; rank?: number; onReview: () => void }) {
   return (
-    <div className="flex items-center gap-2.5 px-3 py-1.5 transition-colors hover:bg-surface-50">
-      {lead}
+    <li className="flex items-center gap-2.5 rounded-lg border border-surface-200 px-2.5 py-2">
+      {rank !== undefined && (
+        <span className="w-3 flex-shrink-0 text-center text-[11px] font-semibold tabular-nums text-surface-500">{rank}</span>
+      )}
+      <SeverityMark severity={issue.severity} />
       <div className="min-w-0 flex-1">
-        <p className="truncate text-[12.5px] font-medium text-surface-900">{title}</p>
-        <p className="text-[10.5px] text-surface-500">{detail}</p>
+        <p className="text-[12.5px] font-semibold leading-snug text-surface-900">{issue.title}</p>
+        <p className="mt-0.5 text-[11px] text-surface-500">
+          {issue.affectedCount.toLocaleString()} {issue.affectedLabel} · {issue.subPillarLabel}
+        </p>
       </div>
       <Button variant="secondary" onClick={onReview} className="flex-shrink-0">
         Review
       </Button>
-    </div>
+    </li>
   );
 }
 
 /**
- * Card shell for the four list panels, so their headers cannot drift apart.
- *
- * `headerRight` sits beside the title — used only by Priority Issues, for its severity filter.
+ * The score on the left, the figures behind it on the right. The three issue counts filter the list
+ * further down and scroll to it; Areas measured scrolls to the area cards, which is what it counts.
  */
-function ListCard({ title, headerRight, children, className = '', scroll = false }: { title: string; headerRight?: React.ReactNode; children: React.ReactNode; className?: string; scroll?: boolean }) {
+function PillarHero({
+  title,
+  data,
+  measuredCount,
+  kpiIcons,
+  onShowIssues,
+  onShowAreas,
+}: {
+  title: string;
+  data: PillarDashboardData;
+  measuredCount: number;
+  kpiIcons: PillarDashboardProps['kpiIcons'];
+  onShowIssues: (filter: IssueFilter) => void;
+  onShowAreas: () => void;
+}) {
+  const score = data.overallScore;
+  const { status, statusLabel } = statusOf(score);
+  const glyph = (key: string, fallback: LucideIcon) => kpiIcons?.[key]?.icon ?? fallback;
+  // A tile that is a button says where it leads to a screen reader; on screen the figure's name is enough.
+  const see = (label: string) => (
+    <>
+      <span className="sr-only">See </span>
+      {label}
+    </>
+  );
+
   return (
-    <div className={`flex flex-col overflow-hidden rounded-lg border border-surface-200 bg-surface-0 shadow-sm ${className}`}>
-      <div className="flex flex-shrink-0 flex-wrap items-center justify-between gap-x-2 gap-y-1.5 border-b border-surface-200 px-3 py-2">
-        <h2 className="section-title">{title}</h2>
-        {headerRight}
+    <section className={`${cardClass} grid gap-4 p-4 @3xl:grid-cols-[5fr_7fr]`} aria-label={`${title} score`}>
+      <div className="flex flex-col items-center gap-2 text-center @3xl:justify-center @3xl:border-r @3xl:border-surface-200/70 @3xl:pr-4">
+        <div className="w-full">
+          <ScoreGauge score={score ?? 0} status={status} measured={score !== null} label={`${title} score`} />
+        </div>
+        <h2 className="text-[14px] font-semibold text-surface-950">
+          {title} health: <span className={statusTone[status].text}>{statusLabel}</span>
+        </h2>
+        <ScoreBandLegend />
+        <p className="text-[11.5px] text-surface-500">
+          Target {SCORE_TARGET} · {measuredCount} of {data.areas.length} areas measured
+        </p>
       </div>
-      {/* `scroll`: the card is as tall as the room it is given and the rows scroll inside it, from
-          their first row to their last — `min-h-0` is what lets a flex child shrink below its content
-          — handing over to the page at either end (lib/scrollChaining.ts). On a narrow screen there
-          is no row to size from, so the list is simply capped. */}
-      <div
-        ref={scroll ? scrollChaining : undefined}
-        className={`divide-y divide-surface-100 ${scroll ? 'min-h-0 flex-1 overflow-y-auto max-lg:max-h-[26rem] [scrollbar-color:var(--c-surface-300)_transparent] [scrollbar-width:thin]' : ''}`}
-      >
-        {children}
+
+      <div className="flex min-w-0 flex-col justify-center gap-3">
+        <div className="grid grid-cols-2 gap-2">
+          <StatTile
+            icon={glyph('Open Issues', ListChecks)}
+            iconClass="bg-brand-50 text-brand-700"
+            label={see('Open issues')}
+            value={data.issues.length.toLocaleString()}
+            caption="From the latest audit"
+            onClick={() => onShowIssues('all')}
+          />
+          <StatTile
+            icon={glyph('Critical Issues', OctagonAlert)}
+            iconClass="bg-viz-critical/10 text-viz-critical-ink"
+            label={see('Critical issues')}
+            value={data.counts.critical.toLocaleString()}
+            caption={data.counts.critical > 0 ? 'Fix these first' : 'None open'}
+            onClick={() => onShowIssues('critical')}
+          />
+          <StatTile
+            icon={glyph('High Priority', TriangleAlert)}
+            iconClass="bg-viz-high/10 text-viz-high-ink"
+            label={see('High priority')}
+            value={data.counts.high.toLocaleString()}
+            caption={data.counts.high > 0 ? 'Fix after critical' : 'None open'}
+            onClick={() => onShowIssues('high')}
+          />
+          <StatTile
+            icon={glyph('Areas Measured', LayoutGrid)}
+            iconClass="bg-viz-low/10 text-viz-low-ink"
+            label={see('Areas measured')}
+            value={`${measuredCount}/${data.areas.length}`}
+            caption="Areas with a score"
+            onClick={onShowAreas}
+          />
+        </div>
+
+        <SeverityBar counts={data.counts} />
       </div>
-    </div>
+    </section>
   );
 }
 
-export default function PillarDashboard({
-  pillar,
-  title,
-  icon: Icon,
-  kpiIcons = defaultKpiIcons,
-  extraPanels,
-}: PillarDashboardProps) {
+/** One area, drawn like the Dashboard's pillar cards. The card opens that area's page. */
+function AreaCard({ area, onOpen }: { area: PillarArea; onOpen: () => void }) {
+  const { score } = area;
+  const { status, statusLabel } = statusOf(score);
+  const tone = statusTone[status];
+  const toTarget = score === null ? null : SCORE_TARGET - score;
+
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className={`${cardClass} group flex min-w-0 cursor-pointer flex-col gap-2.5 p-3.5 text-left transition-colors hover:border-surface-300 hover:bg-surface-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500`}
+    >
+      <span className="flex w-full items-start justify-between gap-2">
+        <span className="min-w-0 text-[13px] font-semibold leading-snug text-surface-950">{area.label}</span>
+        <span className="flex-shrink-0">
+          <Badge tone={statusBadgeTone[status]}>{statusLabel}</Badge>
+        </span>
+      </span>
+
+      {/* Bottom-aligned, so the rings and bars of a row line up even when one name takes two lines. */}
+      <span className="mt-auto flex w-full items-center justify-between gap-2">
+        {score !== null && <span className="sr-only">Score</span>}
+        <ScoreRing score={score} color={tone.hex} />
+        <span className="min-w-0 text-right text-[11px] tabular-nums text-surface-500">
+          {toTarget === null ? 'No audit data yet' : toTarget > 0 ? `${toTarget} to target` : 'On target'}
+        </span>
+      </span>
+
+      {/* An unmeasured area keeps an empty track: a zero-width bar would read as a measured zero. */}
+      <span className="relative block h-1.5 w-full rounded-full bg-surface-100" aria-hidden="true">
+        {score !== null && <span className={`block h-full rounded-full ${tone.bar}`} style={{ width: `${score}%` }} />}
+        <span className="absolute -top-[3px] h-3 w-0.5 rounded-full bg-surface-900" style={{ left: `calc(${SCORE_TARGET}% - 1px)` }} />
+      </span>
+
+      <span className="flex w-full items-center justify-between gap-2 text-[11px] text-surface-500">
+        <span className="truncate tabular-nums">
+          {area.analyzedCount === null ? 'Not analyzed' : `${area.analyzedCount.toLocaleString()} analyzed`}
+        </span>
+        <span className="flex flex-shrink-0 items-center gap-1 font-semibold tabular-nums text-surface-800">
+          {area.issueCount === null ? '—' : `${area.issueCount.toLocaleString()} ${plural(area.issueCount, 'issue')}`}
+          <ArrowRight size={11} className="text-surface-400 transition-transform group-hover:translate-x-0.5 group-hover:text-brand-700 motion-reduce:transition-none" aria-hidden="true" />
+        </span>
+      </span>
+    </button>
+  );
+}
+
+export default function PillarDashboard({ pillar, title, icon, kpiIcons, extraPanels }: PillarDashboardProps) {
   const navigate = useNavigate();
   const [data, setData] = useState<PillarDashboardData | null>(null);
   const [state, setState] = useState<LoadState>('loading');
-  // The KPI cards above double as filters for Priority Issues below, and a way to jump straight to
-  // the area grid — both already on this page, so a click leads somewhere real rather than nowhere.
+  // The number tiles above double as filters for Priority issues below, and a way to jump straight to
+  // the area cards — both already on this page, so a click leads somewhere real rather than nowhere.
   const [issueFilter, setIssueFilter] = useState<IssueFilter>('all');
   const issuesRef = useRef<HTMLDivElement>(null);
   const areasRef = useRef<HTMLDivElement>(null);
-  const scrollTo = (ref: React.RefObject<HTMLDivElement | null>) => ref.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const scrollTo = (ref: RefObject<HTMLDivElement | null>) => ref.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
   const load = useCallback(async (isRefresh = false) => {
     // Only the first load blanks the page to a skeleton. Doing it after a refresh threw the
@@ -207,55 +292,61 @@ export default function PillarDashboard({
   useEffect(() => { load(); }, [load]);
   useEffect(() => { setIssueFilter('all'); }, [pillar]);
 
-  // Every state sits in the same page frame, so the title bar keeps this pillar's name while the data
+  const description = descriptions[pillar];
+
+  // Every state sits in the same page frame, so the title keeps this pillar's name while the data
   // loads, is missing, or fails to load. The Re-analyze action joins it only once there is a dashboard
   // to refresh: before that, the empty state says how to run the first audit.
-  if (state === 'loading') return <AppPage heading={title}><PillarDashboardSkeleton title={title} /></AppPage>;
+  if (state === 'loading') {
+    return (
+      <AppPage heading={title} description={description}>
+        <PillarDashboardSkeleton title={title} areas={pillarMeta[pillar].subPillars.length} />
+      </AppPage>
+    );
+  }
   // The extra panels survive both non-ready states: they read live APIs of their own, so an
   // unaudited — or failed — pillar says nothing about whether they have data. See extraPanels.
   if (state === 'empty') {
     return (
-      <AppPage heading={title}>
-        <PillarDashboardEmpty title={title} />
-        {extraPanels ? <div className="page-shell section-stack pb-8">{extraPanels}</div> : null}
+      <AppPage heading={title} description={description}>
+        <PillarDashboardEmpty title={title} icon={icon} />
+        {extraPanels}
       </AppPage>
     );
   }
   if (state === 'error' || !data) {
     return (
-      <AppPage heading={title}>
+      <AppPage heading={title} description={description}>
         <PillarDashboardError title={title} onRetry={() => load()} />
-        {extraPanels ? <div className="page-shell section-stack pb-8">{extraPanels}</div> : null}
+        {extraPanels}
       </AppPage>
     );
   }
 
-  const overallScore = data.overallScore;
-  const overallStatus = overallScore === null ? 'Not measured' : statusLabel(overallScore);
-  const sortedIssues = [...data.issues].sort((a, b) => severityRank[a.severity] - severityRank[b.severity]);
+  const sortedIssues = [...data.issues].sort((a, b) => severityOrder.indexOf(a.severity) - severityOrder.indexOf(b.severity));
+  const filteredIssues = issueFilter === 'all' ? sortedIssues : sortedIssues.filter((issue) => issue.severity === issueFilter);
+  const quickWins = sortedIssues.slice(0, 4);
   const measuredAreas = data.areas.filter((area) => area.score !== null);
   const attentionAreas = measuredAreas.slice().sort((a, b) => (a.score as number) - (b.score as number)).slice(0, 4);
-  const kpis = [
-    { label: 'Open Issues', value: String(data.issues.length) },
-    { label: 'Critical Issues', value: String(data.counts.critical) },
-    { label: 'High Priority', value: String(data.counts.high) },
-    { label: 'Areas Measured', value: `${measuredAreas.length}/${data.areas.length}` },
+
+  // The same filter chips the main dashboard's issue list uses, on this pillar's own counts.
+  const filterTabs: TabItem<IssueFilter>[] = [
+    { id: 'all', label: 'All', count: data.issues.length },
+    ...severityOrder.map((severity) => ({
+      id: severity,
+      label: severityTone[severity].label,
+      count: data.counts[severity],
+      dotClass: severityTone[severity].dot,
+    })),
   ];
-  // What each KPI card leads to: the three issue counts filter-and-scroll to Priority Issues
-  // below; Areas Measured scrolls to the area grid, which is what it is actually counting.
-  const kpiActions: Record<string, () => void> = {
-    'Open Issues': () => { setIssueFilter('all'); scrollTo(issuesRef); },
-    'Critical Issues': () => { setIssueFilter('critical'); scrollTo(issuesRef); },
-    'High Priority': () => { setIssueFilter('high'); scrollTo(issuesRef); },
-    'Areas Measured': () => scrollTo(areasRef),
-  };
-  const filteredIssues = issueFilter === 'all' ? sortedIssues : sortedIssues.filter((issue) => issue.severity === issueFilter);
+
+  // Six areas sit three to a row, so both rows are full; everything else four to a row.
+  const areaColumns = data.areas.length % 4 !== 0 && data.areas.length % 3 === 0 ? '@3xl:grid-cols-3' : '@4xl:grid-cols-4';
 
   return (
-    // The pillar's name and its Re-analyze action are in the page frame (AppPage), drawn by the Shopify
-    // admin's title bar. What is left is the content, on the admin's own background.
     <AppPage
       heading={title}
+      description={description}
       primaryAction={{
         label: auditRun.running ? `Analyzing… ${auditRun.progress}%` : 'Re-analyze',
         onClick: refresh,
@@ -264,204 +355,146 @@ export default function PillarDashboard({
         accessibilityLabel: `Re-analyze this store and refresh ${title}`,
       }}
     >
-      <div className="page-shell section-stack">
-        {/* ── Summary band ──────────────────────────────────────────
-            One band. The pillar's mark, its name, how many areas it covers and its score are the facts; the blurred accent
-            glows that used to sit behind them were decoration measured in inches. The name repeats the
-            page frame's title on purpose — the merchant asked for it on the card. The action is in the page frame. The store name, its address and "Last analyzed" are gone from
-            here — removed at the merchant's request. */}
-        <div className="flex flex-col gap-2.5 rounded-lg border border-surface-200 bg-surface-0 p-3 shadow-sm lg:flex-row lg:items-center lg:justify-between">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-md bg-brand-600 text-white">
-                <Icon size={14} strokeWidth={2.2} />
-              </span>
-              <p className="text-[14px] font-semibold tracking-tight text-surface-950">{title}</p>
-              <span className="inline-flex items-center rounded border border-brand-100 bg-brand-50 px-1.5 py-px text-[10.5px] font-medium text-brand-700">
-                {data.areas.length} areas monitored
-              </span>
-            </div>
-          </div>
+      {/* The analysis running, finished or failed is shown by the banner above every page
+          (components/audit/AnalysisBanner.tsx), with the way forward when it failed. */}
+      {data.source === 'seed' && <SeedDataNotice />}
 
-          <div className="flex flex-shrink-0 items-center gap-3 lg:border-l lg:border-surface-100 lg:pl-3">
-            {overallScore === null ? (
-              <div className="flex h-[72px] w-[72px] items-center justify-center rounded-full border-[3px] border-dashed border-surface-200 text-center text-[10.5px] font-medium text-surface-400">
-                Not<br />measured
-              </div>
-            ) : (
-              <PillarScoreRing score={overallScore} gradientId={`${pillar}-score-ring-gradient`} />
-            )}
-            <div>
-              <p className="eyebrow">{title} Health</p>
-              <span className="mt-1 inline-flex"><Badge tone={labelBadgeTone[overallStatus] ?? 'neutral'}>{overallStatus}</Badge></span>
+      <PillarHero
+        title={title}
+        data={data}
+        measuredCount={measuredAreas.length}
+        kpiIcons={kpiIcons}
+        onShowIssues={(filter) => {
+          setIssueFilter(filter);
+          scrollTo(issuesRef);
+        }}
+        onShowAreas={() => scrollTo(areasRef)}
+      />
+
+      <div ref={areasRef} className="scroll-mt-3">
+        <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="section-title">{title} areas</h2>
+          <span className="meta-text tabular-nums">{data.areas.length} sub-pillars</span>
+        </div>
+        <div className={`grid grid-cols-1 gap-3 @md:grid-cols-2 ${areaColumns}`}>
+          {data.areas.map((area) => (
+            <AreaCard key={area.id} area={area} onOpen={() => navigate(area.route)} />
+          ))}
+        </div>
+      </div>
+
+      {/* One height for the pair. From @4xl the issue list is taken out of the row's sizing (absolute,
+          filling its cell), as on the main dashboard, so its rows scroll inside the card instead of
+          stretching the page; the minimum height keeps a screenful of them. */}
+      <div className="grid grid-cols-1 gap-3 @4xl:grid-cols-3">
+        <div ref={issuesRef} className="relative min-w-0 scroll-mt-3 @4xl:col-span-2 @4xl:min-h-[26rem]">
+          <Panel
+            title="Priority issues"
+            subtitle={`${data.issues.length.toLocaleString()} open, worst first`}
+            className="@4xl:absolute @4xl:inset-0"
+          >
+            <div className="flex flex-shrink-0 flex-wrap items-center gap-2 px-4 pt-2.5">
+              <Tabs tabs={filterTabs} active={issueFilter} onChange={setIssueFilter} label="Filter issues by severity" />
             </div>
-          </div>
+            <div
+              ref={scrollChaining}
+              className="max-h-[26rem] min-h-0 flex-1 overflow-y-auto px-4 py-3 [scrollbar-color:var(--c-surface-300)_transparent] [scrollbar-width:thin] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-500 @4xl:max-h-none"
+              role="region"
+              // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrollable region must be focusable so a keyboard can scroll it
+              tabIndex={0}
+              aria-label="Priority issues list"
+            >
+              {filteredIssues.length === 0 ? (
+                <div className="flex flex-col items-center gap-2 py-8 text-center">
+                  <span className="flex h-10 w-10 items-center justify-center rounded-full bg-viz-good/10 text-viz-good-ink">
+                    <CheckCircle2 size={20} aria-hidden="true" />
+                  </span>
+                  <p className="text-[12.5px] font-semibold text-surface-900">
+                    {sortedIssues.length === 0 ? 'No open issues' : `No ${issueFilter} issues`}
+                  </p>
+                </div>
+              ) : (
+                <ul className="space-y-2">
+                  {filteredIssues.map((issue) => (
+                    <IssueRow key={issue.id} issue={issue} onReview={() => navigate(issue.route)} />
+                  ))}
+                </ul>
+              )}
+            </div>
+          </Panel>
         </div>
 
-        {/* The analysis running, finished or failed is shown by the banner above every page
-            (components/audit/AnalysisBanner.tsx), with the way forward when it failed. */}
-
-        {data.source === 'seed' && <SeedDataNotice />}
-
-        {/* ── Summary metrics ───────────────────────────────────────
-            Four KPIs in four columns. The old 5-column grid held four cards and one empty cell. */}
-        <div className="grid-cards grid-cols-2 sm:grid-cols-4">
-          {kpis.map((kpi) => {
-            const meta = kpiIcons[kpi.label];
-            return <PillarKpiCard key={kpi.label} label={kpi.label} value={kpi.value} icon={meta?.icon} accent={meta?.accent} onClick={kpiActions[kpi.label]} />;
-          })}
-        </div>
-
-        {/* ── Areas ─────────────────────────────────────────────────
-            Four across on a laptop, so even an 11-area pillar is three rows rather than six. */}
-        <div ref={areasRef} className="scroll-mt-3">
-          <div className="section-head">
-            <h2 className="section-title">{title} Areas</h2>
-            <span className="meta-text tabular-nums">{data.areas.length} sub-pillars</span>
-          </div>
-
-          <div className="grid-cards grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-            {data.areas.map((area) => {
-              const measured = area.score !== null;
-              const label = measured ? statusLabel(area.score as number) : 'Not measured';
+        <Panel title="Open issues by severity" subtitle="Counted from the latest audit.">
+          <ul className="grid flex-1 auto-rows-fr gap-2 px-4 pb-4 pt-3">
+            {severityOrder.map((severity) => {
+              const Icon = severityTone[severity].icon;
               return (
-                <button
-                  key={area.id}
-                  onClick={() => navigate(area.route)}
-                  className="group relative flex flex-col overflow-hidden rounded-lg border border-surface-200 bg-surface-0 p-2.5 text-left shadow-sm transition-all duration-200 hover:border-brand-200 hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
-                >
-                  <div className="flex items-start justify-between gap-1.5">
-                    <h3 className="min-w-0 text-[12.5px] font-semibold leading-snug text-surface-900 transition-colors group-hover:text-brand-700">
-                      {area.label}
-                    </h3>
-                    <span className="flex-shrink-0"><Badge tone={labelBadgeTone[label] ?? 'neutral'}>{label}</Badge></span>
-                  </div>
-
-                  {measured ? (
-                    <>
-                      <div className="mt-1 flex items-baseline gap-1">
-                        <span className="text-[20px] font-semibold leading-none tracking-tight text-surface-900 tabular-nums">{area.score}</span>
-                        <span className="text-[10.5px] font-medium text-surface-400">/100</span>
-                      </div>
-                      <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-surface-100">
-                        <div className={`h-full rounded-full ${statusBar[label]}`} style={{ width: `${area.score}%` }} />
-                      </div>
-                    </>
-                  ) : (
-                    <p className="mt-1.5 text-[12px] text-surface-400">No audit data yet</p>
-                  )}
-
-
-                  <div className="mt-2 flex items-center justify-between gap-2 border-t border-surface-100 pt-1.5 text-[10.5px]">
-                    <span className="truncate text-surface-500">
-                      {area.analyzedCount === null ? 'Not analyzed' : `${area.analyzedCount.toLocaleString()} analyzed`}
-                    </span>
-                    <span className="flex flex-shrink-0 items-center gap-1 font-semibold text-surface-800">
-                      {area.issueCount === null ? '—' : `${area.issueCount.toLocaleString()} issues`}
-                      <ArrowRight size={11} className="text-surface-300 transition-all group-hover:translate-x-0.5 group-hover:text-brand-600" />
-                    </span>
-                  </div>
-                </button>
+                <li key={severity} className="flex items-center gap-2.5 rounded-lg border border-surface-200 px-2.5 py-2">
+                  <span className={`flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full ${severityTone[severity].tile}`} aria-hidden="true">
+                    <Icon size={14} />
+                  </span>
+                  <span className="min-w-0 flex-1 text-[12px] font-medium text-surface-800">{severityRowLabel[severity]}</span>
+                  <span className="text-[22px] font-semibold leading-none tracking-[-0.02em] tabular-nums text-surface-950">
+                    {data.counts[severity].toLocaleString()}
+                  </span>
+                </li>
               );
             })}
-          </div>
-        </div>
-
-        {/* ── Priority issues + health summary ──────────────────────── */}
-        {/* One height for the pair: the row is as tall as the health card needs, but never less
-            than a screenful of issues, and the Priority Issues card fills it (absolute, like the
-            dashboard's) so its list scrolls inside that height instead of stretching the page. */}
-        <div className="grid gap-3 lg:grid-cols-3">
-          <div ref={issuesRef} className="relative scroll-mt-3 lg:col-span-2 lg:min-h-[24rem]">
-          <ListCard
-            title="Priority Issues"
-            headerRight={<SeverityChips counts={data.counts} total={data.issues.length} active={issueFilter} onChange={setIssueFilter} />}
-            scroll
-            className="lg:absolute lg:inset-0"
-          >
-            {filteredIssues.length === 0 ? (
-              <p className="px-3 py-6 text-center text-[12.5px] text-surface-500">
-                {sortedIssues.length === 0
-                  ? 'No open issues'
-                  : `No ${issueFilter} issues`}
-              </p>
-            ) : (
-              filteredIssues.map((issue) => (
-                <IssueRow
-                  key={issue.id}
-                  lead={
-                    <span className={`w-[60px] flex-shrink-0 rounded px-1.5 py-px text-center text-[9.5px] font-bold uppercase tracking-wide ${severityBadge[issue.severity]}`}>
-                      {issue.severity}
-                    </span>
-                  }
-                  title={issue.title}
-                  detail={`${issue.affectedCount.toLocaleString()} ${issue.affectedLabel} • ${issue.subPillarLabel}`}
-                  onReview={() => navigate(issue.route)}
-                />
-              ))
-            )}
-          </ListCard>
-          </div>
-
-          <div className="rounded-lg border border-surface-200 bg-surface-0 p-3 shadow-sm">
-            <h2 className="section-title">{title} Health</h2>
-            {/* The same counts as the rows below, as one proportional bar: how the open issues split at a glance. */}
-            <SeverityBar counts={data.counts} showLegend={false} className="mt-2" />
-            <div className="mt-2 space-y-1.5">
-              {([
-                ['Critical Issues', data.counts.critical, 'bg-critical-500'],
-                ['High Priority', data.counts.high, 'bg-warning-500'],
-                ['Medium Priority', data.counts.medium, 'bg-brand-500'],
-                ['Low Priority', data.counts.low, 'bg-surface-400'],
-              ] as const).map(([label, count, dot]) => (
-                <div key={label} className="flex items-center justify-between rounded-md bg-surface-50 px-2.5 py-1.5">
-                  <span className="flex items-center gap-2 text-[12px] font-medium text-surface-900">
-                    <span className={`h-1.5 w-1.5 flex-shrink-0 rounded-full ${dot}`} />
-                    {label}
-                  </span>
-                  <span className="text-[14px] font-semibold text-surface-900 tabular-nums">{count}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        {/* "Quick wins" are the highest-severity real findings — there is no separate
-            recommendation engine, so this ranks what the audit actually found rather than
-            inventing a second list beside it. */}
-        <div className="grid gap-3 lg:grid-cols-2">
-          <ListCard title="Quick Wins">
-            {sortedIssues.slice(0, 4).map((issue, index) => (
-              <IssueRow
-                key={issue.id}
-                lead={
-                  <span className="flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full bg-surface-100 text-[10.5px] font-bold text-surface-700">
-                    {index + 1}
-                  </span>
-                }
-                title={issue.title}
-                detail={`${issue.affectedCount.toLocaleString()} ${issue.affectedLabel} · ${issue.subPillarLabel}`}
-                onReview={() => navigate(issue.route)}
-              />
-            ))}
-          </ListCard>
-
-          <ListCard title="Needs Attention">
-            {attentionAreas.map((area) => (
-              <div key={area.id} className="flex items-center gap-2 px-3 py-1.5">
-                <ChevronRight size={13} className="flex-shrink-0 text-surface-300" />
-                <p className="min-w-0 flex-1 truncate text-[12.5px] text-surface-800">{area.label}</p>
-                <span className="flex-shrink-0 text-[11px] tabular-nums text-surface-400">{area.score}/100</span>
-                <Button variant="secondary" onClick={() => navigate(area.route)} className="flex-shrink-0">
-                  Review
-                </Button>
-              </div>
-            ))}
-          </ListCard>
-        </div>
-
-        {extraPanels}
+          </ul>
+        </Panel>
       </div>
+
+      {/* "Quick wins" are the highest-severity real findings — there is no separate recommendation
+          engine, so this ranks what the audit actually found rather than inventing a second list
+          beside it. */}
+      <div className="grid grid-cols-1 gap-3 @4xl:grid-cols-2">
+        <Panel title="Quick wins" subtitle="The most severe open issues">
+          <div className="px-4 pb-4 pt-3">
+            {quickWins.length === 0 ? (
+              <p className="py-4 text-center text-[12px] text-surface-500">No open issues</p>
+            ) : (
+              <ol className="space-y-2">
+                {quickWins.map((issue, index) => (
+                  <IssueRow key={issue.id} issue={issue} rank={index + 1} onReview={() => navigate(issue.route)} />
+                ))}
+              </ol>
+            )}
+          </div>
+        </Panel>
+
+        <Panel title="Needs attention" subtitle="The lowest-scoring areas">
+          <div className="px-4 pb-4 pt-3">
+            {attentionAreas.length === 0 ? (
+              <p className="py-4 text-center text-[12px] text-surface-500">No area has been measured yet.</p>
+            ) : (
+              <ul className="space-y-2">
+                {attentionAreas.map((area) => {
+                  const { status, statusLabel } = statusOf(area.score);
+                  return (
+                    <li key={area.id} className="flex items-center gap-2.5 rounded-lg border border-surface-200 px-2.5 py-2">
+                      <span className={`flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full ${statusTone[status].badge}`} aria-hidden="true">
+                        <Gauge size={14} />
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[12.5px] font-semibold leading-snug text-surface-900">{area.label}</p>
+                        <p className="mt-0.5 text-[11px] text-surface-500">
+                          <span className={`font-semibold ${statusTone[status].text}`}>{statusLabel}</span> ·{' '}
+                          <span className="tabular-nums">{area.score}/100</span>
+                        </p>
+                      </div>
+                      <Button variant="secondary" onClick={() => navigate(area.route)} className="flex-shrink-0">
+                        Review
+                      </Button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        </Panel>
+      </div>
+
+      {extraPanels}
     </AppPage>
   );
 }

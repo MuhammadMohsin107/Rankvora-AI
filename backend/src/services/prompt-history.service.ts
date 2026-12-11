@@ -2,7 +2,7 @@ import { and, desc, eq, gte } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { promptChecks, promptQueries } from '../db/schema.js';
 import { CRITICAL_RATE, HEALTHY_RATE, MIN_SAMPLES } from '../audit-engine/checks/ai-discovery/prompt-tracking.js';
-import { aiConfigured } from '../config/env.js';
+import { anyEngineConfigured } from '../lib/ai/engines/index.js';
 
 /**
  * ─── Prompt tracking · the trend, not the snapshot ───────────────────
@@ -353,7 +353,7 @@ export async function getPromptHistory(storeId: number, days = DEFAULT_DAYS): Pr
     minSamples: MIN_SAMPLES,
     healthyRate: HEALTHY_RATE,
     criticalRate: CRITICAL_RATE,
-    aiConfigured: aiConfigured(),
+    aiConfigured: anyEngineConfigured(),
     ranking,
   };
 }

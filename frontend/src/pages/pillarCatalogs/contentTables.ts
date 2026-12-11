@@ -143,8 +143,8 @@ export const contentTables: Record<string, GenericSubPillarDetails> = {
       title: 'Product Media Coverage',
       subtitle: 'Search and filter products by media richness',
       searchPlaceholder: 'Search by product…',
-      filters: ['All', 'Missing Media', 'Limited', 'Rich'],
-      statusClass: { 'Missing Media': bad, Limited: warn, Rich: good },
+      filters: ['All', 'Missing Media', 'Limited', 'No Video', 'Rich'],
+      statusClass: { 'Missing Media': bad, Limited: warn, 'No Video': warn, Rich: good },
       columns: [
         { key: 'product', header: 'Product' },
         { key: 'images', header: 'Images', align: 'center', variant: 'number' },

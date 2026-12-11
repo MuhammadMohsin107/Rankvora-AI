@@ -1,84 +1,63 @@
 import { card } from './tone';
 
 /**
- * Loading state — mirrors the live layout so nothing shifts on arrival.
- *
- * Every block below is sized to the COMPACT layout the page now renders: a 100px dial, 28px
- * controls, ~34px table rows. A skeleton that keeps the old generous proportions is worse than no
- * skeleton, because the page visibly collapses upward the moment real data lands.
+ * Loading state — mirrors the live layout (score beside the breakdown, findings, evidence) so
+ * nothing shifts on arrival. The title and its line are in the page frame (AppPage).
  */
 export default function SubPillarSkeleton() {
   return (
-    <div className="page-shell" aria-busy="true" aria-label="Loading analysis">
-      {/* The row above the data: one line of context and when the audit last ran. The title and the
-          page's buttons are in the page frame (AppPage), so nothing here holds their place. */}
-      <div className="flex flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between">
-        <div className="skeleton h-3 w-80 max-w-full" />
-        <div className="skeleton h-6 w-40 rounded-md" />
-      </div>
-
-      <div className="mt-3 grid grid-cols-12 gap-3">
-        <div className={`${card} col-span-12 p-3 xl:col-span-7`}>
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-3.5">
-            <div className="skeleton h-[84px] w-[84px] flex-shrink-0 rounded-full" />
-            <div className="flex-1 space-y-1.5">
-              <div className="skeleton h-4 w-40" />
-              <div className="skeleton h-3 w-full max-w-sm" />
-              <div className="skeleton h-2.5 w-36" />
-            </div>
+    <div className="space-y-3" aria-busy="true" aria-label="Loading analysis">
+      <div className="grid grid-cols-1 gap-3 @4xl:grid-cols-12">
+        <div className={`${card} flex flex-col gap-4 p-4 @2xl:flex-row @2xl:items-center @4xl:col-span-7`}>
+          <div className="flex flex-col items-center gap-2 @2xl:w-5/12">
+            <div className="skeleton h-24 w-44 rounded-t-full" />
+            <div className="skeleton h-3.5 w-28" />
+            <div className="skeleton h-2.5 w-36" />
           </div>
-          <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="grid flex-1 grid-cols-2 gap-2">
             {Array.from({ length: 4 }).map((_, index) => (
-              <div key={index} className="space-y-1.5">
-                <div className="skeleton h-2.5 w-16" />
-                <div className="skeleton h-4 w-12" />
+              <div key={index} className="space-y-2 rounded-lg border border-surface-200 px-2.5 py-2.5">
+                <div className="skeleton h-2.5 w-20" />
+                <div className="skeleton h-5 w-10" />
               </div>
             ))}
           </div>
         </div>
 
-        <div className={`${card} col-span-12 space-y-2.5 p-3.5 xl:col-span-5`}>
-          <div className="skeleton h-2.5 w-16" />
-          <div className="skeleton h-4 w-36" />
-          {Array.from({ length: 4 }).map((_, index) => (
-            <div key={index} className="space-y-1.5">
+        <div className={`${card} space-y-2 p-4 @4xl:col-span-5`}>
+          <div className="skeleton h-3.5 w-32" />
+          {Array.from({ length: 3 }).map((_, index) => (
+            <div key={index} className="space-y-2 rounded-lg border border-surface-200 px-2.5 py-2.5">
               <div className="skeleton h-2.5 w-24" />
-              <div className="skeleton h-1 w-full rounded-full" />
+              <div className="skeleton h-1.5 w-full rounded-full" />
             </div>
           ))}
         </div>
+      </div>
 
-        <div className={`${card} col-span-12 overflow-hidden`}>
-          <div className="space-y-1.5 border-b border-surface-200 px-3.5 py-2.5">
-            <div className="skeleton h-2.5 w-16" />
-            <div className="skeleton h-4 w-40" />
+      <div className={`${card} space-y-2 p-4`}>
+        <div className="skeleton h-3.5 w-24" />
+        {Array.from({ length: 3 }).map((_, index) => (
+          <div key={index} className="flex items-center gap-2.5 rounded-lg border border-surface-200 px-2.5 py-2">
+            <div className="skeleton h-7 w-7 rounded-full" />
+            <div className="skeleton h-3 w-64 max-w-full" />
           </div>
-          {Array.from({ length: 4 }).map((_, index) => (
-            <div key={index} className="flex items-start gap-2.5 border-b border-surface-200 px-3.5 py-2.5 last:border-0">
-              <div className="skeleton h-7 w-[3px] rounded-full" />
-              <div className="flex-1 space-y-1.5">
-                <div className="skeleton h-3.5 w-48 max-w-full" />
-                <div className="skeleton h-2.5 w-full max-w-md" />
-                <div className="skeleton h-2.5 w-32" />
-              </div>
-            </div>
-          ))}
+        ))}
+      </div>
+
+      <div className={`${card} p-4`}>
+        <div className="skeleton h-3.5 w-36" />
+        <div className="mt-3 flex flex-wrap gap-2">
+          <div className="skeleton h-7 w-56 max-w-full rounded-md" />
+          <div className="skeleton h-7 w-32 rounded-md" />
         </div>
-
-        <div className={`${card} col-span-12 overflow-hidden`}>
-          <div className="space-y-2 border-b border-surface-200 px-3.5 py-2.5">
-            <div className="skeleton h-4 w-36" />
-            <div className="flex gap-1.5">
-              <div className="skeleton h-7 w-56 rounded-md" />
-              <div className="skeleton h-7 w-32 rounded-md" />
-            </div>
-          </div>
-          {Array.from({ length: 10 }).map((_, index) => (
-            <div key={index} className="flex items-center gap-4 border-b border-surface-200 px-3 py-1.5 last:border-0">
-              <div className="skeleton h-3.5 w-40" />
-              <div className="skeleton h-3.5 flex-1" />
-              <div className="skeleton h-3.5 w-8" />
-              <div className="skeleton h-4 w-16 rounded" />
+        <div className="mt-3">
+          {Array.from({ length: 8 }).map((_, index) => (
+            <div key={index} className="flex h-9 items-center gap-4 border-b border-surface-200/60 last:border-0">
+              <div className="skeleton h-3 w-40" />
+              <div className="skeleton h-3 flex-1" />
+              <div className="skeleton h-3 w-8" />
+              <div className="skeleton h-3.5 w-16" />
             </div>
           ))}
         </div>

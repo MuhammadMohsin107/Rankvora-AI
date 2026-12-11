@@ -1,5 +1,7 @@
+import { CheckCircle2 } from 'lucide-react';
 import { affectedPhrase, describeIssueUnits, type SubPillarFinding, type SubPillarTotals } from '../../../data/seo/subpillar.model';
-import { card, cardHeader, cardHeadingRow, cardTitle, toneStyles } from './tone';
+import Panel from '../../dashboard/Panel';
+import { severityTone } from '../../dashboard/scoreTone';
 
 interface Props {
   totals: SubPillarTotals;
@@ -29,64 +31,60 @@ export default function HealthCard({ totals, findings, onSelectIssue }: Props) {
       : totals.issues > 0 ? (finding.affected / totals.issues) * 100 : 0;
 
   return (
-    <section className={`${card} flex h-full flex-col overflow-hidden`} aria-labelledby="sp-health-title">
-      <div className={cardHeader}>
-        <div className={cardHeadingRow}>
-          <h2 id="sp-health-title" className={cardTitle}>Issue breakdown</h2>
-        </div>
-      </div>
-
-      <div className="px-3.5 py-2.5">
+    <Panel
+      title="Issue breakdown"
+      subtitle={open.length > 0
+        ? `${units ? `${describeIssueUnits(units)} flagged` : `${totals.issues.toLocaleString()} ${totals.issues === 1 ? 'issue' : 'issues'}`} · by severity`
+        : undefined}
+      className="h-full"
+    >
+      <div className="flex-1 px-4 pb-4 pt-3">
         {open.length === 0 ? (
-          <p className="py-3 text-center text-[12px] text-surface-500">Nothing flagged</p>
+          <div className="flex h-full flex-col items-center justify-center gap-2 py-4 text-center">
+            <span className="flex h-10 w-10 items-center justify-center rounded-full bg-viz-good/10 text-viz-good-ink">
+              <CheckCircle2 size={20} aria-hidden="true" />
+            </span>
+            <p className="text-[12.5px] font-semibold text-surface-900">Nothing flagged</p>
+          </div>
         ) : (
-          <>
-            <div className="flex items-baseline justify-between gap-2">
-              <span className="text-[11.5px] font-medium text-surface-600">
-                {units ? `${describeIssueUnits(units)} flagged` : `${totals.issues.toLocaleString()} issues`}
-              </span>
-              <span className="text-[11px] text-surface-400">by severity</span>
-            </div>
-
-            <ul className="mt-2 space-y-1.5">
-              {open.map((finding) => {
-                const tone = toneStyles[finding.severity];
-                const share = shareOf(finding);
-                return (
-                  <li key={finding.id}>
-                    <button
-                      type="button"
-                      onClick={() => onSelectIssue(finding.issueType)}
-                      className="group w-full cursor-pointer rounded-md px-1 py-0.5 text-left transition-colors hover:bg-surface-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
-                      aria-label={`Filter evidence to ${finding.issueType}: ${finding.affected} affected`}
-                    >
-                      <div className="flex items-baseline justify-between gap-2">
-                        <span className="inline-flex items-center gap-1.5 truncate text-[12px] font-medium text-surface-700 group-hover:text-surface-900">
-                          <span className={`h-1.5 w-1.5 flex-shrink-0 rounded-full ${tone.dot}`} aria-hidden="true" />
-                          {/* The finding's own title when the check counts more than one kind of
-                              thing: its issue types are the row statuses ("Critical", "Needs Work"),
-                              and two findings both labelled "Needs Work" said nothing. */}
-                          {units ? finding.title : finding.issueType}
-                        </span>
-                        <span className="flex-shrink-0 text-[11.5px] tabular-nums text-surface-500">
-                          <span className="font-semibold text-surface-900">{units ? affectedPhrase(finding) : finding.affected.toLocaleString()}</span>
-                          <span className="ml-1 text-surface-400">{share.toFixed(0)}%</span>
-                        </span>
-                      </div>
-                      <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-surface-100">
-                        <div
-                          className={`h-full rounded-full ${tone.bar} transition-[width] duration-700 ease-out motion-reduce:transition-none`}
-                          style={{ width: `${(finding.affected / maxAffected) * 100}%` }}
-                        />
-                      </div>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          </>
+          <ul className="space-y-2">
+            {open.map((finding) => {
+              const tone = severityTone[finding.severity];
+              const share = shareOf(finding);
+              return (
+                <li key={finding.id}>
+                  <button
+                    type="button"
+                    onClick={() => onSelectIssue(finding.issueType)}
+                    className="group block w-full cursor-pointer rounded-lg border border-surface-200 px-2.5 py-2 text-left transition-colors hover:border-surface-300 hover:bg-surface-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+                    aria-label={`Filter evidence to ${finding.issueType}: ${finding.affected} affected`}
+                  >
+                    <span className="flex items-baseline justify-between gap-2">
+                      <span className="inline-flex min-w-0 items-center gap-1.5 text-[12px] font-medium text-surface-800 group-hover:text-surface-950">
+                        <span className={`h-1.5 w-1.5 flex-shrink-0 rounded-full ${tone.dot}`} aria-hidden="true" />
+                        {/* The finding's own title when the check counts more than one kind of
+                            thing: its issue types are the row statuses ("Critical", "Needs Work"),
+                            and two findings both labelled "Needs Work" said nothing. */}
+                        <span className="min-w-0 break-words">{units ? finding.title : finding.issueType}</span>
+                      </span>
+                      <span className="flex-shrink-0 text-[11.5px] tabular-nums text-surface-500">
+                        <span className="font-semibold text-surface-950">{units ? affectedPhrase(finding) : finding.affected.toLocaleString()}</span>
+                        <span className="ml-1.5">{share.toFixed(0)}%</span>
+                      </span>
+                    </span>
+                    <span className="mt-1.5 block h-1.5 w-full overflow-hidden rounded-full bg-surface-100">
+                      <span
+                        className={`block h-full rounded-full ${tone.dot} transition-[width] duration-700 ease-out motion-reduce:transition-none`}
+                        style={{ width: `${(finding.affected / maxAffected) * 100}%` }}
+                      />
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
         )}
       </div>
-    </section>
+    </Panel>
   );
 }

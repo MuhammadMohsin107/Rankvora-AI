@@ -3,9 +3,23 @@ import { api } from '../../lib/api';
 
 /** Downloads the latest audit as a CSV, without the pillars this customer cannot see. */
 export async function downloadDashboardReport(): Promise<void> {
+  await downloadReportCsv();
+}
+
+/** Downloads one analysis as a CSV (the latest when none is named), compared with `previousId` when given. */
+export async function downloadReportCsv({ auditId, previousId }: { auditId?: number; previousId?: number } = {}): Promise<void> {
+  const params = new URLSearchParams();
+  if (auditId !== undefined) params.set('auditId', String(auditId));
+  if (previousId !== undefined) params.set('previousId', String(previousId));
   const hidden = hiddenPillarKeys();
-  const query = hidden.length > 0 ? `?exclude=${hidden.join(',')}` : '';
+  if (hidden.length > 0) params.set('exclude', hidden.join(','));
+  const query = params.size > 0 ? `?${params.toString()}` : '';
   const { blob, filename } = await api.download(`/reports/export${query}`, 'rankvora-ai-report.csv');
+  saveFile(blob, filename);
+}
+
+/** Hands a file the app made or fetched to the browser to save. */
+export function saveFile(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
   anchor.href = url;

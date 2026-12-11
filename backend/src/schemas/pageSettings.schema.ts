@@ -2,7 +2,8 @@
 import { z } from 'zod';
 
 export const pageSettingsSlugSchema = z.object({
-  slug: z.string().trim().min(1).max(200),
+  // `sys:` names are written by the server only (services/store-document.service.ts).
+  slug: z.string().trim().min(1).max(200).refine((slug) => !slug.toLowerCase().startsWith('sys:'), 'This name is reserved'),
 });
 
 /**

@@ -60,7 +60,7 @@ export default function CapabilityList({
   if (rows.length === 0) return null;
 
   return (
-    <ul className={plain ? 'divide-y divide-surface-200/70' : 'divide-y divide-surface-100 overflow-hidden rounded-xl bg-surface-0 ring-1 ring-inset ring-surface-200'}>
+    <ul className={plain ? 'divide-y divide-surface-200/70' : 'divide-y divide-surface-200/60 overflow-hidden rounded-lg border border-surface-200 bg-surface-0'}>
       {rows.map((capability) => {
         const { icon: Icon, tone } = ROW_ICON[capability.status];
         return (

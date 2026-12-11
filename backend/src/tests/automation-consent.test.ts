@@ -25,7 +25,7 @@ describe('automation consent decides whether Rankvora AI may write', () => {
     assert.equal(verdict.allowed, false);
     // The refusal names their own answer back to them and where to change it. A bare "not
     // permitted" is a door with no handle.
-    assert.match(verdict.reason, /Never change my store/);
+    assert.match(verdict.reason, /Never publish — recommendations only/);
     assert.match(verdict.reason, /guided setup/);
   });
 

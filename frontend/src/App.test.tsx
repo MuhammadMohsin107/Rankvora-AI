@@ -34,6 +34,9 @@ vi.mock('./pages/NonSeoSubPillarPage', stub('page: sub-pillar'));
 vi.mock('./pages/CatalogList', stub('page: catalog list'));
 vi.mock('./pages/CatalogDetail', stub('page: catalog detail'));
 vi.mock('./pages/Integrations', stub('page: integrations'));
+vi.mock('./pages/IndexCoverage', stub('page: index coverage'));
+vi.mock('./pages/ProductReadiness', stub('page: product readiness'));
+vi.mock('./pages/Help', stub('page: help'));
 vi.mock('./pages/onboarding/Onboarding', stub('page: onboarding'));
 vi.mock('./pages/auth/OpenFromShopify', stub('page: open from shopify'));
 
@@ -78,6 +81,9 @@ describe('App routing', () => {
     ['/blog-articles', 'page: catalog list'],
     ['/products/123', 'page: catalog detail'],
     ['/integrations', 'page: integrations'],
+    ['/index-coverage', 'page: index coverage'],
+    ['/product-readiness', 'page: product readiness'],
+    ['/help', 'page: help'],
   ])('%s opens its page, loaded on demand', async (path, expected) => {
     visit(path);
     expect(await screen.findByText(expected)).toBeInTheDocument();

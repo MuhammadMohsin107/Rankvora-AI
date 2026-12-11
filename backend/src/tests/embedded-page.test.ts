@@ -82,9 +82,10 @@ describe('index.css', () => {
 });
 
 describe('the page frame', () => {
-  // Every routed page hands its title and its buttons to the Shopify admin's title bar through
-  // components/polaris/AppPage.tsx (a Polaris <s-page>). A page that draws an <h1> of its own would show
-  // its title twice — once in the title bar, once in the page — so none may.
+  // Every routed page sits in components/polaris/AppPage.tsx (a Polaris <s-page>), which draws the one
+  // header every page has — the Dashboard's: title, a line under it, and the page's buttons — and gives
+  // the Shopify admin its title and back link. A page that drew an <h1> of its own would show its title
+  // twice over, so none may.
   const pages = [
     'src/pages/Dashboard.tsx',
     'src/pages/Integrations.tsx',
@@ -109,12 +110,13 @@ describe('the page frame', () => {
     assert.doesNotMatch(readFrontend('src/components/pillars/PillarDashboardState.tsx'), /<h1\b/);
   });
 
-  it('AppPage gives Polaris what its slots accept: one primary action, secondary buttons, a back link', () => {
+  it('AppPage draws one primary button in the page header and hands the back link to Polaris', () => {
     const source = readFrontend('src/components/polaris/AppPage.tsx');
-    assert.match(source, /slot="primary-action"[\s\S]*?variant="primary"/);
-    assert.match(source, /slot="secondary-actions"/);
+    assert.match(source, /<PageHeader\b/);
     assert.match(source, /slot="breadcrumb-actions"/);
-    assert.equal(source.match(/slot="primary-action"/g)?.length, 1, 'only one primary action is accepted');
+    assert.equal(source.match(/variant="primary"/g)?.length, 1, 'only one primary action to a page');
+    // Not in the admin's title bar as well, which would draw every button twice.
+    assert.doesNotMatch(source, /slot="(primary-action|secondary-actions)"/);
   });
 });
 

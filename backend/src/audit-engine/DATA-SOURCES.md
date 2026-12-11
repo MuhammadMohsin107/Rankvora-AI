@@ -28,7 +28,6 @@ score. The **Source** column below is the guard against that.
 | `read_products` | Product, Collection: title, `descriptionHtml`, `seo`, media alt text, metafields, product options, variants (sku/barcode/price/availability), `sellingPlanGroupCount` | SEO, Content, CRO, AI Discovery |
 | `read_content` | Page, Blog, Article (implicitly grants `read_online_store_pages`) | SEO, Content |
 | `read_themes` | Online store theme records | Speed |
-| `read_metaobjects` | Metaobject instances | Content, AI Discovery |
 | `read_legal_policies` | Shop policies (refund/shipping/privacy/terms) | CRO |
 
 ---
@@ -52,10 +51,10 @@ score. The **Source** column below is the guard against that.
 |---|---|---|---|---|
 | `product-descriptions` | `Product.descriptionHtml` | Admin | `read_products` | **Implemented** — `checks/content/descriptions.ts` |
 | `collection-descriptions` | `Collection.descriptionHtml` | Admin | `read_products` | **Implemented** — `checks/content/descriptions.ts` |
-| `metafields` | `Product.metafields`, metaobject definitions | Admin | `read_products`, `read_metaobjects` | **Implemented** — `checks/content/metafields.ts` |
+| `metafields` | `Product.metafields` | Admin | `read_products` | **Implemented** — `checks/content/metafields.ts` |
 | `dup-templated` | Description corpus across products for similarity | Admin | `read_products` | **Implemented** — `checks/content/dup-templated.ts` |
 | `blog-freshness` | `Article.publishedAt` / `updatedAt` | Admin | `read_content` | **Implemented** — `checks/content/blog-freshness.ts` |
-| `media-richness` | Media count per product/article | Admin | `read_products`, `read_content` | **Implemented** — `checks/content/media-richness.ts` |
+| `media-richness` | Image count and video presence per product | Admin | `read_products` | **Implemented** — `checks/content/media-richness.ts` |
 
 ## Speed (4)
 
@@ -64,7 +63,7 @@ score. The **Source** column below is the guard against that.
 | `cwv` | LCP, INP, CLS — field (CrUX) preferred, lab (Lighthouse) where there is none | **Field** + **Lab** | — | **Implemented** — `checks/speed/cwv.ts`, from the PageSpeed Insights connector. Reports `unavailable` until a measurement has been run; INP only ever from field data |
 | `image-weight` | Transferred bytes and dimensions per rendered image | **Lab** + Admin (dimensions) | `read_products` | **Implemented (Admin half)** — `checks/speed/image-weight.ts`; transferred bytes still need Lab |
 | `app-bloat` | Third-party scripts on the rendered page | **Crawl** | — | **Implemented (Admin half)** — `checks/speed/app-bloat.ts`; rendered scripts are now captured by the crawler and not yet consumed |
-| `theme-weight` | Theme record + rendered asset weight, font loading, lazy-load | Admin (partial) + **Lab** | `read_themes` | **Implemented (Admin half)** — `checks/speed/theme-weight.ts` |
+| `theme-weight` | Theme file sizes (JS, CSS, fonts); lazy-loading of images below the first screen | Admin + **Crawl** (lazy-load) | `read_themes` | **Implemented** — `checks/speed/theme-weight.ts` |
 
 ## CRO (11)
 
@@ -86,8 +85,8 @@ score. The **Source** column below is the guard against that.
 
 | Sub-pillar | Required data | Source | Scope | Status |
 |---|---|---|---|---|
-| `agents-md` | `/agents.md`, `/llms.txt` at the storefront root | **Crawl** | — | **Implemented** — `checks/ai-discovery/agents-md.ts` |
-| `agentic-attrs` | Structured product attributes + rendered Product `offers` completeness | Admin + **Crawl** | `read_products`, `read_metaobjects` | **Implemented** — `checks/ai-discovery/agentic-attrs.ts` |
+| `agents-md` | `/agents.md`, `/llms.txt` at the storefront root | **Crawl** | — | **Implemented** — `checks/ai-discovery/agents-md.ts`. Shopify serves both files by default; the check names its default file apart from a replaced one |
+| `agentic-attrs` | Structured product attributes + rendered Product `offers` completeness | Admin + **Crawl** | `read_products` | **Implemented** — `checks/ai-discovery/agentic-attrs.ts` |
 | `answerable-qa` | Description content that answers pre-purchase questions + FAQPage/Question JSON-LD as rendered | Admin (content) + **Crawl** (schema) | `read_products` | **Implemented** — `checks/ai-discovery/answerable-qa.ts` |
 | `feed` | Product identifiers, availability, price completeness | Admin | `read_products` | **Implemented** — `checks/ai-discovery/feed.ts` |
 | `indexing-freshness` | `robots.txt` parsed per named crawler, live fetch-as-bot responses, sitemap `<lastmod>` vs Shopify `updatedAt` | **Crawl** + Admin | — | **Implemented** — `checks/ai-discovery/indexing-freshness.ts` |

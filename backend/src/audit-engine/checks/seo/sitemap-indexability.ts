@@ -1,6 +1,7 @@
 import type { AuditCheck, SubPillarEvidenceRow, SubPillarFindingResult, SubPillarResult } from '../../types.js';
 import { unavailableResult } from '../../types.js';
 import { scoreSubPillar } from '../../scoring.js';
+import { isAllowed, parseRobots } from '../../storefront/robots.js';
 import type { StoreSnapshot } from '../../store-data/types.js';
 
 /**
@@ -11,7 +12,9 @@ import type { StoreSnapshot } from '../../store-data/types.js';
  *   1. STOREFRONT REACHABILITY — a password-protected storefront redirects every page to
  *      /password. That is not a measurement gap; it is the single most severe indexability
  *      finding a store can have: no search engine can see any page.
- *   2. robots.txt — present, fetchable, and not disallowing everything.
+ *   2. robots.txt — present, fetchable, and not shutting a search engine out of the whole site. The
+ *      rules are read per crawler, as the crawlers read them: Shopify's own file disallows
+ *      everything for one named bot (Nutch), which says nothing about Google or Bing.
  *   3. sitemap.xml — present and fetchable.
  *
  * Per-page noindex/canonical coverage needs a full crawl of rendered pages and is explicitly
@@ -21,6 +24,19 @@ import type { StoreSnapshot } from '../../store-data/types.js';
 const HEALTHY = 'Healthy';
 const BLOCKED = 'Blocked';
 const MISSING = 'Missing';
+
+/** The search engines whose being shut out means the store cannot be found. */
+const SEARCH_CRAWLERS = ['Googlebot', 'Bingbot'] as const;
+
+/**
+ * True when `agent` may fetch nothing: the rules written for it refuse both the home page and a page
+ * below it, and allow nothing back.
+ */
+function blockedEntirely(robotsBody: string, agent: string): boolean {
+  const robots = { ...parseRobots(robotsBody, agent), fetched: true };
+  if (robots.rules.some((rule) => rule.allow)) return false;
+  return ['/', '/any/page'].every((path) => !isAllowed(robots, path));
+}
 
 export const sitemapIndexabilityCheck: AuditCheck = {
   id: 'seo.sitemap',
@@ -75,30 +91,38 @@ export const sitemapIndexabilityCheck: AuditCheck = {
     // ── 2. robots.txt ──
     const robots = storefront.robots;
     const robotsBody = robots.body ?? '';
-    // "Disallow: /" in a group with no Allow overriding it — the blunt everything-blocked case.
-    const disallowAll = /^\s*Disallow:\s*\/\s*$/mi.test(robotsBody) && !/^\s*Allow:\s*\//mi.test(robotsBody);
-    const robotsHealthy = robots.status === 200 && robotsBody.length > 0 && !disallowAll;
+    const blocked = robots.status === 200 ? SEARCH_CRAWLERS.filter((agent) => blockedEntirely(robotsBody, agent)) : [];
+    const everyone = blocked.length === SEARCH_CRAWLERS.length;
+    const robotsHealthy = robots.status === 200 && robotsBody.length > 0 && blocked.length === 0;
     rows.push({
       id: 'probe:robots',
-      status: robots.status !== 200 ? MISSING : disallowAll ? BLOCKED : HEALTHY,
+      status: robots.status !== 200 ? MISSING : blocked.length > 0 ? BLOCKED : HEALTHY,
       facet: 'robots.txt',
       cells: { url: '/robots.txt', pageType: 'robots.txt', title: robots.status === 200 ? `${robotsBody.split('\n').length} lines` : `HTTP ${robots.status}`, length: robots.status },
-      current: { label: 'robots.txt', value: robots.status === 200 ? (disallowAll ? 'Disallows everything' : 'Present and permissive') : `HTTP ${robots.status}`, meta: 'live probe' },
+      current: {
+        label: 'robots.txt',
+        value: robots.status !== 200 ? `HTTP ${robots.status}`
+          : blocked.length === 0 ? 'Present and permissive'
+            : everyone ? 'Disallows everything' : `Blocks ${blocked.join(' and ')}`,
+        meta: 'live probe',
+      },
     });
     if (robotsHealthy) healthy += 1;
-    else if (robots.status === 200 && disallowAll) {
+    else if (blocked.length > 0) {
+      const names = blocked.join(' and ');
       findings.push({
-        title: 'robots.txt disallows the entire site',
-        severity: 'critical',
+        title: everyone ? 'robots.txt disallows the entire site' : `robots.txt blocks ${names} from the entire site`,
+        // Google alone is most of search; Bing alone is serious, but the store can still be found.
+        severity: blocked.includes('Googlebot') ? 'critical' : 'high',
         affectedCount: 1,
         affectedLabel: 'robots.txt',
         // One of the three probes. It was a typed-in 67.
         scoreLift: Math.round((1 / analyzed) * 100),
         resolutionType: 'settings',
-        problem: 'robots.txt contains a blanket Disallow: / with no overriding Allow.',
-        why: 'Compliant crawlers will not fetch any page, so the store cannot be indexed regardless of its content.',
-        recommendation: 'Remove the blanket Disallow, or replace robots.txt with Shopify’s default.',
-        evidence: ['Blanket "Disallow: /" detected in the live robots.txt.'],
+        problem: `The robots.txt rules that apply to ${names} disallow every page, with no Allow rule to let any back in.`,
+        why: `${everyone ? 'Search engines' : names} will not fetch any page, so the store cannot be indexed there regardless of its content.`,
+        recommendation: 'Remove the blanket Disallow from the group that applies to these crawlers, or replace robots.txt with Shopify’s default.',
+        evidence: blocked.map((agent) => `${agent} may not fetch "/" under the live robots.txt.`),
         details: { issueType: BLOCKED },
       });
     }

@@ -2,6 +2,8 @@ import type { AuditCheck, SubPillarEvidenceRow, SubPillarFindingResult, SubPilla
 import { unavailableResult } from '../../types.js';
 import { scoreSubPillar } from '../../scoring.js';
 import type { StoreSnapshot } from '../../store-data/types.js';
+import type { CrawledPage, CrawlImage } from '../../storefront/types.js';
+import { crawlUnavailableSentence, pageLabel } from '../shared/crawl.js';
 import { formatCount, takeEvidenceSample } from '../seo/page-inventory.js';
 
 /**
@@ -13,9 +15,15 @@ import { formatCount, takeEvidenceSample } from '../seo/page-inventory.js';
  * every visitor. Individual heavy files are the unit: one 300KB script is one problem with one
  * owner, which is more actionable than a single opaque total.
  *
+ * LAZY LOADING is read from the storefront pages the crawl loaded, when it ran: images far enough
+ * down a page that a shopper has not seen them yet should carry loading="lazy" (or be loaded by a
+ * script, `data-src`). Each page with images to defer is one more unit beside the files.
+ *
  * HONEST LIMITS, disclosed in the summary:
- *   · Which assets a given page actually loads (and lazy-loading behaviour) is a rendered-page
- *     question — storefront access required. This check scores what EXISTS in the theme.
+ *   · Which assets a given page actually loads is a rendered-page question. This check scores
+ *     what EXISTS in the theme.
+ *   · Where the first screen ends cannot be known from HTML. The first images in the page are
+ *     taken to be on it, generously, and a page is reported only for several eager ones below.
  *   · Sizes are pre-compression bytes as stored; CDN gzip/brotli will deliver less. Thresholds
  *     are set with that in mind.
  *
@@ -23,20 +31,31 @@ import { formatCount, takeEvidenceSample } from '../seo/page-inventory.js';
  *   JS  file  > 100 KB   Heavy Script
  *   CSS file  > 120 KB   Heavy Stylesheet
  *   font file > 150 KB   Heavy Font (usually an unsubset family)
+ *   page      3 or more images below the first 5 loading at once   Eager Images
+ * The merchant may also set a budget for all three kinds of file together on the page's settings.
  */
 
-const JS_HEAVY_BYTES = 100 * 1024;
-const CSS_HEAVY_BYTES = 120 * 1024;
-const FONT_HEAVY_BYTES = 150 * 1024;
+export const JS_HEAVY_BYTES = 100 * 1024;
+export const CSS_HEAVY_BYTES = 120 * 1024;
+export const FONT_HEAVY_BYTES = 150 * 1024;
+
+/** Images at the top of a page's HTML that are taken to be on screen when it opens. */
+const ABOVE_FOLD_IMAGES = 5;
+/** A page is reported from this many images below those loading at once. */
+const EAGER_IMAGES_MIN = 3;
+/** Declared this small in both directions, an image is an icon: nothing is gained by deferring it. */
+const ICON_MAX_PX = 64;
 
 const LEAN = 'Lean';
+const EAGER_IMAGES = 'Eager Images';
+const OVER_BUDGET = 'Over Budget';
 const HEAVY_SCRIPT = 'Heavy Script';
 const HEAVY_CSS = 'Heavy Stylesheet';
 const HEAVY_FONT = 'Heavy Font';
 
 type Kind = 'js' | 'css' | 'font' | 'other';
 
-function kindOf(filename: string, contentType: string | null): Kind {
+export function kindOf(filename: string, contentType: string | null): Kind {
   if (/\.(js|mjs)(\.liquid)?$/i.test(filename) || /javascript/i.test(contentType ?? '')) return 'js';
   if (/\.css(\.liquid)?$/i.test(filename) || /text\/css/i.test(contentType ?? '')) return 'css';
   if (/\.(woff2?|ttf|otf|eot)$/i.test(filename) || /font/i.test(contentType ?? '')) return 'font';
@@ -44,6 +63,38 @@ function kindOf(filename: string, contentType: string | null): Kind {
 }
 
 const kb = (bytes: number) => `${(bytes / 1024).toFixed(1)} KB`;
+const mb = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+
+/** Whether a browser opening the page fetches this image as a picture worth deferring. */
+function isContentImage(image: CrawlImage): boolean {
+  if (image.inert || !image.src) return false;
+  // An inline `data:` image costs no request. A script-loaded one wears it as a placeholder.
+  if (image.src.startsWith('data:') && !image.scriptLazy) return false;
+  const width = Number(image.width);
+  const height = Number(image.height);
+  return !(width > 0 && width <= ICON_MAX_PX && height > 0 && height <= ICON_MAX_PX);
+}
+
+interface LazyPage {
+  page: CrawledPage;
+  below: number;
+  eager: number;
+}
+
+/** The loaded pages that have images below the first screen, and how many of those load at once. */
+function lazyLoadingByPage(pages: CrawledPage[]): LazyPage[] {
+  const seen = new Set<string>();
+  const result: LazyPage[] = [];
+  for (const page of pages) {
+    if (seen.has(page.finalUrl)) continue;
+    seen.add(page.finalUrl);
+    const below = page.images.filter(isContentImage).slice(ABOVE_FOLD_IMAGES);
+    if (below.length === 0) continue;
+    const eager = below.filter((image) => image.loading?.trim().toLowerCase() !== 'lazy' && !image.scriptLazy).length;
+    result.push({ page, below: below.length, eager });
+  }
+  return result;
+}
 
 export const themeWeightCheck: AuditCheck = {
   id: 'speed.theme-weight',
@@ -115,22 +166,98 @@ export const themeWeightCheck: AuditCheck = {
         why,
         recommendation: `Minify, split, subset or lazy-load the flagged ${noun}; remove any that no template still uses.`,
         evidence: [`${formatCount(counts[status])} of ${formatCount(analyzed)} theme assets are over the ${noun} threshold.`],
-        details: { issueType: status },
+        details: { issueType: status, population: analyzed },
       });
     }
+
+    const totalBytes = totals.js + totals.css + totals.font;
+    const budget = snapshot.settings?.themeBudgetBytes ?? null;
+    const overBudget = budget !== null && totalBytes > budget;
+    if (overBudget) {
+      const row: SubPillarEvidenceRow = {
+        id: 'budget:theme',
+        status: OVER_BUDGET,
+        facet: 'Total',
+        cells: { url: null, pageType: 'All files', title: 'JavaScript, CSS and fonts together', length: Math.round(totalBytes / 1024) },
+        current: { label: 'Theme code and fonts', value: mb(totalBytes), meta: `budget ${mb(budget)}` },
+      };
+      rows.push(row);
+      findings.push({
+        title: 'Theme code and fonts over your budget',
+        severity: 'medium',
+        affectedCount: 1,
+        affectedLabel: 'theme',
+        scoreLift: 0,
+        resolutionType: 'theme',
+        problem: `The theme’s JavaScript, CSS and font files come to ${mb(totalBytes)}, over the ${mb(budget)} budget set on this page.`,
+        why: 'The more code and fonts a theme carries, the more there is to download, parse and keep up to date, whether or not a given page needs it.',
+        recommendation: 'Remove files no template uses, then minify and subset what stays.',
+        evidence: [`JS ${kb(totals.js)}, CSS ${kb(totals.css)}, fonts ${kb(totals.font)}.`],
+        details: { issueType: OVER_BUDGET },
+        evidenceRows: [row],
+      });
+    }
+
+    // Lazy loading, from the storefront pages the crawl loaded.
+    const notCrawled = crawlUnavailableSentence(snapshot, 'lazy loading');
+    const lazyPages = notCrawled === null ? lazyLoadingByPage(snapshot.crawl!.pages) : [];
+    const lazyRows: SubPillarEvidenceRow[] = lazyPages.map(({ page, below, eager }) => ({
+      id: `lazy:${page.finalUrl}`,
+      status: eager >= EAGER_IMAGES_MIN ? EAGER_IMAGES : LEAN,
+      facet: 'Page images',
+      cells: { url: page.finalUrl, pageType: 'Page images', title: pageLabel(page), length: null },
+      current: { label: 'Images below the first screen', value: `${eager} of ${below} load at once`, meta: pageLabel(page) },
+    }));
+    rows.push(...lazyRows);
+    const flagged = lazyRows.filter((row) => row.status === EAGER_IMAGES);
+    if (flagged.length > 0) {
+      findings.push({
+        title: 'Images loaded before a shopper reaches them',
+        severity: 'low',
+        affectedCount: flagged.length,
+        affectedLabel: 'pages',
+        scoreLift: Math.round((flagged.length / (analyzed + lazyPages.length)) * 100),
+        resolutionType: 'theme',
+        problem: `${formatCount(flagged.length)} of the storefront pages Rankvora AI loaded have ${EAGER_IMAGES_MIN} or more images below the first screen without loading="lazy".`,
+        why: 'Images nobody has scrolled to yet compete with the ones on screen for bandwidth, which delays what the shopper came to see.',
+        recommendation: 'Add loading="lazy" to the images further down in the theme’s templates (Liquid: image_tag with loading: \'lazy\'), and leave the first ones as they are.',
+        evidence: lazyPages
+          .filter((entry) => entry.eager >= EAGER_IMAGES_MIN)
+          .slice(0, 5)
+          .map((entry) => `${pageLabel(entry.page)}: ${entry.eager} of ${entry.below} images below the first ${ABOVE_FOLD_IMAGES} load at once.`),
+        details: { issueType: EAGER_IMAGES, population: lazyPages.length },
+        evidenceRows: flagged,
+      });
+    }
+
+    const lazySentence = notCrawled
+      ?? (lazyPages.length === 0
+        ? `No loaded page had more than ${ABOVE_FOLD_IMAGES} images, so there was no lazy loading to check.`
+        : `${formatCount(lazyPages.length - flagged.length)} of ${formatCount(lazyPages.length)} loaded pages defer the images below the first screen (taken to be the first ${ABOVE_FOLD_IMAGES} images in the page).`);
+    const heavyFiles = analyzed - healthy;
 
     return {
       subPillar: 'theme-weight',
       status: 'ok',
-      score: scoreSubPillar(analyzed, healthy, findings),
+      score: scoreSubPillar(analyzed + lazyPages.length, healthy + lazyPages.length - flagged.length, findings),
       analyzedCount: analyzed,
       healthyCount: healthy,
       details: {
         status: 'ok',
-        summary: `${formatCount(healthy)} of ${formatCount(analyzed)} theme assets are lean (${snapshot.theme.name ? `theme “${snapshot.theme.name}”: ` : ''}JS ${kb(totals.js)}, CSS ${kb(totals.css)}, fonts ${kb(totals.font)}). Sizes are stored bytes from the Admin API; per-page loading and lazy-load behaviour need storefront access and are not claimed here.${snapshot.theme.assetsTruncated ? ' Asset listing was truncated.' : ''}`,
+        summary: `${formatCount(healthy)} of ${formatCount(analyzed)} theme assets are lean (${snapshot.theme.name ? `theme “${snapshot.theme.name}”: ` : ''}JS ${kb(totals.js)}, CSS ${kb(totals.css)}, fonts ${kb(totals.font)}). Sizes are stored bytes from the Admin API; which files each page loads is not measured. ${lazySentence}${snapshot.theme.assetsTruncated ? ' Asset listing was truncated.' : ''}`,
         healthChip: `${((healthy / analyzed) * 100).toFixed(1)}% healthy`,
         contextLabel: 'Total JS + CSS',
         contextValue: kb(totals.js + totals.css),
+        // Files and pages are counted apart, so "Issues" never reads as that many files.
+        ...(lazyPages.length > 0
+          ? {
+              issueCount: heavyFiles + flagged.length + (overBudget ? 1 : 0),
+              issueUnits: [
+                { unit: 'asset', flagged: heavyFiles, of: analyzed },
+                { unit: 'page', flagged: flagged.length, of: lazyPages.length },
+              ],
+            }
+          : {}),
         healthyStatus: LEAN,
         evidenceRows: takeEvidenceSample(rows, LEAN),
       },

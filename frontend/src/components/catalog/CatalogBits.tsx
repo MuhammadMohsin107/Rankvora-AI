@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { AlertOctagon, AlertTriangle, CheckCircle2, FolderOpen, ImageOff, Newspaper, Package, type LucideIcon } from 'lucide-react';
+import { CheckCircle2, FolderOpen, ImageOff, Newspaper, Package, type LucideIcon } from 'lucide-react';
 import type { CatalogCheckResult, CatalogItem } from '../../data/catalog.repository';
 import Badge from '../polaris/Badge';
 import { CATALOG_KINDS, type CatalogKind } from '../../data/catalogKinds';
+import { severityTone } from '../dashboard/scoreTone';
 
 /**
  * Pieces the catalog lists (Products, Collections, Blog articles) and an item's own page share: the
@@ -29,7 +30,7 @@ const THUMB_SIZES = {
   xs: { box: 'h-9 w-9 rounded-md', px: 72, icon: 14 },
   sm: { box: 'h-10 w-10 rounded-lg', px: 80, icon: 15 },
   md: { box: 'h-12 w-12 rounded-lg', px: 96, icon: 16 },
-  lg: { box: 'h-16 w-16 rounded-xl', px: 128, icon: 20 },
+  lg: { box: 'h-16 w-16 rounded-lg', px: 128, icon: 20 },
 } as const;
 
 /** What stands in for a photo the audit did not record: a plain icon for the kind, never a stock image. */
@@ -62,8 +63,9 @@ export function IssueBadges({ item }: { item: Pick<CatalogItem, 'critical' | 'wa
           {item.critical} Critical {item.critical === 1 ? 'Issue' : 'Issues'}
         </Badge>
       )}
+      {/* Orange, as "needs improvement" is on the dashboard. */}
       {item.warnings > 0 && (
-        <Badge tone="warning">
+        <Badge tone="attention">
           {item.warnings} {item.warnings === 1 ? 'Warning' : 'Warnings'}
         </Badge>
       )}
@@ -72,16 +74,19 @@ export function IssueBadges({ item }: { item: Pick<CatalogItem, 'critical' | 'wa
   );
 }
 
+/** One verdict's look: the dashboard's severity colours, so a check reads the same here as there. A
+ * warning is the dashboard's "needs improvement" (orange triangle); a passed check is its "good". */
 export const verdictStyle: Record<CatalogCheckResult['verdict'], {
-  icon: typeof CheckCircle2;
+  icon: LucideIcon;
+  /** The tinted circle the icon sits in. */
+  tile: string;
+  /** The verdict's colour as text. */
   text: string;
   label: string;
-  /** The tinted box a check's result sits in on an item's page. */
-  callout: string;
 }> = {
-  critical: { icon: AlertOctagon, text: 'text-critical-600', label: 'Critical', callout: 'bg-critical-50 ring-critical-100' },
-  warning: { icon: AlertTriangle, text: 'text-warning-600', label: 'Warning', callout: 'bg-warning-50 ring-warning-100' },
-  passing: { icon: CheckCircle2, text: 'text-success-600', label: 'Passed', callout: 'bg-success-50 ring-success-100' },
+  critical: { icon: severityTone.critical.icon, tile: severityTone.critical.tile, text: 'text-viz-critical-ink', label: 'Critical' },
+  warning: { icon: severityTone.high.icon, tile: severityTone.high.tile, text: 'text-viz-high-ink', label: 'Warning' },
+  passing: { icon: CheckCircle2, tile: 'bg-viz-good/10 text-viz-good-ink ring-1 ring-inset ring-viz-good/20', text: 'text-viz-good-ink', label: 'Passed' },
 };
 
 /** "Sep 12, 2026" for a recorded timestamp; null when there is none or it does not parse. */
