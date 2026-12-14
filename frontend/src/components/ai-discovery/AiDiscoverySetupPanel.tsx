@@ -189,7 +189,7 @@ export default function AiDiscoverySetupPanel() {
       )}
 
       {/* ── Prompt tracking ───────────────────────────────────── */}
-      <Panel title="Prompt tracking" subtitle="Questions put to AI assistants, to see whether they name your brand.">
+      <Panel title="Prompt tracking" subtitle="Track brand mentions in AI answers">
         <div className="@container space-y-2.5 px-4 pb-4 pt-3">
           {!promptTracking.aiConfigured && (
             <div className="flex items-start gap-1.5 rounded-lg bg-warning-50 px-2.5 py-1.5 text-[11.5px] leading-relaxed text-surface-700">
@@ -276,7 +276,7 @@ export default function AiDiscoverySetupPanel() {
       {/* The two publishing settings, side by side. */}
       <div className="grid grid-cols-1 gap-3 @3xl:grid-cols-2">
         {/* ── IndexNow ──────────────────────────────────────────── */}
-        <Panel title="IndexNow key" subtitle="Used to tell search engines that support IndexNow about changed pages.">
+        <Panel title="IndexNow key">
           <div className="@container flex flex-1 flex-col px-4 pb-4 pt-3">
             {indexNow.indexNowKey ? (
               <div className="space-y-2">
@@ -352,7 +352,7 @@ export default function AiDiscoverySetupPanel() {
         {/* ── Agent files ───────────────────────────────────────── */}
         <Panel
           title="llms.txt and agents.md"
-          subtitle="Shopify serves these files for your store. See what each one says now, and copy a template to replace it."
+          subtitle="View and customize store agent files"
         >
           <div className="mt-auto px-4 pb-4 pt-3">
             <Button variant="secondary" to="/publishing?tab=agent-files">

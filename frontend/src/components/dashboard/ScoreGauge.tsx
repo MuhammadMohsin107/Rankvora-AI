@@ -10,10 +10,17 @@ const BANDS: Array<{ status: Exclude<ScoreStatus, 'not-measured'>; label: string
   { status: 'excellent', label: 'Excellent', from: SCORE_BANDS.excellent, to: 100 },
 ];
 
-const CX = 110;
-const CY = 112;
-const RADIUS = 90;
-const STROKE = 16;
+const CX = 140;
+const CY = 150;
+const RADIUS = 112;
+const STROKE = 26;
+
+const BAND_HEX: Record<Exclude<ScoreStatus, 'not-measured'>, string> = {
+  critical: '#d72c0d',
+  'needs-work': '#ee8a0e',
+  good: '#e2b300',
+  excellent: '#1f8a5b',
+};
 
 /** A score's place on the half circle: 0 is 9 o'clock, 100 is 3 o'clock, over the top. */
 function point(score: number, radius: number) {
@@ -24,16 +31,9 @@ function point(score: number, radius: number) {
 function arc(from: number, to: number) {
   const start = point(from, RADIUS);
   const end = point(to, RADIUS);
-  return `M ${start.x.toFixed(2)} ${start.y.toFixed(2)} A ${RADIUS} ${RADIUS} 0 0 1 ${end.x.toFixed(2)} ${end.y.toFixed(2)}`;
+  return `M ${start.x.toFixed(1)} ${start.y.toFixed(1)} A ${RADIUS} ${RADIUS} 0 0 1 ${end.x.toFixed(1)} ${end.y.toFixed(1)}`;
 }
 
-/**
- * The store health score on a half-circle of its four bands: the band it falls in is solid, the rest
- * are faint, and a pointer marks the score itself.
- *
- * An unmeasured store gets a dashed arc and the words "Not measured" — the stored placeholder zero is
- * never drawn, because a store we could not measure must not look like one that scored 0.
- */
 export default function ScoreGauge({
   score,
   status,
@@ -43,24 +43,22 @@ export default function ScoreGauge({
   score: number;
   status: ScoreStatus;
   measured: boolean;
-  /** What the score is of, for a screen reader. */
   label?: string;
 }) {
   const clamped = Math.max(0, Math.min(100, score));
-  const tone = statusTone[status];
-  // 1.25 points of the 100 is about the 2px gap that keeps neighbouring bands apart.
-  const gap = 0.6;
-  const tip = point(clamped, RADIUS + STROKE / 2 + 1);
-  const left = point(clamped - 2.6, RADIUS + STROKE / 2 + 11);
-  const right = point(clamped + 2.6, RADIUS + STROKE / 2 + 11);
+  const gap = 0.7;
+  const tip = point(clamped, RADIUS + STROKE / 2 - 3);
+  const left = point(clamped - 3.6, RADIUS + STROKE / 2 + 13);
+  const right = point(clamped + 3.6, RADIUS + STROKE / 2 + 13);
+  const activeHex = status === 'not-measured' ? '#8a8a8a' : BAND_HEX[status];
 
   return (
     <div
-      className="relative mx-auto w-full max-w-[240px]"
+      className="rv-gauge mx-auto w-full max-w-[280px]"
       role="img"
       aria-label={measured ? `${label} ${score} out of 100` : `${label} not measured yet`}
     >
-      <svg viewBox="0 0 220 126" className="w-full" aria-hidden="true">
+      <svg viewBox="0 0 280 168" className="w-full" aria-hidden="true">
         {measured ? (
           BANDS.map((band) => (
             <path
@@ -68,30 +66,25 @@ export default function ScoreGauge({
               d={arc(band.from === 0 ? 0 : band.from + gap, band.to === 100 ? 100 : band.to - gap)}
               fill="none"
               strokeWidth={STROKE}
-              style={{ stroke: statusTone[band.status].hex, opacity: band.status === status ? 1 : 0.24 }}
+              stroke={BAND_HEX[band.status]}
+              strokeOpacity={band.status === status ? 1 : 0.28}
             />
           ))
         ) : (
-          <path d={arc(0, 100)} fill="none" strokeWidth={STROKE} strokeDasharray="4 6" className="stroke-surface-200" />
+          <path d={arc(0, 100)} fill="none" strokeWidth={STROKE} stroke="#e6e6e6" />
         )}
         {measured && (
-          <path
-            d={`M ${tip.x} ${tip.y} L ${left.x} ${left.y} L ${right.x} ${right.y} Z`}
-            className="fill-surface-900 stroke-surface-900"
-            strokeWidth={1.5}
-            strokeLinejoin="round"
+          <polygon
+            points={`${tip.x.toFixed(1)},${tip.y.toFixed(1)} ${left.x.toFixed(1)},${left.y.toFixed(1)} ${right.x.toFixed(1)},${right.y.toFixed(1)}`}
+            fill="#303030"
           />
         )}
-        <text x={CX - RADIUS} y={124} textAnchor="middle" className="fill-surface-400 text-[9px]">0</text>
-        <text x={CX + RADIUS} y={124} textAnchor="middle" className="fill-surface-400 text-[9px]">100</text>
+        <text x={CX} y={CY - 8} textAnchor="middle" fontSize={measured ? '48' : '16'} fontWeight="800" fill={measured ? activeHex : '#8a8a8a'} style={{ fontVariantNumeric: 'tabular-nums' }}>
+          {measured ? Math.round(clamped) : 'Not measured'}
+        </text>
+        <text x={CX - RADIUS} y={166} textAnchor="middle" fontSize="11" fill="#8a8a8a">0</text>
+        <text x={CX + RADIUS} y={166} textAnchor="middle" fontSize="11" fill="#8a8a8a">100</text>
       </svg>
-      <div className="absolute inset-x-0 bottom-1 flex flex-col items-center">
-        {measured ? (
-          <span className="text-[44px] font-semibold leading-none tracking-[-0.04em] tabular-nums" style={{ color: tone.hex }}>{score}</span>
-        ) : (
-          <span className="pb-2 text-[13px] font-semibold text-surface-500">Not measured</span>
-        )}
-      </div>
     </div>
   );
 }

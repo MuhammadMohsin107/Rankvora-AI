@@ -26,27 +26,36 @@ export default function StatTile({
   selected?: boolean;
 }) {
   const body = (
-    <>
-      <span className="flex items-center gap-1.5">
-        <span className={`flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-md ${iconClass}`} aria-hidden="true">
-          <Icon size={12} />
+    <div className="rv-stat">
+      <div className="rv-stat-top">
+        <span className={`rv-chip ${iconClass}`} aria-hidden="true">
+          <Icon size={13} />
         </span>
-        <span className="min-w-0 text-[11px] font-medium leading-tight text-surface-600">{label}</span>
-      </span>
-      <span className="mt-1.5 block text-[22px] font-semibold leading-none tracking-[-0.02em] text-surface-950 tabular-nums">{value}</span>
-      {caption && <span className="mt-1 block text-[10.5px] leading-snug text-surface-500">{caption}</span>}
-    </>
+        <span className="min-w-0 truncate">{label}</span>
+      </div>
+      <div className="rv-stat-val">
+        <span>{value}</span>
+      </div>
+      {caption && <div className="rv-stat-sub">{caption}</div>}
+    </div>
   );
-  const shell = `flex min-w-0 flex-col rounded-lg border bg-surface-0 px-2.5 py-2 text-left ${selected ? 'border-brand-500 ring-1 ring-brand-500' : 'border-surface-200'}`;
-  if (!onClick) return <div className={shell}>{body}</div>;
+  if (!onClick) {
+    return (
+      <s-box padding="base" borderWidth="base" borderRadius="base" background="base">
+        {body}
+      </s-box>
+    );
+  }
   return (
-    <button
-      type="button"
-      onClick={onClick}
+    <s-clickable
+      padding="base"
+      borderWidth="base"
+      borderRadius="base"
+      background="base"
       aria-pressed={selected}
-      className={`${shell} cursor-pointer transition-colors hover:bg-surface-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 ${selected ? '' : 'hover:border-surface-300'}`}
+      onClick={onClick}
     >
       {body}
-    </button>
+    </s-clickable>
   );
 }

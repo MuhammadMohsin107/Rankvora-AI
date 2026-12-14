@@ -55,8 +55,8 @@ export default function DraftList({ maxDrafts }: { maxDrafts: number | null }) {
   };
 
   return (
-    <AppPage heading="Content studio" description="Write blog posts, pages and descriptions, then publish them to your store.">
-      <Panel title="Write something new" subtitle="A draft stays in Rankvora AI until you publish it.">
+    <AppPage heading="Content studio">
+      <Panel title="Write something new" subtitle="Saved in Rankvora AI until published.">
         <ul className="grid gap-2.5 px-4 pb-4 pt-3 @md:grid-cols-2 @4xl:grid-cols-4">
           {DRAFT_TYPES.map((type) => {
             const Icon = ICONS[type];

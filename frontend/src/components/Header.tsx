@@ -55,10 +55,8 @@ export default function Header({ onMenuClick }: HeaderProps) {
   };
 
   return (
-    <header ref={headerRef} className="sticky top-0 z-30 border-b border-chrome-border bg-chrome">
-      {/* 48px, down from 64. The bar carries a breadcrumb, a search field and three icon buttons —
-          none of which is taller than 32px — so the other 16px were pure inset. */}
-      <div className="flex h-12 items-center justify-between gap-3 px-3 lg:px-5">
+    <header ref={headerRef} className="sticky top-0 z-30 border-b border-[#e3e3e3] bg-white">
+      <div className="flex h-[52px] items-center justify-between gap-3 px-4">
         {/* Left: Mobile Menu + Page Context */}
         <div className="flex min-w-0 items-center gap-2">
           <button

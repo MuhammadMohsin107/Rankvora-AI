@@ -137,7 +137,7 @@ export default function AnalysisSummaryView({
 
   return (
     <div className="space-y-3">
-      <Panel title="Analysis summary" subtitle="Open any past analysis of your store.">
+      <Panel title="Analysis summary">
         <div className="flex flex-col gap-2.5 px-4 pb-3.5 pt-3 @2xl:flex-row @2xl:items-end @2xl:justify-between">
           <div className="min-w-0 @2xl:w-80">
             <SelectField
@@ -189,7 +189,7 @@ export default function AnalysisSummaryView({
               </div>
             </Panel>
             <div className="relative min-w-0 @4xl:col-span-2">
-              <Panel title="Pillars and areas" subtitle="Each score as this analysis measured it." className="@4xl:absolute @4xl:inset-0">
+              <Panel title="Pillars and areas" className="@4xl:absolute @4xl:inset-0">
                 <ScoreTable summary={data} />
               </Panel>
             </div>

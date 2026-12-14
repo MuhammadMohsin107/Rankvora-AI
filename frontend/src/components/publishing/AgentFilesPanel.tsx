@@ -169,7 +169,7 @@ export default function AgentFilesPanel() {
         </ul>
       </Panel>
 
-      <Panel title="Your own versions" subtitle="Templates built from your catalogue as it is now, ready to paste into your theme.">
+      <Panel title="Your own versions" subtitle="Generated from your catalog; paste into your theme.">
         <div className="space-y-3 px-4 pb-4 pt-3">
           <div>
             <Button loading={building} disabled={building} onClick={() => void build()}>

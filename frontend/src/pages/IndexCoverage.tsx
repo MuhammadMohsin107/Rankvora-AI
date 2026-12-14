@@ -183,7 +183,7 @@ export default function IndexCoverage() {
   }
 
   return (
-    <AppPage heading="Index coverage" description="Whether Google has each page in your store’s sitemap." back={{ label: 'AI Discovery', to: '/ai-discovery' }} primaryAction={primaryAction} secondaryActions={secondaryActions}>
+    <AppPage heading="Index coverage" back={{ label: 'AI Discovery', to: '/ai-discovery' }} primaryAction={primaryAction} secondaryActions={secondaryActions}>
       <div className="space-y-3">
         {!view && loading && <Loading label="Reading what has been checked…" />}
         {!view && error && <LoadFailed heading="Index coverage could not be read" error={error} onRetry={reload} />}
@@ -198,17 +198,15 @@ export default function IndexCoverage() {
             action={<Button variant="primary" to="/integrations">Open Integrations</Button>}
           >
             {view.connection.connected
-              ? 'Google is connected. Choose which property belongs to this store, then come back to check your pages.'
-              : 'Whether a page is in Google’s index can only be read from Search Console. Connect the Google account that has access to your store’s property.'}
+              ? 'Select a Search Console property on Integrations to continue.'
+              : 'Connect Google Search Console to check your sitemap.'}
           </EmptyState>
         )}
 
         {view && connected && !results && !running && (
           <EmptyState icon={FileSearch} title="Not checked yet">
             <p>
-              Select <strong>Check all pages</strong> to read your sitemap and ask Google about each page in it. Google allows
-              about {view.quota.limit.toLocaleString()} of these checks a day, so a larger store takes more than one day. Keep
-              this screen open while it runs; if you leave, it pauses and you can continue later.
+              Select <strong>Check all pages</strong> to inspect your sitemap (~{view.quota.limit.toLocaleString()} checks/day; pauses if you leave).
             </p>
             <p className="mt-2 break-all text-[11px] text-surface-500">Property: {view.connection.siteUrl}</p>
           </EmptyState>
@@ -293,7 +291,7 @@ function Summary({ view, check }: { view: CoverageView; check: CoverageCheck }) 
 function Reasons({ check, active, onPick }: { check: CoverageCheck; active: string; onPick: (reason: string, status: PageStatus) => void }) {
   if (check.reasons.length === 0) return null;
   return (
-    <Panel title="Reasons" subtitle="Google’s own wording. Select one to see those pages.">
+    <Panel title="Reasons" subtitle="Select a reason to filter pages">
       <ul className="grid gap-1.5 px-4 pb-4 pt-3">
         {check.reasons.map((entry) => (
           <li key={`${entry.status}:${entry.reason}`}>
@@ -483,7 +481,7 @@ function Details({ page }: { page: CoveragePage }) {
 function History({ check }: { check: CoverageCheck }) {
   if (check.history.length === 0) return null;
   return (
-    <Panel title="History" subtitle="Each finished check, and where the whole sitemap stood after it.">
+    <Panel title="History">
       <div className="overflow-x-auto pb-2">
         <table className="mt-2 w-full min-w-[34rem] text-left text-[12px]">
           <thead>

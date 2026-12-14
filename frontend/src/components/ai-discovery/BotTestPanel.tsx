@@ -95,7 +95,7 @@ export default function BotTestPanel() {
   const selected = bots.find((entry) => entry.name === bot);
 
   return (
-    <Panel title="Test as a bot" subtitle="Request a page of your store as an AI crawler would, and see what it gets.">
+    <Panel title="Test as a bot">
       <div className="space-y-2.5 px-4 pb-4 pt-3">
         <div className="grid grid-cols-1 gap-2.5 @2xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] @2xl:items-end">
           <div className="min-w-0">

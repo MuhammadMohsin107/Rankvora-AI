@@ -1,6 +1,12 @@
 import { useEffect, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
 import AnalysisBanner from '../components/audit/AnalysisBanner';
+import {
+  useAppLinkInterception,
+  usePolarisChangeOnce,
+  usePolarisTableBorders,
+  useSlotAssignmentFix,
+} from '../components/polaris/nav';
 import { CATALOG_KIND_LIST } from '../data/catalogKinds';
 import { pillarList, pillarRoutes } from '../data/pillarMeta';
 import { TOOL_PAGES } from '../data/toolPages';
@@ -34,11 +40,17 @@ const NAV_LINKS: NavLinkItem[] = [
   ...CATALOG_KIND_LIST.map((config) => ({ to: config.listPath, label: config.navLabel })),
   ...TOOL_PAGES.map(({ to, label }) => ({ to, label })),
   { to: '/integrations', label: 'Integrations' },
+  { to: '/billing', label: 'Billing' },
   { to: '/help', label: 'Help' },
 ];
 
 export default function EmbeddedShell({ children }: { children: ReactNode }) {
   const location = useLocation();
+
+  useAppLinkInterception('app-main');
+  useSlotAssignmentFix('app-main');
+  usePolarisChangeOnce('app-main');
+  usePolarisTableBorders();
 
   // A new page starts at the top, as it did when the app's own scroll container reset itself.
   useEffect(() => {
@@ -60,7 +72,9 @@ export default function EmbeddedShell({ children }: { children: ReactNode }) {
       <AnalysisBanner />
 
       {/* No background of its own: the admin's shows through (see data-embedded in index.css). */}
-      <main className="min-h-screen">{children}</main>
+      <main id="app-main" tabIndex={-1} className="min-h-screen focus:outline-none">
+        <div className="rv-app rv-container">{children}</div>
+      </main>
     </>
   );
 }

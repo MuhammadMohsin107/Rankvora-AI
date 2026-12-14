@@ -354,7 +354,7 @@ function SubmitPanel({ overview, onSubmitted }: { overview: IndexNowOverview; on
 
 function LogPanel({ log }: { log: SubmissionRecord[] }) {
   return (
-    <Panel title="Submission log" subtitle="Every attempt, with the answer IndexNow gave. The last 50 are kept.">
+    <Panel title="Submission log" subtitle="Last 50 submissions">
       {log.length === 0 ? (
         <p className="px-4 py-8 text-center text-[12px] text-surface-500">Nothing has been submitted yet.</p>
       ) : (

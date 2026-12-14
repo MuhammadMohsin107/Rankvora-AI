@@ -6,7 +6,7 @@ export default function ProductReadinessLink() {
   return (
     <Panel
       title="Product readiness"
-      subtitle="See which products AI shopping cannot use well, add the missing details, write answers into descriptions, and download your product data."
+      subtitle="Missing product details for AI shopping"
     >
       {/* At the foot, so the buttons of the cards beside this one line up. */}
       <div className="mt-auto px-4 pb-4 pt-3">

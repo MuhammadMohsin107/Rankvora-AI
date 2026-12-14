@@ -28,7 +28,6 @@ export default function SeverityBreakdown({
   return (
     <Panel
       title="Open issues by severity"
-      subtitle="Counted from the latest audit. Pick a severity to see its issues."
       className={className}
     >
       <div className="flex flex-1 flex-col gap-3 px-4 pb-3.5 pt-3">

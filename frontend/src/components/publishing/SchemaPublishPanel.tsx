@@ -268,7 +268,7 @@ function CheckPanel({ initialContext }: { initialContext: SchemaContextKind }) {
   const tone = !result ? 'info' : result.status !== 'ok' ? 'warning' : printed && result.missing.length === 0 ? 'success' : 'warning';
 
   return (
-    <Panel title="Check my storefront" subtitle="Requests a real page and lists the structured data on it.">
+    <Panel title="Check my storefront">
       <div className="space-y-3 px-4 pb-4 pt-3">
         <div className="grid items-end gap-2 @2xl:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto]">
           <SelectField label="Kind of page" value={context} options={CONTEXT_KINDS} optionLabel={(kind) => CONTEXTS[kind]} onChange={setContext} />

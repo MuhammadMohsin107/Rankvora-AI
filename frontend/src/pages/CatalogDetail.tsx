@@ -566,7 +566,7 @@ export default function CatalogDetail({ kind }: { kind: CatalogKind }) {
         <StatTile icon={OctagonAlert} iconClass="bg-viz-critical/10 text-viz-critical-ink" label="Critical" value={item.critical} caption={ofChecks} />
       </section>
 
-      <Panel title="Validation details" subtitle="Pick a check to go to its section.">
+      <Panel title="Validation details">
         <div className="grid grid-cols-[repeat(auto-fit,minmax(11.5rem,1fr))] gap-2 px-4 pb-4 pt-3">
           {config.sections.map((section) => {
             const checks = sectionChecks(section.checks);

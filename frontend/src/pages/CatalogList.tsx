@@ -229,7 +229,7 @@ export default function CatalogList({ kind }: { kind: CatalogKind }) {
             : Number(isPriority(b)) - Number(isPriority(a)) || a.passRate - b.passRate || b.critical - a.critical || byName(a, b));
   }, [base, query, sort, tab, isPriority]);
 
-  const purpose = `See which ${config.nouns} need work, and open one to fix it.`;
+  const purpose = `${config.nouns.charAt(0).toUpperCase()}${config.nouns.slice(1)} audited in the latest scan`;
 
   if (state === 'loading') {
     return (

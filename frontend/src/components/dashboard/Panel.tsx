@@ -1,6 +1,5 @@
 import { useId, type ReactNode, type Ref } from 'react';
 import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight } from 'lucide-react';
-import { cardClass } from './scoreTone';
 
 /**
  * The card every dashboard section is drawn in: a title, a line under it, an optional action at the
@@ -23,16 +22,22 @@ export default function Panel({
 }) {
   const titleId = useId();
   return (
-    <section ref={ref} className={`${cardClass} flex min-w-0 flex-col ${className}`.trim()} aria-labelledby={titleId}>
-      <div className="flex flex-shrink-0 flex-wrap items-start justify-between gap-x-3 gap-y-2 px-4 pt-3.5">
-        <div className="min-w-0">
-          <h2 id={titleId} className="text-[13px] font-semibold tracking-[-0.01em] text-surface-950">{title}</h2>
-          {subtitle && <p className="mt-0.5 text-[11.5px] leading-snug text-surface-500">{subtitle}</p>}
+    <s-section
+      ref={ref as Ref<HTMLElementTagNameMap['s-section']>}
+      padding="base"
+      accessibilityLabel={title}
+    >
+      <section className={`rv-card-in ${className}`.trim()} aria-labelledby={titleId}>
+        <div className="rv-card-h">
+          <div className="rv-card-t">
+            <h2 id={titleId} className="m-0 text-[14px] font-semibold text-[#303030]">{title}</h2>
+            {subtitle && <s-text color="subdued">{subtitle}</s-text>}
+          </div>
+          {actions && <div className="rv-card-tools">{actions}</div>}
         </div>
-        {actions}
-      </div>
-      {children}
-    </section>
+        <div className="rv-card-b flex min-h-0 flex-1 flex-col">{children}</div>
+      </section>
+    </s-section>
   );
 }
 

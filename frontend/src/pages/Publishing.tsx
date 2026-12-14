@@ -32,7 +32,7 @@ export default function Publishing() {
   };
 
   return (
-    <AppPage heading="Publishing" description="Send your changes to search engines, assistants and your storefront.">
+    <AppPage heading="Publishing">
       <div className="space-y-3">
         <Tabs tabs={TABS} active={tab} onChange={select} label="What to publish" />
         {tab === 'indexnow' && <IndexNowPanel />}

@@ -90,7 +90,7 @@ export default function AiReferralsPanel() {
   return (
     <Panel
       title="AI referral traffic"
-      subtitle="Visits sent by AI assistants, as your Google Analytics records them."
+      subtitle="Google Analytics 4"
       // The picker survives a failed read that was not a setup problem, so a period the property
       // cannot answer for is never a dead end — otherwise a merchant who picked 90d and hit a
       // transient error would have no control left to pick 28d again. A missing connection or an

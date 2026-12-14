@@ -144,7 +144,7 @@ function IssueRow({
           <Button variant="secondary" onClick={() => navigate(to)} accessibilityLabel={`${action}: ${issue.title}`}>
             {action}
           </Button>
-          {fixAvailable && <span className="font-semibold text-viz-low-ink">Rankvora AI can prepare this fix.</span>}
+          {fixAvailable && <span className="font-semibold text-viz-low-ink">AI fix available</span>}
         </div>
       </div>
     </li>

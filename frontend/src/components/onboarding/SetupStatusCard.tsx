@@ -85,7 +85,7 @@ export default function SetupStatusCard() {
             aria-expanded={open}
             className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[12px] font-semibold text-surface-700 hover:bg-surface-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
           >
-            {todo.length} more thing{todo.length === 1 ? '' : 's'} to set up
+            {todo.length} setup {todo.length === 1 ? 'item' : 'items'} left
             <ChevronDown size={13} className={`transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
           </button>
         )}

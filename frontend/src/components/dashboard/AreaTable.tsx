@@ -26,7 +26,7 @@ export default function AreaTable({ areas }: { areas: AreaRow[] }) {
   const first = found.length === 0 ? 0 : current * PAGE_SIZE + 1;
 
   return (
-    <Panel title="Sub-area breakdown" subtitle="Every area and its score.">
+    <Panel title="Sub-area breakdown">
       <div className="flex min-h-11 flex-wrap items-center gap-2 px-4 pt-3">
         <div className="min-w-0 flex-1 basis-40">
           <SearchField

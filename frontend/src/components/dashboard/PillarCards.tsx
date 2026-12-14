@@ -5,7 +5,7 @@ import Badge from '../polaris/Badge';
 import { DeltaChip } from './Panel';
 import ScoreRing from './ScoreRing';
 import Sparkline from './Sparkline';
-import { SCORE_TARGET, cardClass, statusBadgeTone, statusTone } from './scoreTone';
+import { SCORE_TARGET, statusBadgeTone, statusTone } from './scoreTone';
 
 /**
  * One card per pillar: where it stands, which way it is moving, how far it is from the target and how
@@ -31,19 +31,19 @@ export default function PillarCards({ pillars, history }: { pillars: PillarScore
             key={pillar.key}
             type="button"
             onClick={() => navigate(pillarRoutes[pillar.key] ?? '/')}
-            className={`${cardClass} flex min-w-0 cursor-pointer flex-col gap-2.5 p-3.5 text-left transition-colors hover:border-surface-300 hover:bg-surface-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500`}
+            className="rv-tile-card cursor-pointer text-left"
             aria-label={
               score === null
                 ? `Open ${pillar.label}, not analyzed yet`
                 : `Open ${pillar.label}, score ${score} out of 100, ${pillar.statusLabel}, ${pillar.openIssues} open issues`
             }
           >
-            <span className="flex w-full items-center justify-between gap-2">
-              <span className="truncate text-[13px] font-semibold text-surface-950">{pillar.label}</span>
+            <span className="rv-tile-h w-full">
+              <b>{pillar.label}</b>
               <Badge tone={statusBadgeTone[pillar.status]}>{pillar.statusLabel}</Badge>
             </span>
 
-            <span className="flex w-full items-center justify-between gap-2">
+            <span className="rv-tile-m w-full justify-between">
               <ScoreRing score={score} color={tone.hex} />
               <span className="flex min-w-0 flex-col items-end gap-1">
                 {delta !== null && <DeltaChip delta={delta} text={`${Math.abs(delta)}`} />}
@@ -54,12 +54,12 @@ export default function PillarCards({ pillars, history }: { pillars: PillarScore
             </span>
 
             {/* An unmeasured pillar keeps an empty track: a zero-width bar would read as a measured zero. */}
-            <span className="relative block h-1.5 w-full rounded-full bg-surface-100" aria-hidden="true">
-              {score !== null && <span className={`block h-full rounded-full ${tone.bar}`} style={{ width: `${score}%` }} />}
-              <span className="absolute -top-[3px] h-3 w-0.5 rounded-full bg-surface-900" style={{ left: `calc(${SCORE_TARGET}% - 1px)` }} />
+            <span className="rv-bar block" aria-hidden="true">
+              {score !== null && <i style={{ width: `${score}%`, background: tone.hex }} />}
+              <b style={{ left: `${SCORE_TARGET}%` }} />
             </span>
 
-            <span className="flex w-full items-center justify-between gap-2 text-[11px] text-surface-500">
+            <span className="rv-tile-foot w-full">
               {toTarget === null ? (
                 <span>Not analyzed yet</span>
               ) : (

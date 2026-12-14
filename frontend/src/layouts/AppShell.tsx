@@ -3,6 +3,12 @@ import { useLocation } from 'react-router-dom';
 import Sidebar from '../components/Sidebar';
 import Header from '../components/Header';
 import AnalysisBanner from '../components/audit/AnalysisBanner';
+import {
+  useAppLinkInterception,
+  usePolarisChangeOnce,
+  usePolarisTableBorders,
+  useSlotAssignmentFix,
+} from '../components/polaris/nav';
 import { isEmbedded } from '../lib/embedded';
 import EmbeddedShell from './EmbeddedShell';
 
@@ -30,6 +36,11 @@ function StandaloneShell({ children }: AppShellProps) {
   const location = useLocation();
   const mainRef = useRef<HTMLElement>(null);
 
+  useAppLinkInterception('app-main');
+  useSlotAssignmentFix('app-main');
+  usePolarisChangeOnce('app-main');
+  usePolarisTableBorders();
+
   useEffect(() => {
     window.localStorage.setItem('scorelo-sidebar-collapsed', String(sidebarCollapsed));
   }, [sidebarCollapsed]);
@@ -39,7 +50,7 @@ function StandaloneShell({ children }: AppShellProps) {
   }, [location.pathname, location.search, location.hash]);
 
   return (
-    <div className="flex h-screen min-h-0 overflow-hidden bg-surface-50">
+    <div className="flex h-screen min-h-0 overflow-hidden bg-[#1a1a1a]">
       {/* Sidebar */}
       <Sidebar
         isOpen={sidebarOpen}
@@ -48,8 +59,8 @@ function StandaloneShell({ children }: AppShellProps) {
         onToggleCollapse={() => setSidebarCollapsed((collapsed) => !collapsed)}
       />
 
-      {/* Main Content Area */}
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+      {/* Main Content Area — Shopify Admin rounded light panel */}
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-[#f1f1f1] lg:mt-[6px] lg:rounded-tl-[14px]">
         {/* Header */}
         <Header onMenuClick={() => setSidebarOpen(true)} />
 
@@ -57,13 +68,10 @@ function StandaloneShell({ children }: AppShellProps) {
             no analysis is going and there is nothing to report. */}
         <AnalysisBanner />
 
-        {/* Page Content. This is the app's one outer scroll container, so it alone contains
-            overscroll: the pull stops here instead of reaching the browser. Scrollers INSIDE a page
-            (the priority-issues list, the Google data lists, the catalog table) must NOT set
-            overscroll-behavior themselves — with the default, a wheel or trackpad that reaches the
-            top or bottom of one carries on into this container instead of stopping dead at the edge. */}
-        <main ref={mainRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-          {children}
+        <main ref={mainRef} id="app-main" tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto overscroll-contain focus:outline-none">
+          <div className="rv-app rv-container py-3.5 pb-10">
+            {children}
+          </div>
         </main>
       </div>
     </div>

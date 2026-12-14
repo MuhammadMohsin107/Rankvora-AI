@@ -8,6 +8,7 @@ import {
   Target,
   Sparkles,
   Puzzle,
+  CreditCard,
   BarChart3,
   CircleHelp,
   PanelLeftClose,
@@ -85,17 +86,18 @@ const toolLinks: GroupLink[] = TOOL_PAGES.map(({ to, label }) => {
 // Bottom utility links
 const utilityLinks = [
   { id: 'integrations', label: 'Integrations', icon: <Puzzle size={16} strokeWidth={2} /> },
+  { id: 'billing', label: 'Billing', icon: <CreditCard size={16} strokeWidth={2} /> },
   { id: 'help', label: 'Help', icon: <CircleHelp size={16} strokeWidth={2} /> },
 ];
 
 function SidebarGroup({ label, links, isCollapsed, onClose }: { label: string; links: GroupLink[]; isCollapsed: boolean; onClose: () => void }) {
   return (
     <div className="mb-1.5">
-      <p className={`px-2 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-surface-400 ${isCollapsed ? 'lg:hidden' : ''}`}>
+      <p className={`px-2.5 pb-1 pt-3 text-[12px] font-medium text-[#a3a3a3] ${isCollapsed ? 'lg:hidden' : ''}`}>
         {label}
       </p>
-      {isCollapsed && <div className="mx-1 my-1.5 hidden border-t border-chrome-border lg:block" aria-hidden="true" />}
-      <div className="space-y-px">
+      {isCollapsed && <div className="mx-1 my-1.5 hidden border-t border-[#2b2b2b] lg:block" aria-hidden="true" />}
+      <div className="space-y-0.5">
         {links.map(({ to, label: linkLabel, icon }) => (
           // Not `end`: a pillar stays highlighted on its sub-pillar pages (/seo/title-tags), so the
           // merchant can see which pillar they are inside.
@@ -104,9 +106,9 @@ function SidebarGroup({ label, links, isCollapsed, onClose }: { label: string; l
             to={to}
             onClick={onClose}
             title={linkLabel}
-            className={({ isActive }) => `relative flex items-center gap-2 w-full rounded-md text-[12.5px] font-medium transition-all duration-200 group ${isCollapsed ? 'justify-center px-2 py-1.5 lg:px-2' : 'px-2 py-1.5'} ${isActive ? 'text-surface-900 bg-chrome-hover' : 'text-surface-600 hover:bg-chrome-hover hover:text-surface-900'}`}
+            className={({ isActive }) => `relative flex items-center gap-2.5 w-full rounded-[9px] text-[13px] font-medium transition-colors duration-150 group ${isCollapsed ? 'justify-center px-2 py-1.5 lg:px-2' : 'px-2.5 py-1.5'} ${isActive ? 'text-white bg-[#303030] font-semibold' : 'text-[#cfcfcf] hover:bg-[#2b2b2b] hover:text-white'}`}
           >
-            <span className="flex-shrink-0 text-surface-500 group-hover:text-surface-900">{icon}</span>
+            <span className="flex-shrink-0 text-[#a3a3a3] group-hover:text-white">{icon}</span>
             <span className={isCollapsed ? 'lg:sr-only' : ''}>{linkLabel}</span>
           </NavLink>
         ))}
@@ -156,50 +158,40 @@ export default function Sidebar({ isOpen, isCollapsed, onClose, onToggleCollapse
        *      the cap never binds there either. */}
       <aside
         className={`
-          fixed top-0 left-0 z-50 h-full w-[82vw] max-w-[288px] flex-shrink-0 bg-chrome flex flex-col
-          border-r border-chrome-border overflow-hidden
+          fixed top-0 left-0 z-50 h-full w-[82vw] max-w-[288px] flex-shrink-0 bg-[#1a1a1a] text-[#e3e3e3] flex flex-col
+          border-r border-[#2b2b2b] overflow-hidden
           transition-[width,transform] duration-300 ease-in-out
           lg:translate-x-0 lg:static lg:z-auto
-          ${isCollapsed ? 'lg:w-[60px]' : 'lg:w-[232px]'}
+          ${isCollapsed ? 'lg:w-[60px]' : 'lg:w-[248px]'}
           ${isOpen ? 'translate-x-0' : '-translate-x-full'}
         `}
         role="navigation"
         aria-label="Main navigation"
       >
-        {/* Logo Area — wordmark + tagline lockup.
-            48px to match the header's new height, so the two pieces of chrome line up on one
-            hairline instead of stepping. */}
-        <div className={`flex h-12 flex-shrink-0 items-center justify-between border-b border-chrome-border bg-chrome px-3 ${isCollapsed ? 'lg:justify-center lg:px-2' : ''}`}>
-          <NavLink to="/" onClick={onClose} aria-label="Rankvora AI home" className={`flex items-center gap-2 ${isCollapsed ? 'lg:justify-center' : ''}`}>
-            {/* Logo mark — also what the collapsed rail shows */}
-            <div className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-[7px] bg-logo-mark text-white shadow-sm">
+        <div className={`flex h-[52px] flex-shrink-0 items-center justify-between border-b border-[#2b2b2b] bg-[#1a1a1a] px-3 ${isCollapsed ? 'lg:justify-center lg:px-2' : ''}`}>
+          <NavLink to="/" onClick={onClose} aria-label="Rankvora AI home" className={`flex items-center gap-2.5 ${isCollapsed ? 'lg:justify-center' : ''}`}>
+            <div className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-[6px] bg-white text-[#1a1a1a]">
               <BarChart3 size={14} strokeWidth={2.5} aria-hidden="true" />
             </div>
-            {/* Wordmark with letter-spaced tagline */}
             <span className={`flex flex-col justify-center ${isCollapsed ? 'lg:hidden' : ''}`}>
-              <span className="text-[17px] font-extrabold leading-[1] tracking-tight text-logo-text">
-                Rankvora<span className="text-logo-mark"> AI</span>
+              <span className="text-[15px] font-bold leading-[1.1] tracking-tight text-white">
+                Rankvora AI
               </span>
-              <span className="mt-px text-[6.5px] font-semibold uppercase tracking-[0.28em] text-surface-400 leading-[1.2]">
-                Store performance
+              <span className="mt-px text-[9px] font-medium tracking-[0.06em] text-[#a3a3a3] leading-[1.2]">
+                Store optimization
               </span>
             </span>
           </NavLink>
 
-          {/* Collapse / expand rail control.
-              Fixed 32px box rather than a bare glyph: the pointer cursor and the hover state then
-              cover the whole hit area instead of only the 16px SVG, and because only colours change
-              on hover — never size or padding — the header cannot shift under the cursor. The two
-              icons share one frame, so swapping them on toggle is also shift-free. */}
           <button
             type="button"
             onClick={onToggleCollapse}
             className={`
               hidden h-7 w-7 flex-shrink-0 cursor-pointer items-center justify-center rounded-md
-              border border-chrome-border bg-surface-0 text-chrome-muted shadow-sm
+              border border-[#383838] bg-[#262626] text-[#cfcfcf]
               transition-colors duration-150 ease-in-out
-              hover:border-surface-300 hover:bg-chrome-hover hover:text-surface-800
-              focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-1
+              hover:border-[#4a4a4a] hover:bg-[#303030] hover:text-white
+              focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8ab4f8]
               lg:flex
             `}
             aria-label={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
@@ -211,62 +203,55 @@ export default function Sidebar({ isOpen, isCollapsed, onClose, onToggleCollapse
           </button>
           <button
             onClick={onClose}
-            className="lg:hidden rounded-md p-1 text-surface-400 transition-colors hover:bg-surface-200 hover:text-surface-900"
+            className="lg:hidden rounded-md p-1 text-[#a3a3a3] transition-colors hover:bg-[#2b2b2b] hover:text-white"
             aria-label="Close sidebar"
           >
             <X size={17} />
           </button>
         </div>
 
-        {/* Navigation.
-            Rows are 28px rather than 40px, and the pillars no longer open into their sub-pillars
-            here, so the whole menu fits a 768px-tall laptop without scrolling the chrome. */}
-        <nav className={`flex-1 overflow-y-auto sidebar-scroll py-2 ${isCollapsed ? 'px-2' : 'px-2'}`}>
+        <nav className={`flex-1 overflow-y-auto sidebar-scroll py-2.5 ${isCollapsed ? 'px-2' : 'px-3'}`}>
           {/* Dashboard Link */}
-          <div className="mb-1.5">
+          <div className="mb-1">
             <NavLink
               to="/"
               end
               onClick={onClose}
               title="Dashboard"
               className={({ isActive }) => `
-                relative flex items-center gap-2 w-full rounded-md text-[13px] font-medium
-                transition-all duration-200 border border-transparent
-                ${isCollapsed ? 'justify-center px-2 py-1.5 lg:px-2' : 'px-2 py-1.5'}
+                relative flex items-center gap-2.5 w-full rounded-[9px] text-[13.5px] font-medium
+                transition-colors duration-150
+                ${isCollapsed ? 'justify-center px-2 py-1.5 lg:px-2' : 'px-2.5 py-1.5'}
                 ${isActive
-                  ? 'text-surface-900 bg-chrome-active shadow-[inset_0_0_0_1px_rgba(0,0,0,0.02)]'
-                  : 'text-surface-600 hover:bg-chrome-hover hover:text-surface-900'
+                  ? 'text-white bg-[#303030] font-semibold'
+                  : 'text-[#e3e3e3] hover:bg-[#2b2b2b] hover:text-white'
                 }
               `}
             >
-              <span className="flex-shrink-0 text-surface-500">
+              <span className="flex-shrink-0 text-[#a3a3a3]">
                 <LayoutDashboard size={16} strokeWidth={2} />
               </span>
               <span className={isCollapsed ? 'lg:sr-only' : ''}>Dashboard</span>
             </NavLink>
           </div>
 
-          {/* Core: the five pillars. Each opens its own page, where its sub-pillars are listed. */}
           <SidebarGroup label={CORE_GROUP_LABEL} links={coreLinks} isCollapsed={isCollapsed} onClose={onClose} />
-
-          {/* Your store: products, collections and blog articles — what the audit looked at, item by item. */}
           <SidebarGroup label={STORE_GROUP_LABEL} links={storeLinks} isCollapsed={isCollapsed} onClose={onClose} />
-
           <SidebarGroup label={TOOL_GROUP_LABEL} links={toolLinks} isCollapsed={isCollapsed} onClose={onClose} />
 
-          <div className="my-2 border-t border-chrome-border" />
+          <div className="my-2 border-t border-[#2b2b2b]" />
 
           {/* Utility Links */}
-          <div className="space-y-px">
+          <div className="space-y-0.5">
             {utilityLinks.map((link) => (
               <NavLink
                 key={link.id}
                 to={`/${link.id}`}
                 onClick={onClose}
                 title={link.label}
-                className={({ isActive }) => `relative flex items-center gap-2 w-full rounded-md text-[12.5px] font-medium transition-all duration-200 group ${isCollapsed ? 'justify-center px-2 py-1.5 lg:px-2' : 'px-2 py-1.5'} ${isActive ? 'text-surface-900 bg-chrome-hover' : 'text-surface-600 hover:bg-chrome-hover hover:text-surface-900'}`}
+                className={({ isActive }) => `relative flex items-center gap-2.5 w-full rounded-[9px] text-[13px] font-medium transition-colors duration-150 group ${isCollapsed ? 'justify-center px-2 py-1.5 lg:px-2' : 'px-2.5 py-1.5'} ${isActive ? 'text-white bg-[#303030] font-semibold' : 'text-[#cfcfcf] hover:bg-[#2b2b2b] hover:text-white'}`}
               >
-                <span className="flex-shrink-0 text-surface-500 group-hover:text-surface-900">
+                <span className="flex-shrink-0 text-[#a3a3a3] group-hover:text-white">
                   {link.icon}
                 </span>
                 <span className={isCollapsed ? 'lg:sr-only' : ''}>{link.label}</span>
@@ -276,16 +261,16 @@ export default function Sidebar({ isOpen, isCollapsed, onClose, onToggleCollapse
         </nav>
 
         {/* User Profile Bottom Area */}
-        <div className={`flex-shrink-0 border-t border-surface-200 ${isCollapsed ? 'p-2' : 'p-2'}`}>
-          <div className={`flex w-full items-center gap-2 py-1.5 ${isCollapsed ? 'justify-center px-2' : 'px-2'}`}>
-            <div className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-md border border-surface-300 bg-surface-100 text-surface-900">
+        <div className={`flex-shrink-0 border-t border-[#2b2b2b] ${isCollapsed ? 'p-2' : 'p-2.5'}`}>
+          <div className={`flex w-full items-center gap-2.5 py-1 ${isCollapsed ? 'justify-center px-2' : 'px-2'}`}>
+            <div className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-md border border-[#3a3a3a] bg-[#2a2a2a] text-white">
               <span className="text-[10.5px] font-bold">{user ? initialsFor(user.fullName) : '··'}</span>
             </div>
             <div className={`flex-1 min-w-0 text-left ${isCollapsed ? 'lg:sr-only' : ''}`}>
-              <p className="truncate text-[12px] font-semibold text-surface-900">
+              <p className="truncate text-[12px] font-semibold text-white">
                 {user?.fullName ?? 'Loading…'}
               </p>
-              <p className="truncate text-[10.5px] font-medium text-surface-500">
+              <p className="truncate text-[10.5px] font-medium text-[#a3a3a3]">
                 {planInfo.name} Plan
               </p>
             </div>

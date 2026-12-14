@@ -66,7 +66,7 @@ export default function AlertPreferences() {
   };
 
   return (
-    <Panel title="Alert preferences" subtitle="What gets added to this page. Rankvora AI does not send email.">
+    <Panel title="Alert preferences" subtitle="In-app only — Rankvora AI does not send email.">
       <div className="px-4 pb-4 pt-3">
         {failed && (
           <div className="flex flex-col items-start gap-2 text-[12px] text-surface-600" role="alert">

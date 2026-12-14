@@ -84,7 +84,7 @@ export default function Reports() {
   return (
     <AppPage
       heading="Reports"
-      description={<>Compare analyses{storeName ? ` of ${storeName}` : ''}, open a past one, and export or print it. Create report analyzes your store again.</>}
+      description={storeName ? `Audit reports for ${storeName}` : undefined}
       primaryAction={{ label: 'Create report', onClick: () => void run(), loading: running, accessibilityLabel: 'Create report: analyze the store again' }}
     >
       {list.loading && !list.data && <ReportSkeleton label="Loading reports" />}

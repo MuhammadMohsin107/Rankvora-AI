@@ -37,8 +37,6 @@ interface TabsProps<Id extends string> {
   className?: string;
 }
 
-const track = 'inline-flex max-w-full flex-wrap gap-0.5 rounded-lg border border-surface-200/70 bg-surface-50 p-0.5';
-
 function formatCount(count: number | string): string {
   return typeof count === 'number' ? count.toLocaleString() : count;
 }
@@ -69,15 +67,10 @@ export default function Tabs<Id extends string>({ tabs, active, onChange, label,
   };
 
   return (
-    <div className={`${track} ${className}`.trim()} role="tablist" aria-label={label}>
+    <div className={`rv-tabs ${className}`.trim()} role="tablist" aria-label={label}>
       {tabs.map((tab) => {
         const selected = tab.id === active;
         const empty = tab.count === 0 || tab.count === '0';
-        const tone = selected
-          ? 'bg-surface-0 font-semibold text-surface-950 shadow-[0_1px_2px_var(--c-shadow-md)] ring-1 ring-surface-200'
-          : empty
-            ? 'text-surface-400 hover:text-surface-600'
-            : 'text-surface-600 hover:text-surface-900';
         return (
           <button
             key={tab.id}
@@ -92,12 +85,12 @@ export default function Tabs<Id extends string>({ tabs, active, onChange, label,
             disabled={tab.disabled}
             onClick={() => onChange(tab.id)}
             onKeyDown={(event) => onKeyDown(event, tab.id)}
-            className={`inline-flex cursor-pointer items-center gap-1 rounded-md px-2 py-0.5 text-[11.5px] font-medium transition-all duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 disabled:cursor-not-allowed disabled:opacity-50 ${tone}`}
+            className={`rv-tab ${empty && !selected ? 'opacity-60' : ''}`}
           >
-            {tab.dotClass && <span className={`h-1.5 w-1.5 rounded-full ${tab.dotClass} ${empty ? 'opacity-40' : ''}`} aria-hidden="true" />}
+            {tab.dotClass && <span className={`h-2 w-2 rounded-full ${tab.dotClass} ${empty ? 'opacity-40' : ''}`} aria-hidden="true" />}
             {tab.label}
             {tab.count !== undefined && (
-              <span className={`tabular-nums ${selected ? 'text-surface-500' : 'text-surface-400'}`}>
+              <span className="rv-count tabular-nums">
                 {countStyle === 'parens' ? `(${formatCount(tab.count)})` : formatCount(tab.count)}
               </span>
             )}

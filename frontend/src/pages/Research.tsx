@@ -11,7 +11,7 @@ export default function Research() {
   const [params, setParams] = useSearchParams();
   const view: View = params.get('view') === 'competitors' ? 'competitors' : 'keywords';
   return (
-    <AppPage heading="Research" description="See the searches your store appears for and how you compare with competitors.">
+    <AppPage heading="Research">
       <div>
         <Tabs<View>
           label="Research view"

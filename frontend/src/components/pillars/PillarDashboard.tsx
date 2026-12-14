@@ -9,7 +9,7 @@ import ScoreGauge, { ScoreBandLegend } from '../dashboard/ScoreGauge';
 import ScoreRing from '../dashboard/ScoreRing';
 import StatTile from '../dashboard/StatTile';
 import { plural } from '../dashboard/format';
-import { SCORE_TARGET, cardClass, severityOrder, severityTone, statusBadgeTone, statusTone } from '../dashboard/scoreTone';
+import { SCORE_TARGET, severityOrder, severityTone, statusBadgeTone, statusTone } from '../dashboard/scoreTone';
 import SeverityBar from '../ui/SeverityBar';
 import Tabs, { type TabItem } from '../ui/Tabs';
 import { PillarDashboardEmpty, PillarDashboardError, PillarDashboardSkeleton, SeedDataNotice } from './PillarDashboardState';
@@ -71,11 +71,11 @@ type IssueFilter = 'all' | Severity;
 
 /** The line under the page title: what the page is for. */
 const descriptions: Record<PillarKey, string> = {
-  seo: 'How well search engines can read and index your store, and what to fix first.',
-  content: 'How complete and original your product, collection and blog content is, and what to fix first.',
-  speed: 'How fast your store loads, and what to fix first.',
-  cro: 'How well your store turns visitors into buyers, and what to fix first.',
-  'ai-discovery': 'Whether AI assistants and shopping agents can find and use your store, and what to fix first.',
+  seo: 'Search indexing, metadata, and technical SEO health.',
+  content: 'Product, collection, and blog content quality.',
+  speed: 'Store loading speed and Core Web Vitals.',
+  cro: 'Conversion rate and checkout readiness.',
+  'ai-discovery': 'AI assistant visibility and shopping agent readiness.',
 };
 
 const severityRowLabel: Record<Severity, string> = {
@@ -152,28 +152,28 @@ function PillarHero({
   );
 
   return (
-    <section className={`${cardClass} grid gap-4 p-4 @3xl:grid-cols-[5fr_7fr]`} aria-label={`${title} score`}>
-      <div className="flex flex-col items-center gap-2 text-center @3xl:justify-center @3xl:border-r @3xl:border-surface-200/70 @3xl:pr-4">
-        <div className="w-full">
-          <ScoreGauge score={score ?? 0} status={status} measured={score !== null} label={`${title} score`} />
+    <s-section padding="base" accessibilityLabel={`${title} score`}>
+      <div className="rv-grid rv-hero">
+        <div className="rv-col rv-center" style={{ gap: 10 }}>
+          <div className="w-full">
+            <ScoreGauge score={score ?? 0} status={status} measured={score !== null} label={`${title} score`} />
+          </div>
+          <div className="rv-gauge-label">
+            {title} health: <span className={statusTone[status].text}>{statusLabel}</span>
+          </div>
+          <ScoreBandLegend />
+          <p className="rv-muted" style={{ fontSize: 12, margin: 0 }}>
+            Target {SCORE_TARGET} · {measuredCount} of {data.areas.length} areas measured
+          </p>
         </div>
-        <h2 className="text-[14px] font-semibold text-surface-950">
-          {title} health: <span className={statusTone[status].text}>{statusLabel}</span>
-        </h2>
-        <ScoreBandLegend />
-        <p className="text-[11.5px] text-surface-500">
-          Target {SCORE_TARGET} · {measuredCount} of {data.areas.length} areas measured
-        </p>
-      </div>
 
-      <div className="flex min-w-0 flex-col justify-center gap-3">
-        <div className="grid grid-cols-2 gap-2">
+        <div className="rv-col min-w-0" style={{ gap: 14 }}>
+          <div className="grid grid-cols-2 gap-3">
           <StatTile
             icon={glyph('Open Issues', ListChecks)}
             iconClass="bg-brand-50 text-brand-700"
             label={see('Open issues')}
             value={data.issues.length.toLocaleString()}
-            caption="From the latest audit"
             onClick={() => onShowIssues('all')}
           />
           <StatTile
@@ -181,7 +181,7 @@ function PillarHero({
             iconClass="bg-viz-critical/10 text-viz-critical-ink"
             label={see('Critical issues')}
             value={data.counts.critical.toLocaleString()}
-            caption={data.counts.critical > 0 ? 'Fix these first' : 'None open'}
+            caption={data.counts.critical > 0 ? 'Fix first' : 'None'}
             onClick={() => onShowIssues('critical')}
           />
           <StatTile
@@ -189,7 +189,7 @@ function PillarHero({
             iconClass="bg-viz-high/10 text-viz-high-ink"
             label={see('High priority')}
             value={data.counts.high.toLocaleString()}
-            caption={data.counts.high > 0 ? 'Fix after critical' : 'None open'}
+            caption={data.counts.high > 0 ? 'Fix next' : 'None'}
             onClick={() => onShowIssues('high')}
           />
           <StatTile
@@ -197,14 +197,14 @@ function PillarHero({
             iconClass="bg-viz-low/10 text-viz-low-ink"
             label={see('Areas measured')}
             value={`${measuredCount}/${data.areas.length}`}
-            caption="Areas with a score"
             onClick={onShowAreas}
           />
         </div>
 
         <SeverityBar counts={data.counts} />
       </div>
-    </section>
+    </div>
+    </s-section>
   );
 }
 
@@ -219,37 +219,35 @@ function AreaCard({ area, onOpen }: { area: PillarArea; onOpen: () => void }) {
     <button
       type="button"
       onClick={onOpen}
-      className={`${cardClass} group flex min-w-0 cursor-pointer flex-col gap-2.5 p-3.5 text-left transition-colors hover:border-surface-300 hover:bg-surface-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500`}
+      className="rv-tile-card group cursor-pointer text-left"
     >
-      <span className="flex w-full items-start justify-between gap-2">
-        <span className="min-w-0 text-[13px] font-semibold leading-snug text-surface-950">{area.label}</span>
+      <span className="rv-tile-h w-full">
+        <b>{area.label}</b>
         <span className="flex-shrink-0">
           <Badge tone={statusBadgeTone[status]}>{statusLabel}</Badge>
         </span>
       </span>
 
-      {/* Bottom-aligned, so the rings and bars of a row line up even when one name takes two lines. */}
-      <span className="mt-auto flex w-full items-center justify-between gap-2">
+      <span className="rv-tile-m mt-auto w-full justify-between">
         {score !== null && <span className="sr-only">Score</span>}
         <ScoreRing score={score} color={tone.hex} />
-        <span className="min-w-0 text-right text-[11px] tabular-nums text-surface-500">
-          {toTarget === null ? 'No audit data yet' : toTarget > 0 ? `${toTarget} to target` : 'On target'}
+        <span className="min-w-0 text-right text-[12px] tabular-nums text-[#616161]">
+          {toTarget === null ? 'Not measured' : toTarget > 0 ? `${toTarget} to target` : 'On target'}
         </span>
       </span>
 
-      {/* An unmeasured area keeps an empty track: a zero-width bar would read as a measured zero. */}
-      <span className="relative block h-1.5 w-full rounded-full bg-surface-100" aria-hidden="true">
-        {score !== null && <span className={`block h-full rounded-full ${tone.bar}`} style={{ width: `${score}%` }} />}
-        <span className="absolute -top-[3px] h-3 w-0.5 rounded-full bg-surface-900" style={{ left: `calc(${SCORE_TARGET}% - 1px)` }} />
+      <span className="rv-bar block" aria-hidden="true">
+        {score !== null && <i style={{ width: `${score}%`, background: tone.hex }} />}
+        <b style={{ left: `${SCORE_TARGET}%` }} />
       </span>
 
-      <span className="flex w-full items-center justify-between gap-2 text-[11px] text-surface-500">
+      <span className="rv-tile-foot w-full">
         <span className="truncate tabular-nums">
           {area.analyzedCount === null ? 'Not analyzed' : `${area.analyzedCount.toLocaleString()} analyzed`}
         </span>
-        <span className="flex flex-shrink-0 items-center gap-1 font-semibold tabular-nums text-surface-800">
+        <span className="flex flex-shrink-0 items-center gap-1 font-semibold tabular-nums text-[#303030]">
           {area.issueCount === null ? '—' : `${area.issueCount.toLocaleString()} ${plural(area.issueCount, 'issue')}`}
-          <ArrowRight size={11} className="text-surface-400 transition-transform group-hover:translate-x-0.5 group-hover:text-brand-700 motion-reduce:transition-none" aria-hidden="true" />
+          <ArrowRight size={11} className="text-[#616161] transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none" aria-hidden="true" />
         </span>
       </span>
     </button>
@@ -374,7 +372,7 @@ export default function PillarDashboard({ pillar, title, icon, kpiIcons, extraPa
       <div ref={areasRef} className="scroll-mt-3">
         <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="section-title">{title} areas</h2>
-          <span className="meta-text tabular-nums">{data.areas.length} sub-pillars</span>
+          <span className="meta-text tabular-nums">{data.areas.length} areas</span>
         </div>
         <div className={`grid grid-cols-1 gap-3 @md:grid-cols-2 ${areaColumns}`}>
           {data.areas.map((area) => (
@@ -424,7 +422,7 @@ export default function PillarDashboard({ pillar, title, icon, kpiIcons, extraPa
           </Panel>
         </div>
 
-        <Panel title="Open issues by severity" subtitle="Counted from the latest audit.">
+        <Panel title="Open issues by severity">
           <ul className="grid flex-1 auto-rows-fr gap-2 px-4 pb-4 pt-3">
             {severityOrder.map((severity) => {
               const Icon = severityTone[severity].icon;
@@ -448,7 +446,7 @@ export default function PillarDashboard({ pillar, title, icon, kpiIcons, extraPa
           engine, so this ranks what the audit actually found rather than inventing a second list
           beside it. */}
       <div className="grid grid-cols-1 gap-3 @4xl:grid-cols-2">
-        <Panel title="Quick wins" subtitle="The most severe open issues">
+        <Panel title="Quick wins">
           <div className="px-4 pb-4 pt-3">
             {quickWins.length === 0 ? (
               <p className="py-4 text-center text-[12px] text-surface-500">No open issues</p>
@@ -462,7 +460,7 @@ export default function PillarDashboard({ pillar, title, icon, kpiIcons, extraPa
           </div>
         </Panel>
 
-        <Panel title="Needs attention" subtitle="The lowest-scoring areas">
+        <Panel title="Needs attention">
           <div className="px-4 pb-4 pt-3">
             {attentionAreas.length === 0 ? (
               <p className="py-4 text-center text-[12px] text-surface-500">No area has been measured yet.</p>

@@ -112,7 +112,7 @@ export default function FanoutTab() {
         <>
           <Result key={analysis.id} analysis={analysis} />
           {data.analyses.length > 1 && (
-            <Panel title="Saved analyses" subtitle="The most recent are kept.">
+            <Panel title="Saved analyses">
               <ul className="px-4 pb-2 pt-1">
                 {data.analyses.map((entry) => (
                   <li key={entry.id} className="border-b border-surface-200/60 py-1.5 last:border-0">

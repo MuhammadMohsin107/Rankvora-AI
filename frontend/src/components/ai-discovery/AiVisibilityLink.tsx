@@ -6,7 +6,7 @@ export default function AiVisibilityLink() {
   return (
     <Panel
       title="AI visibility"
-      subtitle="Ask ChatGPT, Gemini, Claude and Perplexity your shoppers’ questions, see what they say about your brand, and what they search for."
+      subtitle="Brand mentions across AI assistants"
     >
       {/* At the foot, so the buttons of the cards beside this one line up. */}
       <div className="mt-auto px-4 pb-4 pt-3">

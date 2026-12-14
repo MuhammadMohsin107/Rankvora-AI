@@ -135,7 +135,6 @@ export default function Notifications() {
   return (
     <AppPage
       heading="Notifications"
-      description="What happened in your store, and which alerts you get."
       secondaryActions={[
         { label: 'Mark all as read', onClick: () => void act('all', markAllNotificationsRead, 'All notifications marked as read'), disabled: unreadCount === 0 || busy !== null, loading: busy === 'all' },
         { label: 'Clear read', onClick: () => setConfirming('clear'), disabled: readCount === 0 || busy !== null },
@@ -147,7 +146,7 @@ export default function Notifications() {
           <Panel
             className="h-full @4xl:absolute @4xl:inset-0"
             title="Inbox"
-            subtitle={data ? `${unreadCount.toLocaleString()} unread of ${data.total.toLocaleString()}` : 'Newest first'}
+            subtitle={data ? `${unreadCount.toLocaleString()} unread of ${data.total.toLocaleString()}` : undefined}
           >
             <div className="flex flex-col items-start gap-1.5 px-4 pt-3">
               <Tabs<ReadFilter>
@@ -198,7 +197,7 @@ export default function Notifications() {
                   <Button variant="secondary" onClick={() => changeFilter(() => { setKind('all'); setReadFilter('all'); })}>Show all</Button>
                 ) : (
                   <p className="max-w-[44ch] text-[12px] leading-relaxed text-surface-600">
-                    One is added when an analysis finishes, a score moves or your Shopify connection changes.
+                    Alerts appear here when audits finish or scores change.
                   </p>
                 )}
               </div>

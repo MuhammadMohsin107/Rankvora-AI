@@ -93,7 +93,7 @@ export default function ProductReadiness() {
   const state = useCatalog();
 
   return (
-    <AppPage heading="Product readiness" description="Whether AI shopping can use each product, and what to fix where it cannot." back={{ label: 'AI Discovery', to: '/ai-discovery' }}>
+    <AppPage heading="Product readiness" back={{ label: 'AI Discovery', to: '/ai-discovery' }}>
       <div className="space-y-3">
         <div>
           <Tabs<TabId>
@@ -160,7 +160,7 @@ function MissingFields({ state }: { state: CatalogState }) {
   return (
     <Panel
       title="Missing fields"
-      subtitle="Details shopping systems use, product by product. Required ones are among Shopify’s conditions for Shopify Catalog; recommended ones help a product be matched and described."
+      subtitle="Required and recommended details for AI shopping."
       actions={matching.length > 0 ? <Button variant="secondary" onClick={() => saveFile(missingFieldsFile(matching), 'rankvora-ai-missing-product-fields.csv')}>Export CSV</Button> : undefined}
     >
       <div className="space-y-3 px-4 pb-4 pt-3">
@@ -240,16 +240,10 @@ function DataFile({ state }: { state: CatalogState }) {
   const cut = catalog?.products.filter((product) => product.variantsCut).length ?? 0;
 
   return (
-    <Panel title="Product data file" subtitle="Your published products as a CSV, one row for each variant.">
+    <Panel title="Product data file" subtitle="Published products CSV (one row per variant)">
       <div className="space-y-3 px-4 pb-4 pt-3 text-[12px] leading-[1.6] text-surface-700">
         <p>
-          Shopify says it adds eligible products to Shopify Catalog automatically, using their title, description, images, price, options and
-          availability, and does not promise where or whether they appear. There is nothing to submit, and Rankvora AI cannot see whether a
-          product is in it.
-        </p>
-        <p>
-          This file is a copy of your own catalog data, for a channel or tool that accepts a file. It is not sent anywhere and has not been
-          checked against any channel’s rules, so compare its columns with what yours asks for.
+          Local CSV copy of your published catalog. Not submitted automatically or validated against channel rules.
         </p>
         <p className="text-[11.5px] text-surface-500">
           Columns: {DATA_COLUMNS.map((column, index) => <span key={column}>{index > 0 ? ', ' : ''}<code className={code}>{column}</code></span>)}.

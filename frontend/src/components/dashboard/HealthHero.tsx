@@ -7,7 +7,7 @@ import { DeltaChip } from './Panel';
 import ScoreGauge, { ScoreBandLegend } from './ScoreGauge';
 import StatTile from './StatTile';
 import { plural } from './format';
-import { SCORE_TARGET, cardClass, countBySeverity, statusTone } from './scoreTone';
+import { SCORE_TARGET, countBySeverity, statusTone } from './scoreTone';
 
 /** Drafts waiting for the merchant, once the dashboard's signals have answered. */
 export interface Approvals {
@@ -55,39 +55,40 @@ export default function HealthHero({ data, approvals, schedule, running, progres
   const approvalRoute = approvals.route;
 
   return (
-    <section className={`${cardClass} grid gap-4 p-4 @3xl:grid-cols-[5fr_7fr]`} aria-label="Store health">
-      <div className="flex flex-col items-center gap-2 text-center @3xl:justify-center @3xl:border-r @3xl:border-surface-200/70 @3xl:pr-4">
-        <ScoreGauge score={overallScore.score} status={overallScore.status} measured={overallScore.measured} />
-        <h2 className="text-[14px] font-semibold text-surface-950">
-          Store health: <span className={statusTone[overallScore.status].text}>{overallScore.statusLabel}</span>
-        </h2>
-        <ScoreBandLegend />
-        <p className="text-[11.5px] text-surface-500">
-          Target {SCORE_TARGET} · {measuredAreas.length} of {areas.length} areas measured
-        </p>
-        {overallScore.measured && history.length >= 2 && (
-          <DeltaChip delta={delta} text={`${Math.abs(delta)} ${plural(Math.abs(delta), 'pt')}`} since="since the previous audit" />
-        )}
-        <div className="mt-1 flex flex-wrap justify-center gap-2">
-          <Button
-            variant="primary"
-            onClick={onReanalyze}
-            loading={running}
-            disabled={running}
-            accessibilityLabel="Re-analyze this store and refresh the dashboard"
-          >
-            {running ? `Analyzing… ${progress}%` : 'Re-analyze'}
-          </Button>
-          {approvalRoute && !!approvals.total && (
-            <Button variant="secondary" onClick={() => navigate(approvalRoute)}>
-              {`Review approvals (${approvals.total.toLocaleString()})`}
-            </Button>
+    <s-section padding="base" accessibilityLabel="Store health">
+      <div className="rv-grid rv-hero">
+        <div className="rv-col rv-center" style={{ gap: 10 }}>
+          <ScoreGauge score={overallScore.score} status={overallScore.status} measured={overallScore.measured} />
+          <div className="rv-gauge-label">
+            Store health: <span className={statusTone[overallScore.status].text}>{overallScore.statusLabel}</span>
+          </div>
+          <ScoreBandLegend />
+          <p className="rv-muted" style={{ fontSize: 12, margin: 0 }}>
+            Target {SCORE_TARGET} · {measuredAreas.length} of {areas.length} areas measured
+          </p>
+          {overallScore.measured && history.length >= 2 && (
+            <DeltaChip delta={delta} text={`${Math.abs(delta)} ${plural(Math.abs(delta), 'pt')}`} since="vs. last audit" />
           )}
+          <div className="rv-row" style={{ justifyContent: 'center', marginTop: 4 }}>
+            <Button
+              variant="primary"
+              onClick={onReanalyze}
+              loading={running}
+              disabled={running}
+              accessibilityLabel="Re-analyze this store and refresh the dashboard"
+            >
+              {running ? `Analyzing… ${progress}%` : 'Re-analyze'}
+            </Button>
+            {approvalRoute && !!approvals.total && (
+              <Button variant="secondary" onClick={() => navigate(approvalRoute)}>
+                {`Review approvals (${approvals.total.toLocaleString()})`}
+              </Button>
+            )}
+          </div>
         </div>
-      </div>
 
-      <div className="@container flex min-w-0 flex-col justify-center gap-3">
-        <div className="grid grid-cols-2 gap-2 @sm:grid-cols-3 @lg:grid-cols-4">
+        <div className="rv-col min-w-0" style={{ gap: 14 }}>
+          <div className="grid grid-cols-2 gap-3 @sm:grid-cols-3 @lg:grid-cols-4">
           <StatTile
             icon={Boxes}
             iconClass="bg-viz-low/10 text-viz-low-ink"
@@ -95,8 +96,8 @@ export default function HealthHero({ data, approvals, schedule, running, progres
             value={productsScanned ? productsScanned.analyzed.toLocaleString() : '—'}
             caption={
               productsScanned?.available != null
-                ? `of ${productsScanned.available.toLocaleString()} in your store`
-                : 'in the latest audit'
+                ? `of ${productsScanned.available.toLocaleString()} total`
+                : undefined
             }
             onClick={() => navigate('/products')}
           />
@@ -105,7 +106,7 @@ export default function HealthHero({ data, approvals, schedule, running, progres
             iconClass="bg-viz-critical/10 text-viz-critical-ink"
             label="Critical issues"
             value={counts.critical.toLocaleString()}
-            caption={counts.critical > 0 ? 'Fix these first' : 'None open'}
+            caption={counts.critical > 0 ? 'Fix first' : 'None'}
             onClick={() => onShowIssues('critical')}
           />
           <StatTile
@@ -129,7 +130,7 @@ export default function HealthHero({ data, approvals, schedule, running, progres
             iconClass="bg-brand-50 text-brand-700"
             label="Awaiting approval"
             value={approvals.total === undefined ? '…' : approvals.total === null ? '—' : approvals.total.toLocaleString()}
-            caption={approvals.total === null ? 'Could not be read' : approvals.total ? 'Open the queue' : 'Nothing waiting'}
+            caption={approvals.total === null ? 'Could not be read' : approvals.total ? 'Open queue' : 'None'}
             onClick={approvalRoute && approvals.total ? () => navigate(approvalRoute) : undefined}
           />
           <StatTile
@@ -158,16 +159,17 @@ export default function HealthHero({ data, approvals, schedule, running, progres
             <span>
               {schedule.enabled
                 ? schedule.nextScan
-                  ? `Next scheduled audit: ${schedule.nextScan}${schedule.timeZone ? ` (${schedule.timeZone})` : ''}`
-                  : 'Scheduled audits are on'
-                : 'Scheduled audits are off'}{' '}
+                  ? `Next audit: ${schedule.nextScan}${schedule.timeZone ? ` (${schedule.timeZone})` : ''}`
+                  : 'Auto-audits on'
+                : 'Auto-audits off'}{' '}
               <Link to="/onboarding" className="ml-1 font-semibold text-brand-700 hover:underline">
-                Change schedule
+                Edit
               </Link>
             </span>
           </p>
         )}
+        </div>
       </div>
-    </section>
+    </s-section>
   );
 }

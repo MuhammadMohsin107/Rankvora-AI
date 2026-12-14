@@ -21,7 +21,6 @@ export default function AiVisibility() {
   return (
     <AppPage
       heading="AI visibility"
-      description="See whether AI assistants name your store, what they say about it and what they search for."
       actions={<Button variant="secondary" to="/research?view=competitors">Manage competitors</Button>}
     >
       <div>

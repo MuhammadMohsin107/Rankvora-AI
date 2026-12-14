@@ -197,7 +197,6 @@ export default function PromptTrendPanel() {
   return (
     <Panel
       title="Assistant mentions"
-      subtitle="How often AI assistants name your brand when asked your tracked questions."
       actions={history && history.totalSamples > 0 && <StatusBadge label={`Last ${history.days} days`} tone="neutral" />}
     >
       {loading && (

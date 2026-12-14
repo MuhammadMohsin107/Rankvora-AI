@@ -6,7 +6,7 @@ export default function IndexCoverageLink() {
   return (
     <Panel
       title="Index coverage"
-      subtitle="Check every page in your sitemap against Google’s index, see why a page is left out, and export the list."
+      subtitle="Sitemap pages vs. Google’s index"
     >
       {/* At the foot, so the buttons of the cards beside this one line up. */}
       <div className="mt-auto px-4 pb-4 pt-3">

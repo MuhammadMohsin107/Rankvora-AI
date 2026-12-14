@@ -20,21 +20,21 @@ export default function PageHeader({
   back?: { label: string; to: string };
 }) {
   return (
-    <header className="flex flex-col gap-2.5 @2xl:flex-row @2xl:items-end @2xl:justify-between">
+    <header className="rv-pagehead">
       <div className="min-w-0">
         {back && (
           <Link
             to={back.to}
-            className="mb-1 inline-flex items-center gap-0.5 text-[11.5px] font-medium text-surface-500 hover:text-brand-700"
+            className="mb-1 inline-flex items-center gap-0.5 text-[12px] font-medium text-[#616161] hover:text-[#303030]"
           >
             <ChevronLeft size={13} aria-hidden="true" />
             {back.label}
           </Link>
         )}
-        <h1 className="text-[20px] font-semibold tracking-[-0.02em] text-surface-950 [overflow-wrap:anywhere]">{title}</h1>
-        {description && <div className="mt-0.5 max-w-[68ch] text-[12px] leading-relaxed text-surface-600">{description}</div>}
+        <h1>{title}</h1>
+        {description && <p>{description}</p>}
       </div>
-      {actions && <div className="flex flex-shrink-0 flex-wrap items-center gap-2">{actions}</div>}
+      {actions && <div className="rv-actions">{actions}</div>}
     </header>
   );
 }

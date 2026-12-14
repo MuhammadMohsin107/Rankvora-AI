@@ -47,7 +47,7 @@ interface PageNotice {
 
 const bannerTone: Record<PageNotice['tone'], 'success' | 'critical' | 'info'> = { success: 'success', error: 'critical', info: 'info' };
 
-const PURPOSE = 'Connect the sources Rankvora AI reads, and see whether each one is working.';
+const PURPOSE = 'Connected data sources and sync status.';
 /** The row of figures: one layout for the page and its skeleton. */
 const tileRow = `${cardClass} grid grid-cols-2 gap-2 p-2.5 @2xl:grid-cols-4`;
 const warningNote = 'rounded-lg border border-viz-high/25 bg-viz-high/10 px-2.5 py-2 text-[11.5px] leading-[1.45] text-surface-800';
@@ -287,7 +287,7 @@ export default function Integrations() {
           is what it measures. */}
       <PageSpeedCard onHealthChange={() => void refreshConnectorHealth()} />
 
-      <Panel title="All integrations" subtitle="What each source provides and whether it is connected.">
+      <Panel title="All integrations">
         {/* One card style, three across where there is room; cards in a row are one height. */}
         <div className="grid grid-cols-1 gap-2.5 px-4 pb-4 pt-3 @2xl:grid-cols-2 @4xl:grid-cols-3">
           {ordered.map((record) => {
@@ -507,7 +507,6 @@ function ShopifyPanel({ status, busy, shopInput, shopInputError, onShopInputChan
     <div id="shopify-panel" className="scroll-mt-6">
       <Panel
         title="Shopify"
-        subtitle="The store Rankvora AI audits."
         actions={
           <StatusBadge
             label={

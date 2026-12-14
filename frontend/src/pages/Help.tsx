@@ -62,7 +62,7 @@ export default function Help() {
   }, [target]);
 
   return (
-    <AppPage heading="Help" description="Short guides for each part of Rankvora AI.">
+    <AppPage heading="Help">
       <div><SearchField label="Search the guides" placeholder="Search the guides" value={query} onChange={setQuery} /></div>
       {total > 0 && (
         <div>

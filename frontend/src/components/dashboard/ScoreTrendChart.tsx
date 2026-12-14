@@ -111,7 +111,7 @@ export default function ScoreTrendChart({ history, className }: { history: Histo
             <p className="text-[28px] font-semibold leading-none tracking-tight text-surface-950 tabular-nums">{points[0].overall}</p>
           )}
           <p className="text-[12px] text-surface-500">
-            {count === 1 ? 'One audit so far. The line appears after the next one.' : 'No measured audit yet.'}
+            {count === 1 ? 'Run one more audit to see trends.' : 'No measured audit yet.'}
           </p>
         </div>
       ) : (
@@ -214,10 +214,6 @@ export default function ScoreTrendChart({ history, className }: { history: Histo
               </div>
             )}
           </div>
-
-          <p className="text-[11.5px] text-surface-600">
-            Overall moved from {points[0].overall} to {points[count - 1].overall} across {count} audits; target is {SCORE_TARGET}.
-          </p>
 
           <details className="text-[11.5px]">
             <summary className="cursor-pointer font-medium text-surface-600 hover:text-surface-900">Data table</summary>

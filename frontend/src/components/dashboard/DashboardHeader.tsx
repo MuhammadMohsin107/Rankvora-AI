@@ -29,16 +29,11 @@ export default function DashboardHeader({
       title="Dashboard"
       description={
         <p>
-          What is healthy, what changed and what to fix next
-          {data.storeName && (
+          {data.storeName && <span className="font-medium text-surface-900">{data.storeName}</span>}
+          {host && (
             <>
-              {' '}for <span className="font-medium text-surface-900">{data.storeName}</span>
-            </>
-          )}
-          {host ? (
-            <>
-              {' '}
-              {/* Brackets, address and full stop stay together on one line. */}
+              {data.storeName ? ' ' : ''}
+              {/* Brackets and address stay together on one line. */}
               <span className="whitespace-nowrap">
                 (
                 {link ? (
@@ -49,11 +44,11 @@ export default function DashboardHeader({
                 ) : (
                   host
                 )}
-                ).
+                )
               </span>
             </>
-          ) : '.'}
-          {analyzed && ` Analyzed ${analyzed === 'Just now' ? 'just now' : analyzed}.`}
+          )}
+          {analyzed && `${data.storeName || host ? ' · ' : ''}Analyzed ${analyzed === 'Just now' ? 'just now' : analyzed}`}
         </p>
       }
       actions={

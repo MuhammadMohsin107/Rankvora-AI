@@ -34,7 +34,7 @@ export type SignalsState =
  */
 export default function Outcomes({ state, onRetry }: { state: SignalsState; onRetry: () => void }) {
   return (
-    <Panel title="Outcomes" subtitle="Read from your connected sources and measurements.">
+    <Panel title="Outcomes">
       <div className="px-4 pb-4 pt-3">
         {state.phase === 'error' && (
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -204,13 +204,17 @@ function MobileSpeed({ signal }: { signal: Signal<MobileSpeedSignal> }) {
     <Tile
       {...shell}
       label="Mobile LCP"
-      title={`Measured ${formatLastUpdated(measuredAt)}`}
+      title={
+        source === 'lab'
+          ? `PageSpeed lab test · measured ${formatLastUpdated(measuredAt)}`
+          : `Real visitors (p75${scope === 'origin' ? ', whole site' : ''}) · measured ${formatLastUpdated(measuredAt)}`
+      }
       badge={<Badge tone={verdict.tone}>{verdict.text}</Badge>}
       value={<><Figure className={verdict.ink}>{(lcpMs / 1000).toFixed(1)}</Figure><Unit>s</Unit></>}
       caption={
         source === 'lab'
-          ? 'PageSpeed (lab test) · good is 2.5 s'
-          : `Real visitors, p75${scope === 'origin' ? ', whole site' : ''} · good is 2.5 s`
+          ? 'PageSpeed lab · target ≤ 2.5 s'
+          : 'Real visitors · target ≤ 2.5 s'
       }
     />
   );
@@ -257,10 +261,10 @@ function AiReferrals({ signal }: { signal: Signal<AiReferralSignal> }) {
     <Tile
       {...shell}
       label={`AI referral visits (${days} d)`}
-      title={`${startDate} to ${endDate} · ${platforms} of ${platformsChecked} AI platforms sent a visit`}
+      title={`${startDate} to ${endDate} · ${platforms} of ${platformsChecked} AI platforms sent a visit (excludes visits without a referrer)`}
       value={<Figure>{sessions.toLocaleString('en-US')}</Figure>}
       // A floor: an assistant that sends no referrer is not counted.
-      caption="At least this many · Google Analytics 4"
+      caption="Google Analytics 4"
     />
   );
 }

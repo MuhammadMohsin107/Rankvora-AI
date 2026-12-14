@@ -59,12 +59,12 @@ export function WaitingPanel({ state, total }: { state: SignalsState; total: num
   return (
     <Panel
       title="Waiting for you"
-      subtitle={total ? `${total.toLocaleString()} prepared ${plural(total, 'change')}` : 'Prepared changes you have not approved'}
+      subtitle={total ? `${total.toLocaleString()} prepared ${plural(total, 'change')}` : undefined}
     >
       {state.phase === 'loading' ? <Loading />
         : state.phase === 'error' || activity?.status === 'unavailable' ? <Note>Prepared changes could not be loaded.</Note>
           : waiting.length > 0 ? <FixList groups={waiting} badge={{ text: 'Review', tone: 'warning' }} />
-            : <Note>{total ? 'Open a pillar to review them.' : 'Nothing is waiting for your approval.'}</Note>}
+            : <Note>{total ? 'Open a pillar to review them.' : 'No pending approvals.'}</Note>}
     </Panel>
   );
 }
@@ -91,7 +91,6 @@ export function ActivityPanel({
   return (
     <Panel
       title="Activity"
-      subtitle="Running now and recently saved"
       actions={<button type="button" onClick={onShowHistory} className={cardLink}>History</button>}
     >
       {running && (
@@ -131,7 +130,7 @@ export function SetupPanel({ snapshot }: { snapshot: OnboardingSnapshot | null }
   return (
     <Panel
       title="Finish setting up"
-      subtitle={`${left} ${plural(left, 'thing')} left`}
+      subtitle={`${left} left`}
       actions={<Link to="/onboarding" className={cardLink}>Open setup</Link>}
     >
       <div className="px-4 pb-4 pt-3">

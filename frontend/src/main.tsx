@@ -2,6 +2,7 @@ import React from 'react'
 import ReactDOM from 'react-dom/client'
 import App from './App'
 import './index.css'
+import './app.css'
 import { watchPolaris } from './lib/polaris'
 
 ReactDOM.createRoot(document.getElementById('root')!).render(

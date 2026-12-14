@@ -20,7 +20,7 @@ export default function AuditHistory({ history, totalAreas, ref }: { history: Hi
   const latestId = history[history.length - 1]?.id;
 
   return (
-    <Panel ref={ref} title="Audit history" subtitle="Each measured audit, with the score it produced." className="scroll-mt-3">
+    <Panel ref={ref} title="Audit history" className="scroll-mt-3">
       <p className="flex min-h-11 items-center justify-end px-4 pt-3 text-right text-[11px] tabular-nums text-surface-500" aria-live="polite">
         {first}–{first === 0 ? 0 : first + rows.length - 1} of {newestFirst.length} {plural(newestFirst.length, 'audit')} · page {current + 1} of {pages}
       </p>

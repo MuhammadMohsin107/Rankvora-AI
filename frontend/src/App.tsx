@@ -40,6 +40,7 @@ const ProductReadiness = lazyPage(() => import('./pages/ProductReadiness'));
 const Reports = lazyPage(() => import('./pages/Reports'));
 const Notifications = lazyPage(() => import('./pages/Notifications'));
 const Help = lazyPage(() => import('./pages/Help'));
+const Billing = lazyPage(() => import('./pages/Billing'));
 
 /** Shown for the moment a page's file is on its way. Matches the skeleton the pages themselves use. */
 function PageLoading() {
@@ -81,7 +82,7 @@ export default function App() {
           {/* Guided setup renders outside AppShell: a merchant answering these five questions has
               no populated dashboard to navigate to yet, and a sidebar of empty pillars competes
               with the only task on screen. Still behind RequireAuth — it reads their store. */}
-          <Route path="/onboarding" element={<RequireAuth><Onboarding /></RequireAuth>} />
+          <Route path="/onboarding/:tab?" element={<RequireAuth><Onboarding /></RequireAuth>} />
           <Route path="*" element={<AuthenticatedApp />} />
           </Routes>
         </Suspense>
@@ -113,6 +114,9 @@ function AuthenticatedApp() {
         <Suspense fallback={<PageLoading />}>
         <Routes>
           <Route path="/" element={<Dashboard />} />
+          <Route path="/dashboard" element={<Navigate to="/" replace />} />
+          <Route path="/dashboard/scores" element={<Navigate to="/" replace />} />
+          <Route path="/dashboard/audits/:scanId" element={<Reports />} />
           {/* The store's catalog, one list per kind — products, collections, blog articles: the
               latest audit's item-level checks, one row per item. ONE page for all three (see
               data/catalogKinds.ts); it reads the same sub-pillar endpoints as the pages above, see
@@ -124,18 +128,24 @@ function AuthenticatedApp() {
           <Route path="/products/:itemId" element={<CatalogDetail key="product" kind="product" />} />
           <Route path="/collections/:itemId" element={<CatalogDetail key="collection" kind="collection" />} />
           <Route path="/blog-articles/:itemId" element={<CatalogDetail key="article" kind="article" />} />
-          <Route path="/integrations" element={<Integrations />} />
+          <Route path="/integrations/:tab?" element={<Integrations />} />
           <Route path="/fix-center" element={<FixCenter />} />
           <Route path="/ai-visibility" element={<AiVisibility />} />
           <Route path="/content-studio" element={<ContentStudio />} />
+          <Route path="/studio/:tab?" element={<ContentStudio />} />
           <Route path="/research" element={<Research />} />
+          <Route path="/keywords/:tab?" element={<Research />} />
           <Route path="/publishing" element={<Publishing />} />
           <Route path="/index-coverage" element={<IndexCoverage />} />
           <Route path="/product-readiness" element={<ProductReadiness />} />
           <Route path="/reports" element={<Reports />} />
           <Route path="/notifications" element={<Notifications />} />
+          <Route path="/billing" element={<Billing />} />
           <Route path="/help" element={<Help />} />
+          <Route path="/support" element={<Help />} />
           <Route path="/seo" element={<SeoDashboard />} />
+          <Route path="/seo/image-alt" element={<Navigate to="/seo/image-alt-text" replace />} />
+          <Route path="/seo/sitemap-indexability" element={<Navigate to="/seo/sitemap" replace />} />
           {/* /seo/schema used to be served by a bespoke page that rendered a hard-coded score,
               three invented findings and fourteen fabricated evidence rows without ever calling
               the API. It now falls through to the same real-data route as the other seven SEO
@@ -148,9 +158,16 @@ function AuthenticatedApp() {
               now owns that case and redirects to the pillar dashboard, exactly as
               SeoSubPillarRoute does. The valid slugs are defined once, in the pillar catalogs. */}
           <Route path="/content" element={<ContentDashboard />} />
+          <Route path="/content/approvals" element={<Navigate to="/fix-center" replace />} />
+          <Route path="/content/history" element={<Navigate to="/fix-center?tab=history" replace />} />
+          <Route path="/content/products/:itemId" element={<CatalogDetail key="product" kind="product" />} />
+          <Route path="/content/collections/:itemId" element={<CatalogDetail key="collection" kind="collection" />} />
+          <Route path="/content/articles/:itemId" element={<CatalogDetail key="article" kind="article" />} />
           <Route path="/content/:subPillar" element={<NonSeoSubPillarPage />} />
 
           <Route path="/speed" element={<SpeedDashboard />} />
+          <Route path="/speed/image-optimization" element={<Navigate to="/speed/image-weight" replace />} />
+          <Route path="/speed/app-script-bloat" element={<Navigate to="/speed/app-bloat" replace />} />
           <Route path="/speed/:subPillar" element={<NonSeoSubPillarPage />} />
 
           {/* A pillar switched off in config/modules.ts has no routes at all, so its address falls
@@ -161,6 +178,11 @@ function AuthenticatedApp() {
 
           <Route path="/ai-discovery" element={<AiDiscoveryDashboard />} />
           <Route path="/ai-discovery/:subPillar" element={<NonSeoSubPillarPage />} />
+          <Route path="/ai" element={<AiDiscoveryDashboard />} />
+          <Route path="/ai/visibility" element={<AiVisibility />} />
+          <Route path="/ai/products" element={<ProductReadiness />} />
+          <Route path="/ai/crawlers" element={<Navigate to="/publishing?tab=agent-files" replace />} />
+          <Route path="/ai/:subPillar" element={<NonSeoSubPillarPage />} />
 
           {/* Anything else. Without this, an unmatched in-app URL rendered the shell with an
               empty main area and only a console warning to explain it. */}

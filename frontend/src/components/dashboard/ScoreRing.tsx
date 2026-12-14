@@ -1,41 +1,40 @@
-const STROKE = 7;
+const STROKE = 9;
 
 /**
- * A score as a ring. An unmeasured score is a dashed empty track and a dash, never a zero.
- * `color` is a CSS value, normally `statusTone[status].hex` from scoreTone.ts.
+ * A score as a ring matching the Polaris UI source (.rv-ring).
  */
-export default function ScoreRing({ score, color, size = 64 }: { score: number | null; color: string; size?: number }) {
+export default function ScoreRing({ score, color, size = 76 }: { score: number | null; color: string; size?: number }) {
   const radius = (size - STROKE) / 2;
+  const circumference = 2 * Math.PI * radius;
+  const clamped = score === null ? 0 : Math.max(0, Math.min(100, score));
   return (
-    <span className="relative flex-shrink-0" style={{ width: size, height: size }}>
+    <div className="rv-ring" style={{ width: size, height: size }}>
       <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
         <circle
           cx={size / 2}
           cy={size / 2}
           r={radius}
           fill="none"
+          stroke="#ebebeb"
           strokeWidth={STROKE}
-          strokeDasharray={score === null ? '3 5' : undefined}
-          style={{ stroke: score === null ? 'var(--c-surface-200)' : 'var(--c-surface-100)' }}
         />
-        {score !== null && score > 0 && (
+        {score !== null && (
           <circle
             cx={size / 2}
             cy={size / 2}
             r={radius}
             fill="none"
+            stroke={color}
             strokeWidth={STROKE}
             strokeLinecap="round"
-            pathLength={100}
-            strokeDasharray={`${Math.min(100, score)} 100`}
+            strokeDasharray={`${(clamped / 100) * circumference} ${circumference}`}
             transform={`rotate(-90 ${size / 2} ${size / 2})`}
-            style={{ stroke: color }}
           />
         )}
       </svg>
-      <span className={`absolute inset-0 flex items-center justify-center text-[19px] font-semibold tracking-tight tabular-nums ${score === null ? 'text-surface-400' : 'text-surface-950'}`}>
+      <div className="rv-ring-c" style={{ fontSize: size * 0.27, color: score === null ? '#8a8a8a' : '#303030' }}>
         {score ?? '—'}
-      </span>
-    </span>
+      </div>
+    </div>
   );
 }

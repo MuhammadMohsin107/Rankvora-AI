@@ -171,7 +171,7 @@ export default function AnalysisComparisonView({
 
   return (
     <div className="space-y-3">
-      <Panel title="Compare two analyses" subtitle="What changed between them.">
+      <Panel title="Compare two analyses">
         <div className="flex flex-col gap-2.5 px-4 pb-3.5 pt-3 @3xl:flex-row @3xl:items-end">
           <div className="grid min-w-0 flex-1 grid-cols-1 gap-2.5 @md:grid-cols-2">
             <SelectField label="Earlier analysis" value={String(fromId)} options={options} optionLabel={labelOf} onChange={(value) => pick(Number(value), toId)} />

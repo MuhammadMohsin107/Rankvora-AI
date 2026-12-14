@@ -14,26 +14,33 @@ export default function SeverityBar({ counts, showLegend = true, className = '' 
   const total = severityOrder.reduce((sum, severity) => sum + counts[severity], 0);
   const summary = severityOrder.map((severity) => `${counts[severity]} ${severityTone[severity].label.toLowerCase()}`).join(', ');
 
+  const SEV_COLOR: Record<Severity, string> = {
+    critical: '#d72c0d',
+    high: '#ee8a0e',
+    medium: '#e2b300',
+    low: '#5a9be6',
+  };
+
   return (
-    <div className={`space-y-1.5 ${className}`.trim()}>
+    <div className={`rv-col ${className}`.trim()} style={{ gap: 8 }}>
       <div
-        className="flex h-2 w-full gap-px overflow-hidden rounded-full bg-surface-100"
+        className="rv-sevbar"
         role="img"
         aria-label={total === 0 ? 'No open issues' : `Open issues by severity: ${summary}`}
       >
         {total > 0 && severityOrder.map((severity) => (
           counts[severity] > 0
-            ? <span key={severity} className={`h-full ${severityTone[severity].dot}`} style={{ width: `${(counts[severity] / total) * 100}%` }} />
+            ? <span key={severity} className="block h-full" style={{ width: `${(counts[severity] / total) * 100}%`, background: SEV_COLOR[severity] }} />
             : null
         ))}
       </div>
       {showLegend && (
-        <ul className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-surface-600">
+        <ul className="rv-legend">
           {severityOrder.map((severity) => (
-            <li key={severity} className="inline-flex items-center gap-1">
-              <span className={`h-1.5 w-1.5 rounded-full ${severityTone[severity].dot}`} aria-hidden="true" />
+            <li key={severity}>
+              <i style={{ background: SEV_COLOR[severity] }} aria-hidden="true" />
               {severityTone[severity].label}
-              <span className="font-semibold tabular-nums text-surface-900">{counts[severity].toLocaleString()}</span>
+              <b>{counts[severity].toLocaleString()}</b>
             </li>
           ))}
         </ul>

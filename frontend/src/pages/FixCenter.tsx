@@ -15,7 +15,7 @@ export default function FixCenter() {
   const tab = params.get('tab') === 'history' ? 'history' : 'issues';
 
   return (
-    <AppPage heading="Fix Center" description="Every issue from your latest analysis, and what has been saved to your store.">
+    <AppPage heading="Fix Center">
       <div className="space-y-3">
         <Tabs
           label="Fix Center view"
