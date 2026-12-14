@@ -1,0 +1,80 @@
+/* Simulated Shopify admin host frame (new admin look: dark sidebar, light rounded app panel).
+   Styles ONLY the preview shell and the developer toolbar; the app surface has its own stylesheet. */
+:root { --host-ink: #1a1a1a; --host-side-fg: #e3e3e3; --host-side-muted: #a3a3a3; --host-panel: #f1f1f1; --host-font: Inter, -apple-system, BlinkMacSystemFont, "San Francisco", "Segoe UI", Roboto, "Helvetica Neue", sans-serif; }
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--host-ink); font-family: var(--host-font); color: #303030; }
+.host { min-height: 100vh; display: flex; flex-direction: column; background: var(--host-ink); }
+.devbar { background: #0e0e0e; color: #c9c9c9; font-size: 12px; display: flex; align-items: center; gap: 12px; padding: 5px 12px; flex-wrap: wrap; border-bottom: 1px solid #2b2b2b; }
+.devbar strong { color: #fff; font-weight: 600; } .devbar label { display: inline-flex; align-items: center; gap: 6px; }
+.devbar select, .devbar button { font: inherit; font-size: 12px; border-radius: 6px; border: 1px solid #4a4a4a; background: #2a2a2a; color: #fff; padding: 2px 6px; }
+.devbar button:hover, .devbar button:focus-visible { background: #3a3a3a; outline: 2px solid #8bd; outline-offset: 1px; }
+.devbar .spacer { flex: 1; } .devbar .status { color: #9ab8e6; }
+.host-body { display: flex; flex: 1; min-height: 0; }
+.host-sidebar { width: 248px; flex: 0 0 248px; color: var(--host-side-fg); padding: 10px 12px 16px; position: sticky; top: 0; height: 100vh; overflow: auto; }
+.host-sidebar .host-logo { display: flex; align-items: center; justify-content: space-between; padding: 6px 6px 10px; } .host-sidebar .host-logo svg { width: 26px; height: 26px; }
+.host-sidebar .host-search { background: #303030; border: 1px solid #454545; border-radius: 10px; height: 32px; display: flex; align-items: center; padding: 0 10px; gap: 8px; color: #b5b5b5; font-size: 13px; margin-bottom: 10px; justify-content: space-between; }
+.host-sidebar nav ul { list-style: none; margin: 0; padding: 0; }
+.host-sidebar nav li a { display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 9px; color: var(--host-side-fg); text-decoration: none; font-size: 13.5px; font-weight: 500; line-height: 20px; }
+.host-sidebar nav li a:hover { background: #2b2b2b; } .host-sidebar nav li a:focus-visible { outline: 2px solid #8ab4f8; outline-offset: -2px; }
+.host-sidebar nav li a[aria-current="page"] { background: #303030; color: #fff; font-weight: 600; }
+.host-sidebar nav li a svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.6; flex: 0 0 auto; }
+.host-sidebar .shopify-nav a { pointer-events: none; } .host-sidebar .shopify-nav .tag { margin-left: auto; font-size: 11px; background: #3a3a3a; border-radius: 6px; padding: 0 7px; }
+.host-sidebar .group-title { font-size: 12.5px; color: var(--host-side-muted); padding: 14px 10px 6px; }
+.host-sidebar .app-name { font-weight: 600; } .host-sidebar .app-name .app-ico { width: 18px; height: 18px; border-radius: 5px; background: #fff; color: #1a1a1a; display: grid; place-items: center; font-size: 11px; font-weight: 800; }
+.host-sidebar .app-nav .sub a { padding-left: 38px; color: #cfcfcf; font-weight: 450; } .host-sidebar .app-nav .sub a[aria-current="page"] { color: #fff; font-weight: 600; }
+.host-sidebar .badge { margin-left: auto; font-size: 11px; background: #ffd79d; color: #5e4200; border-radius: 999px; padding: 0 7px; font-weight: 600; }
+.host-panel { flex: 1; min-width: 0; background: var(--host-panel); border-radius: 14px 0 0 0; margin-top: 6px; display: flex; flex-direction: column; min-height: calc(100vh - 6px); }
+.host-titlebar { position: sticky; top: 0; z-index: 20; background: #fff; border-bottom: 1px solid #e3e3e3; border-radius: 14px 0 0 0; height: 52px; display: flex; align-items: center; gap: 10px; padding: 0 16px; font-size: 14px; }
+.host-titlebar .round { width: 30px; height: 30px; border-radius: 50%; border: 1px solid #e3e3e3; background: #fff; display: grid; place-items: center; color: #303030; font: inherit; cursor: pointer; }
+.host-titlebar .round:focus-visible { outline: 2px solid #2463bc; } .host-titlebar .app-ico { width: 22px; height: 22px; border-radius: 6px; background: #1a1a1a; color: #fff; display: grid; place-items: center; font-size: 12px; font-weight: 800; }
+.host-titlebar .spacer { flex: 1; }
+.host-titlebar .trail { min-width: 0; flex: 0 1 auto; } .host-titlebar .trail ol { list-style: none; margin: 0; padding: 0; display: flex; align-items: center; gap: 6px; min-width: 0; }
+.host-titlebar .trail li { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 0 1 auto; color: #616161; } .host-titlebar .trail li.app { flex: 0 0 auto; }
+.host-titlebar .trail li > a, .host-titlebar .trail li > span:not(.sep) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 34ch; }
+.host-titlebar .trail a { color: #616161; text-decoration: none; border-radius: 6px; padding: 3px 4px; margin: 0 -4px; display: inline-flex; align-items: center; gap: 8px; }
+.host-titlebar .trail a:hover { color: #1a1a1a; background: #f1f1f1; } .host-titlebar .trail a:focus-visible { outline: 2px solid #2463bc; outline-offset: 1px; }
+.host-titlebar .trail li.app a { color: #1a1a1a; font-weight: 600; } .host-titlebar .trail li.current > span:not(.sep) { color: #1a1a1a; font-weight: 600; }
+.host-titlebar .trail .sep { color: #b5b5b5; flex: 0 0 auto; }
+.host-titlebar .demo-tag { font-size: 11px; color: #616161; border: 1px solid #d5d5d5; border-radius: 999px; padding: 2px 9px; }
+.host-titlebar .menu-btn { display: none; }
+.host-main { flex: 1; min-width: 0; padding: 14px 20px 40px; }
+.host-footer-note { text-align: center; font-size: 11.5px; color: #8a8a8a; padding: 28px 16px 8px; }
+.toast-region { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 50; display: flex; flex-direction: column; gap: 8px; align-items: center; pointer-events: none; }
+.toast { background: #1a1a1a; color: #fff; border-radius: 10px; padding: 10px 16px; font-size: 13px; box-shadow: 0 4px 16px rgba(0,0,0,.25); pointer-events: auto; max-width: 90vw; } .toast.error { background: #8e1f0b; }
+.toast { display: flex; align-items: center; gap: 14px; } .toast-action { appearance: none; border: 0; background: transparent; color: #fff; font: inherit; font-weight: 650; text-decoration: underline; cursor: pointer; padding: 4px 2px; border-radius: 4px; } .toast-action:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.polaris-missing { max-width: 640px; margin: 48px auto; background: #fff; border: 1px solid #e1e1e1; border-radius: 12px; padding: 24px; font-size: 14px; line-height: 1.5; } .polaris-missing code { background: #f1f1f1; padding: 1px 4px; border-radius: 4px; }
+.host-loading { display: grid; place-items: center; min-height: 50vh; color: #b5b5b5; font-size: 13px; }
+@media (max-width: 900px) {
+  .host-titlebar .menu-btn { display: grid; } .host-titlebar .demo-tag { display: none; }
+  /* Narrow screens: keep the app icon and the current page; the back button reaches the parent. */
+  .host-titlebar .trail li:not(.app):not(.current), .host-titlebar .trail li.app span:not(.app-ico) { display: none; }
+  .host-sidebar { position: fixed; left: 0; top: 0; bottom: 0; height: auto; z-index: 40; background: var(--host-ink); transform: translateX(-100%); transition: transform .15s ease; box-shadow: 4px 0 16px rgba(0,0,0,.3); }
+  .host-sidebar.open { transform: translateX(0); } .host-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.4); z-index: 35; }
+  .host-panel, .host-titlebar { border-radius: 0; } .host-panel { margin-top: 0; } .host-main { padding: 10px 10px 32px; }
+}
+/* Charts and previews rendered in the app's light DOM */
+.chart { width: 100%; height: auto; display: block; font-family: var(--host-font); }
+.chart text { font-size: 11px; fill: #707070; } .chart .axis { stroke: #d5d5d5; stroke-width: 1; } .chart .grid { stroke: #efefef; stroke-width: 1; }
+.chart .s0, .chart-legend .s0 { stroke: #3b63d6; fill: #3b63d6; color: #3b63d6; } .chart .s1, .chart-legend .s1 { stroke: #1f8a5b; fill: #1f8a5b; color: #1f8a5b; } .chart .s2, .chart-legend .s2 { stroke: #e8830c; fill: #e8830c; color: #e8830c; } .chart .s3, .chart-legend .s3 { stroke: #8f7bf2; fill: #8f7bf2; color: #8f7bf2; } .chart .s4, .chart-legend .s4 { stroke: #14a3b8; fill: #14a3b8; color: #14a3b8; }
+.chart-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: #616161; margin: 6px 0 0; padding: 0; list-style: none; } .chart-legend li { display: inline-flex; align-items: center; gap: 6px; } .chart-legend svg { flex: 0 0 auto; fill: none; }
+.chart-summary { font-size: 12px; color: #707070; margin: 6px 0 0; } .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.chart-table { font-size: 12px; border-collapse: collapse; margin-top: 8px; } .chart-table th, .chart-table td { text-align: left; padding: 2px 10px 2px 0; border-bottom: 1px solid #ebebeb; }
+.diff-block { white-space: pre-wrap; font-size: 13px; line-height: 1.45; } .diff-block del { background: #fde8e8; text-decoration: line-through; color: #8e1f0b; } .diff-block ins { background: #e3f5e1; text-decoration: none; color: #0c5132; }
+.preview-serp { font-family: Arial, sans-serif; max-width: 600px; } .preview-serp .url { font-size: 12px; color: #202124; } .preview-serp .title { font-size: 18px; color: #1a0dab; margin: 2px 0; } .preview-serp .desc { font-size: 13px; color: #4d5156; line-height: 1.4; }
+.preview-page { border: 1px solid #e1e1e1; border-radius: 10px; padding: 16px; background: #fff; font-family: Georgia, serif; } .preview-page h3 { margin: 0 0 6px; font-size: 18px; } .preview-page p { margin: 0 0 8px; font-size: 14px; line-height: 1.5; color: #303030; } .preview-page .meta { font-size: 12px; color: #616161; font-family: var(--host-font); }
+.calendar { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; } .calendar .dow { font-size: 11px; color: #616161; text-align: center; padding: 4px 0; }
+.calendar .day { min-height: 72px; border: 1px solid #e1e1e1; border-radius: 8px; padding: 4px; font-size: 11px; background: #fff; } .calendar .day.muted { background: #f6f6f6; color: #999; } .calendar .day .n { font-weight: 600; }
+.calendar .day span.published, .calendar .day span.awaiting, .calendar .day s-link span { display: block; font-size: 11px; margin-top: 3px; padding: 2px 4px; border-radius: 4px; background: #e8f1fb; color: #1f4f8a; }
+.calendar .day span.published { background: #e3f5e1; color: #0c5132; } .calendar .day span.awaiting { background: #fff4e5; color: #7a4a00; }
+
+.skip-link { position: absolute; left: 8px; top: -48px; z-index: 1000; background: #fff; color: #1a1a1a; padding: 8px 12px; border-radius: 8px; font: 600 13px/1.2 var(--host-font); box-shadow: 0 2px 8px rgba(0,0,0,.3); } .skip-link:focus { top: 8px; }
+.host-main:focus { outline: none; }
+
+/* Full-screen onboarding */
+.host.onboarding .host-main { background: #c4c6c8; } .host.onboarding .host-footer-note { display: none; }
+.host.onboarding .trail li.current { display: none; } .host.onboarding .trail li.parent > a { color: #303030; font-weight: 650; pointer-events: none; }
+
+/* Embedded Shopify Admin shell: let the admin chrome handle sidebar and top bar */
+html[data-embedded], html[data-embedded] body { background: transparent; }
+.host-embedded { min-height: 100vh; }
+.host-embedded .host-main { padding: 14px 20px 40px; }

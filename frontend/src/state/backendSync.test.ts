@@ -1,0 +1,279 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createEmptyLiveState, hydrateLiveState, syncActionToBackend } from './backendSync';
+import * as apiMod from '../lib/api';
+import * as shopifyRepo from '../data/shopify.repository';
+import * as onboardingRepo from '../data/onboarding.repository';
+import * as dashRepo from '../data/dashboard/dashboard.repository';
+import * as reportsRepo from '../data/reports.repository';
+import * as findingsRepo from '../data/findings.repository';
+import * as fixCenterRepo from '../data/fixCenter.repository';
+import * as integrationsRepo from '../data/integrations.repository';
+import * as googleRepo from '../data/google.repository';
+import * as analyticsRepo from '../data/analytics.repository';
+import * as psiRepo from '../data/pagespeed.repository';
+import * as aiDiscRepo from '../data/aiDiscovery.repository';
+import * as aiVisRepo from '../data/aiVisibility.repository';
+import * as pubRepo from '../data/publishing.repository';
+import * as covRepo from '../data/indexCoverage.repository';
+import * as kwRepo from '../data/keywords.repository';
+import * as studioRepo from '../data/contentStudio.repository';
+import * as fieldsRepo from '../data/productFields.repository';
+import * as notifRepo from '../data/notifications.repository';
+import * as auditsRepo from '../data/audits.repository';
+
+beforeEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe('backendSync', () => {
+  it('createEmptyLiveState returns a clean unmeasured baseline with no Northline fixture data', () => {
+    const empty = createEmptyLiveState();
+    expect(empty.store.name).toBe('');
+    expect(empty.products).toEqual([]);
+    expect(empty.scans).toEqual([]);
+    expect(empty.scoreHistory).toEqual([]);
+    expect(empty.subAreas.every((a) => a.status === 'not-measured')).toBe(true);
+    expect(empty.results.every((r) => r.status === 'unknown')).toBe(true);
+  });
+
+  it('hydrateLiveState maps real store, audit, finding, keyword, and AI visibility API responses', async () => {
+    vi.spyOn(apiMod.api, 'get').mockResolvedValue({
+      id: 7,
+      workspaceName: 'Cedar & Loom',
+      name: 'Cedar & Loom',
+      url: 'https://cedarandloom.com',
+      platform: 'shopify',
+      industry: 'home',
+      country: 'US',
+      timezone: 'America/New_York',
+      currency: 'USD',
+      autoAnalysis: true,
+      analysisFrequency: 'weekly',
+      crawlScope: 'all',
+      pageLimit: 500,
+      includeBlog: true,
+      includeCollections: true,
+      respectRobots: true,
+      shopifyProfile: null,
+    });
+    vi.spyOn(shopifyRepo, 'fetchShopifyStatus').mockResolvedValue({
+      configured: true,
+      status: 'connected',
+      shopDomain: 'cedar-loom.myshopify.com',
+      storeName: 'Cedar & Loom',
+      storeUrl: 'https://cedarandloom.com',
+      installedAt: '2026-01-01T00:00:00.000Z',
+      lastSyncedAt: '2026-02-01T00:00:00.000Z',
+      lastSyncError: null,
+      lastSyncSummary: {
+        products: 42,
+        collections: 5,
+        pages: 4,
+        articles: 3,
+        policies: 2,
+        truncated: [],
+        unavailable: [],
+        warnings: [],
+        syncedAt: '2026-02-01T00:00:00.000Z',
+      },
+      scopes: ['read_products'],
+    });
+    vi.spyOn(onboardingRepo, 'fetchOnboarding').mockResolvedValue({
+      connected: true,
+      currentStep: 5,
+      progress: [],
+      startedAt: '2026-01-01T00:00:00.000Z',
+      deferredAt: null,
+      completedAt: '2026-01-02T00:00:00.000Z',
+      answers: {
+        organizationName: 'Cedar & Loom',
+        brandName: 'Cedar & Loom',
+        primaryDomain: 'cedarandloom.com',
+        industries: ['home-furniture'],
+        sellsDescription: null,
+        businessModels: ['d2c'],
+        catalogShape: null,
+        targetCountries: ['US'],
+        targetLanguages: ['en'],
+        primaryMarket: 'US',
+        targetKeywords: ['linen throw'],
+        brandedTerms: ['Cedar & Loom'],
+        competitorDomains: ['rival.example'],
+        primaryGoal: 'search-snippets',
+        priorityPillars: ['seo'],
+        automationConsent: 'ask',
+        alertFrequency: 'weekly',
+      },
+      preferences: {
+        contentLanguage: 'en',
+        priorityResources: [],
+        protectedPaths: [],
+        preferredScanHour: 3,
+      },
+      capabilities: [],
+      schedule: { enabled: true, frequency: 'weekly', preferredHour: 3, timeZone: 'America/New_York', nextScanAt: null, lastAnalyzedAt: null },
+      trackedQuestions: [{ id: 1, query: 'Best linen throws', active: true }],
+      firstAuditAt: '2026-01-02T00:00:00.000Z',
+      detection: { available: true, unavailableReason: null, shop: null },
+      options: { industries: [], businessModels: [], catalogShapes: [], primaryGoals: [], pillars: [], alertFrequencies: [], analysisFrequencies: [] },
+    });
+    vi.spyOn(dashRepo, 'fetchDashboardData').mockResolvedValue({
+      overallScore: { score: 78, status: 'good', statusLabel: 'Good', trend: 'up', trendValue: 4, measured: true, coverageNote: null },
+      pillars: [
+        { key: 'seo', label: 'SEO', score: 82, status: 'good', statusLabel: 'Good', description: '', icon: '', checksTotal: 10, checksPassed: 8, subPillars: [], openIssues: 1 },
+      ],
+      areas: [
+        { key: 'seo/title-tags', pillar: 'seo', pillarLabel: 'SEO', label: 'Meta title', score: 80, status: 'good', statusLabel: 'Good', withIssues: 2, openIssues: 1, route: '/seo/title-tags' },
+      ],
+      priorityIssues: [],
+      history: [{ id: 101, runAt: '2026-02-01T00:00:00.000Z', overall: 78, pillars: { seo: 82 }, areasMeasured: 1 }],
+    } as never);
+    vi.spyOn(reportsRepo, 'fetchAnalyses').mockResolvedValue({ items: [{ id: 101, runAt: '2026-02-01T00:00:00.000Z', overallScore: 78, issues: 1, critical: 0 }], total: 1 });
+    vi.spyOn(findingsRepo, 'fetchFindingRows').mockResolvedValue([
+      {
+        id: 55,
+        auditId: 101,
+        pillar: 'seo',
+        subPillar: 'title-tags',
+        title: 'Title tags too long on 2 products',
+        severity: 'medium',
+        status: 'open',
+        resolutionType: null,
+        affectedCount: 2,
+        affectedLabel: 'products',
+        scoreLift: 3,
+        problem: '2 product titles exceed 60 characters.',
+        why: 'Long titles truncate in search.',
+        recommendation: 'Shorten product titles.',
+        evidence: ['/products/linen-throw'],
+        evidenceRows: [],
+        statusChangedAt: null,
+      },
+    ]);
+    vi.spyOn(fixCenterRepo, 'fetchFixHistory').mockResolvedValue({ items: [], pagination: { page: 1, limit: 10, total: 0, totalPages: 0 } });
+    vi.spyOn(integrationsRepo, 'fetchIntegrations').mockResolvedValue([]);
+    vi.spyOn(googleRepo, 'fetchGoogleStatus').mockResolvedValue({ configured: true, connected: false, googleEmail: null, siteUrl: null, lastSyncedAt: null, lastError: null });
+    vi.spyOn(analyticsRepo, 'fetchAnalyticsStatus').mockResolvedValue({ configured: true, connected: false, scopeGranted: false, googleEmail: null, propertyId: null, lastSyncedAt: null, lastError: null });
+    vi.spyOn(psiRepo, 'fetchPageSpeedStatus').mockResolvedValue({ keyed: true, storefrontUrl: 'https://cedarandloom.com', reports: [], lastMeasuredAt: null, lastError: null });
+    vi.spyOn(aiDiscRepo, 'fetchAiDiscoverySettings').mockResolvedValue({
+      indexNow: { indexNowKey: 'abc123', indexNowKeySetAt: null },
+      promptTracking: { queries: [], maxQueries: 25, minSamples: 5, healthyRate: 0.5, aiConfigured: true, model: 'gpt-4o-mini' },
+    });
+    vi.spyOn(aiVisRepo, 'fetchVisibility').mockResolvedValue({
+      days: 90,
+      granularity: 'day',
+      engines: [],
+      questions: [],
+      history: [],
+      overall: { samples: 0, mentions: 0, rate: null, provisional: true },
+      competitors: [],
+      caps: { batchSize: 10, callsPerAnalysis: 10, callsPerRound: 10, maxQuestions: 25 },
+      minSamples: 5,
+      healthyRate: 0.5,
+      criticalRate: 0.1,
+    });
+    vi.spyOn(pubRepo, 'fetchIndexNow').mockResolvedValue({
+      key: 'abc123',
+      keySetAt: null,
+      keyFileUrl: 'https://cedarandloom.com/abc123.txt',
+      storefront: null,
+      storefrontProblem: null,
+      settings: { autoSubmit: false, baselineAt: null, retryNotBefore: null },
+      waiting: false,
+      log: [],
+      maxSelectedUrls: 100,
+    });
+    vi.spyOn(pubRepo, 'fetchAgentFileStatus').mockResolvedValue({ checkedAt: '2026-02-01T00:00:00.000Z', shopDomain: 'cedar-loom.myshopify.com', files: [] });
+    vi.spyOn(covRepo, 'fetchIndexCoverage').mockResolvedValue({
+      connection: { connected: false, siteUrl: null },
+      quota: { used: 0, limit: 2000 },
+      check: null,
+      results: { items: [], total: 0, page: 1, pageSize: 20 },
+    });
+    vi.spyOn(kwRepo, 'fetchTracked').mockResolvedValue({
+      console: { state: 'ready', siteUrl: null, startDate: null, endDate: null, message: null },
+      keywords: [{ keyword: 'linen throw', addedAt: '2026-01-10T00:00:00.000Z', source: 'manual', current: null, previousPosition: null, history: [] }],
+      suggestions: [],
+      limit: 50,
+      aiConfigured: true,
+    });
+    vi.spyOn(kwRepo, 'fetchQueries').mockResolvedValue({
+      console: { state: 'not_connected', siteUrl: null, startDate: null, endDate: null, message: null },
+      rows: [],
+      truncated: false,
+      thresholds: { minImpressions: 10, lowCtrMinImpressions: 50 },
+    });
+    vi.spyOn(studioRepo, 'fetchDrafts').mockResolvedValue([]);
+    vi.spyOn(fieldsRepo, 'fetchProductFields').mockResolvedValue({ currency: 'USD', products: [], skipped: 0, nextCursor: null });
+    vi.spyOn(notifRepo, 'fetchNotifications').mockResolvedValue({ items: [], unreadCount: 0, total: 0, matching: 0 });
+
+    const live = await hydrateLiveState({
+      id: 1,
+      fullName: 'Dana',
+      email: 'dana@cedarandloom.com',
+      jobTitle: 'Founder',
+      role: 'owner',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      notifyAnalysisComplete: true,
+      notifyCriticalIssues: true,
+      notifyScoreChanges: true,
+      notifyWeeklySummary: true,
+      notifyIntegrationAlerts: true,
+      notifyProductUpdates: false,
+      density: 'Comfortable',
+      reduceMotion: false,
+    });
+
+    expect(live.store.name).toBe('Cedar & Loom');
+    expect(live.store.myshopifyDomain).toBe('cedar-loom.myshopify.com');
+    expect(live.store.counts.products).toBe(42);
+    expect(live.onboarding.completed).toBe(true);
+    expect(live.trackedKeywords.map((k) => k.keyword)).toEqual(['linen throw']);
+    expect(live.aiSettings.indexNowKey).toBe('abc123');
+    expect(live.aiSettings.indexNowPublished).toBe(true);
+    expect(live.scans).toHaveLength(1);
+    const titleIssue = live.results.find((r) => r.issueId === 'title-long');
+    expect(titleIssue?.status).toBe('open');
+    expect(titleIssue?.affectedCount).toBe(2);
+  });
+
+  it('syncActionToBackend forwards START_SCAN and KEYWORDS_TRACK to real repositories', () => {
+    const startAuditSpy = vi.spyOn(auditsRepo, 'startAuditRun').mockResolvedValue({
+      id: 99,
+      storeId: 7,
+      type: 'audit',
+      status: 'succeeded',
+      progress: 100,
+      stage: null,
+      error: null,
+      auditId: 101,
+      startedAt: null,
+      finishedAt: null,
+      createdAt: '',
+    });
+    vi.spyOn(auditsRepo, 'waitForAuditRun').mockResolvedValue({
+      id: 99,
+      storeId: 7,
+      type: 'audit',
+      status: 'succeeded',
+      progress: 100,
+      stage: null,
+      error: null,
+      auditId: 101,
+      startedAt: null,
+      finishedAt: null,
+      createdAt: '',
+    });
+    const trackSpy = vi.spyOn(kwRepo, 'trackKeywords').mockResolvedValue({});
+
+    const state = createEmptyLiveState();
+    const refresh = vi.fn();
+
+    syncActionToBackend({ type: 'START_SCAN', trigger: 'manual' }, state, refresh);
+    syncActionToBackend({ type: 'KEYWORDS_TRACK', keywords: ['linen bedding'] }, state, refresh);
+
+    expect(startAuditSpy).toHaveBeenCalledTimes(1);
+    expect(trackSpy).toHaveBeenCalledWith(['linen bedding'], 'manual');
+  });
+});
+

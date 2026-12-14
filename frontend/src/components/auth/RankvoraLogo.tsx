@@ -1,26 +1,54 @@
 import { BarChart3 } from 'lucide-react';
 
 interface RankvoraLogoProps {
-  /** 'dark' renders for the deep-slate brand panel; 'light' for white backgrounds. */
+  /** 'dark' renders for dark panels; 'light' for white backgrounds. */
   tone?: 'light' | 'dark';
 }
 
-/** The Rankvora AI lockup — same mark, wordmark and tagline as the app sidebar. */
+/** The Rankvora AI lockup. */
 export default function RankvoraLogo({ tone = 'light' }: RankvoraLogoProps) {
-  const wordmark = tone === 'dark' ? 'text-white' : 'text-logo-text';
-  const accent = tone === 'dark' ? 'text-brand-300' : 'text-logo-mark';
-  const tagline = tone === 'dark' ? 'text-white/45' : 'text-surface-400';
+  const isDark = tone === 'dark';
 
   return (
-    <span className="inline-flex items-center gap-3">
-      <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-[9px] bg-logo-mark text-white shadow-sm">
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 12 }}>
+      <span
+        style={{
+          display: 'flex',
+          width: 36,
+          height: 36,
+          flexShrink: 0,
+          alignItems: 'center',
+          justifyContent: 'center',
+          borderRadius: 9,
+          background: '#1a1a1a',
+          color: '#ffffff',
+        }}
+      >
         <BarChart3 size={17} strokeWidth={2.5} aria-hidden="true" />
       </span>
-      <span className="flex flex-col justify-center">
-        <span className={`text-[22px] font-extrabold leading-[1] tracking-tight ${wordmark}`}>
-          Rankvora<span className={accent}> AI</span>
+      <span style={{ display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+        <span
+          style={{
+            fontSize: 22,
+            fontWeight: 800,
+            lineHeight: 1,
+            letterSpacing: '-0.02em',
+            color: isDark ? '#ffffff' : '#1a1a1a',
+          }}
+        >
+          Rankvora<span style={{ color: isDark ? '#9ab8e6' : '#3b63d6' }}> AI</span>
         </span>
-        <span className={`mt-[2px] text-[7px] font-semibold uppercase leading-[1.2] tracking-[0.3em] ${tagline}`}>
+        <span
+          style={{
+            marginTop: 2,
+            fontSize: 7,
+            fontWeight: 600,
+            textTransform: 'uppercase',
+            lineHeight: 1.2,
+            letterSpacing: '0.3em',
+            color: isDark ? 'rgba(255,255,255,0.45)' : '#616161',
+          }}
+        >
           Store performance
         </span>
       </span>

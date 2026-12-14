@@ -1,44 +1,61 @@
 import { render, screen } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-// Routing, the sign-in gate, lazy loading and the loading state are the real App. What is stood in
-// for is everything that fetches or that has its own tests: the session, the setup gate, the shell
-// and the pages themselves (each one a one-line marker, loaded through the same lazy import).
-const { auth, stub } = vi.hoisted(() => ({
-  auth: { status: 'authenticated' as 'loading' | 'authenticated' | 'unauthenticated' },
-  /** A page replaced by one line of text, still arriving through the app's own lazy import. */
-  stub: (text: string) => async () => {
-    const { createElement } = await import('react');
-    return { default: () => createElement('p', null, text) };
+const { authState, embeddedState } = vi.hoisted(() => ({
+  authState: {
+    status: 'authenticated' as 'loading' | 'authenticated' | 'unauthenticated',
+    user: { id: 1, fullName: 'Test Merchant', email: 'merchant@store.test' },
+    openFailure: null as string | null,
   },
+  embeddedState: { embedded: false },
 }));
+
 vi.mock('./context/AuthContext', () => ({
-  AuthProvider: ({ children }: { children: React.ReactNode }) => children,
-  useAuth: () => ({ status: auth.status }),
+  AuthProvider: ({ children }: { children: ReactNode }) => children,
+  useAuth: () => authState,
+  useOptionalAuth: () => authState,
 }));
-vi.mock('./context/ThemeContext', () => ({ ThemeProvider: ({ children }: { children: React.ReactNode }) => children }));
-vi.mock('./components/onboarding/OnboardingGate', () => ({ default: ({ children }: { children: React.ReactNode }) => children }));
-vi.mock('./layouts/AppShell', async () => {
-  const { createElement } = await import('react');
-  return { default: ({ children }: { children: React.ReactNode }) => createElement('div', { 'data-testid': 'shell' }, children) };
+
+vi.mock('./lib/embedded', async (importActual) => {
+  const actual = await importActual<typeof import('./lib/embedded')>();
+  return {
+    ...actual,
+    isEmbedded: () => embeddedState.embedded,
+  };
 });
 
-vi.mock('./pages/Dashboard', stub('page: dashboard'));
-vi.mock('./pages/seo/SeoDashboard', stub('page: seo dashboard'));
-vi.mock('./pages/seo/SeoSubPillarRoute', stub('page: seo sub-pillar'));
-vi.mock('./pages/content/ContentDashboard', stub('page: content dashboard'));
-vi.mock('./pages/speed/SpeedDashboard', stub('page: speed dashboard'));
-vi.mock('./pages/ai-discovery/AiDiscoveryDashboard', stub('page: ai discovery dashboard'));
-vi.mock('./pages/cro/CroDashboard', stub('page: cro dashboard'));
-vi.mock('./pages/NonSeoSubPillarPage', stub('page: sub-pillar'));
-vi.mock('./pages/CatalogList', stub('page: catalog list'));
-vi.mock('./pages/CatalogDetail', stub('page: catalog detail'));
-vi.mock('./pages/Integrations', stub('page: integrations'));
-vi.mock('./pages/IndexCoverage', stub('page: index coverage'));
-vi.mock('./pages/ProductReadiness', stub('page: product readiness'));
-vi.mock('./pages/Help', stub('page: help'));
-vi.mock('./pages/onboarding/Onboarding', stub('page: onboarding'));
-vi.mock('./pages/auth/OpenFromShopify', stub('page: open from shopify'));
+vi.mock('./state/backendSync', async (importActual) => {
+  const actual = await importActual<typeof import('./state/backendSync')>();
+  return {
+    ...actual,
+    hydrateLiveState: vi.fn(async () => {
+      const s = actual.createEmptyLiveState(null);
+      s.store.name = 'Acme Store';
+      s.store.myshopifyDomain = 'acme-store.myshopify.com';
+      s.onboarding.completed = true;
+      return s;
+    }),
+    syncActionToBackend: vi.fn(),
+  };
+});
+
+vi.mock('./pages/routeElements', async () => {
+  const { Route } = await import('react-router-dom');
+  return {
+    routeElements: () => [
+      <Route key="ob" path="/onboarding/:tab?" element={<p>route: onboarding</p>} />,
+      <Route key="dash" path="/dashboard" element={<p>route: dashboard</p>} />,
+      <Route key="seo" path="/seo/:tab?" element={<p>route: seo</p>} />,
+      <Route key="content" path="/content/:tab?" element={<p>route: content</p>} />,
+      <Route key="speed" path="/speed/:tab?" element={<p>route: speed</p>} />,
+      <Route key="ai" path="/ai/:tab?" element={<p>route: ai</p>} />,
+      <Route key="int" path="/integrations/:tab?" element={<p>route: integrations</p>} />,
+      <Route key="bill" path="/billing" element={<p>route: billing</p>} />,
+      <Route key="sup" path="/support" element={<p>route: support</p>} />,
+    ],
+  };
+});
 
 import App from './App';
 
@@ -48,86 +65,49 @@ function visit(path: string) {
 }
 
 beforeEach(() => {
-  auth.status = 'authenticated';
+  authState.status = 'authenticated';
+  authState.openFailure = null;
+  embeddedState.embedded = false;
+  if (!customElements.get('s-page')) {
+    customElements.define('s-page', class extends HTMLElement { });
+  }
 });
 
-describe('App routing', () => {
-  // First on purpose: a lazy page is only "on its way" the first time it is opened in a run, and the
-  // table below opens every one of them.
-  it('shows a loading state while a page\'s file is on its way', async () => {
-    visit('/integrations');
-    expect(screen.getByRole('status', { name: 'Loading' })).toBeInTheDocument();
-    expect(await screen.findByText('page: integrations')).toBeInTheDocument();
-    expect(screen.queryByRole('status', { name: 'Loading' })).not.toBeInTheDocument();
+describe('App integration routing and auth gates', () => {
+  it('redirects standalone unauthenticated visitors to /login (OpenFromShopify)', async () => {
+    authState.status = 'unauthenticated';
+    visit('/dashboard');
+    expect(await screen.findByPlaceholderText('my-store.myshopify.com')).toBeInTheDocument();
   });
 
-  it('opens the dashboard at the root, inside the shell', async () => {
-    visit('/');
-    expect(await screen.findByText('page: dashboard')).toBeInTheDocument();
-    expect(screen.getByTestId('shell')).toContainElement(screen.getByText('page: dashboard'));
+  it('shows EmbeddedUnavailable inside Shopify admin when session fails', async () => {
+    authState.status = 'unauthenticated';
+    authState.openFailure = 'APP_BRIDGE_MISSING';
+    embeddedState.embedded = true;
+    visit('/dashboard');
+    expect(await screen.findByRole('alert')).toHaveTextContent(/ad blocker|Shopify admin/i);
   });
 
   it.each([
-    ['/seo', 'page: seo dashboard'],
-    ['/seo/title-tags', 'page: seo sub-pillar'],
-    ['/content', 'page: content dashboard'],
-    ['/content/product-descriptions', 'page: sub-pillar'],
-    ['/speed', 'page: speed dashboard'],
-    ['/speed/core-web-vitals', 'page: sub-pillar'],
-    ['/ai-discovery', 'page: ai discovery dashboard'],
-    ['/ai-discovery/llms-txt', 'page: sub-pillar'],
-    ['/products', 'page: catalog list'],
-    ['/collections', 'page: catalog list'],
-    ['/blog-articles', 'page: catalog list'],
-    ['/products/123', 'page: catalog detail'],
-    ['/integrations', 'page: integrations'],
-    ['/index-coverage', 'page: index coverage'],
-    ['/product-readiness', 'page: product readiness'],
-    ['/help', 'page: help'],
-  ])('%s opens its page, loaded on demand', async (path, expected) => {
+    ['/dashboard', 'route: dashboard'],
+    ['/seo/title-tags', 'route: seo'],
+    ['/content/products', 'route: content'],
+    ['/speed/image-optimization', 'route: speed'],
+    ['/ai/visibility', 'route: ai'],
+    ['/integrations', 'route: integrations'],
+    ['/billing', 'route: billing'],
+    ['/support', 'route: support'],
+  ])('renders %s inside the authenticated shell', async (path, expected) => {
     visit(path);
     expect(await screen.findByText(expected)).toBeInTheDocument();
   });
 
-  it('opens guided setup outside the shell', async () => {
-    visit('/onboarding');
-    expect(await screen.findByText('page: onboarding')).toBeInTheDocument();
-    expect(screen.queryByTestId('shell')).not.toBeInTheDocument();
-  });
-
-  it('keeps a switched-off pillar (CRO) out of the app: its address is "Page not found"', async () => {
-    visit('/cro');
-    expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument();
-    expect(screen.queryByText('page: cro dashboard')).not.toBeInTheDocument();
-  });
-
-  it('answers an unknown address with "Page not found", keeping the shell and echoing the path', async () => {
-    visit('/definitely/not/a/page');
-    expect(await screen.findByRole('heading', { name: 'Page not found' })).toBeInTheDocument();
-    expect(screen.getByText('/definitely/not/a/page')).toBeInTheDocument();
-    expect(screen.getByTestId('shell')).toBeInTheDocument();
+  it('renders embedded <s-app-nav> links instead of simulated sidebar when embedded', async () => {
+    embeddedState.embedded = true;
+    const { container } = visit('/dashboard');
+    expect(await screen.findByText('route: dashboard')).toBeInTheDocument();
+    expect(container.querySelector('s-app-nav')).not.toBeNull();
+    expect(container.querySelector('.host-sidebar')).toBeNull();
   });
 });
 
-describe('App sign-in gate', () => {
-  it('shows a neutral placeholder, not the app, while the session is being resolved', () => {
-    auth.status = 'loading';
-    visit('/seo');
-    expect(screen.getByText(/loading your session/i)).toBeInTheDocument();
-    expect(screen.queryByText('page: seo dashboard')).not.toBeInTheDocument();
-  });
-
-  it('keeps a signed-out visitor out of the app and sends them to /login', async () => {
-    auth.status = 'unauthenticated';
-    visit('/seo');
-    expect(await screen.findByText('page: open from shopify')).toBeInTheDocument();
-    expect(window.location.pathname).toBe('/login');
-    expect(screen.queryByText('page: seo dashboard')).not.toBeInTheDocument();
-  });
-
-  it('sends a signed-in visitor who opens /login on to the dashboard', async () => {
-    visit('/login');
-    expect(await screen.findByText('page: dashboard')).toBeInTheDocument();
-    expect(window.location.pathname).toBe('/');
-  });
-});
