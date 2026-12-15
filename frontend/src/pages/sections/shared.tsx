@@ -104,7 +104,7 @@ const TEXT_AREAS = ['meta-descriptions', 'title-tags', 'image-alt'];
 export interface AltTable { ownLabel: string; label: string; count: number; title: string; subtitle: string; content: ReactNode }
 export function AreaPanel({ areaId, children, views = true, alsoFindings, altTable, collapseSettings }: { areaId: string; children?: ReactNode; views?: boolean;
   /** Sub-areas whose findings join this area's list, so related checks are not repeated in a second card. */ alsoFindings?: string[]; altTable?: AltTable; /** Fold the settings into a closed disclosure. */ collapseSettings?: boolean }) {
-  const { state } = useStore(); const toast = useToast();
+  const { state, isLive } = useStore(); const toast = useToast();
   const area = state.subAreas.find((a) => a.id === areaId);
   const [fix, setFix] = useState<FixItem[] | null>(null); const [table, setTable] = useState<'own' | 'alt'>('own');
   const rows: Row[] = [];
@@ -126,7 +126,10 @@ export function AreaPanel({ areaId, children, views = true, alsoFindings, altTab
   const t = useTableState<Row>(rows, { pageSize: 10, initialSort: 'severity', getId: (r) => r.id, match: (r, f, q) => (!q || r.title.toLowerCase().includes(q) || r.handle.includes(q)) && (!f.type || f.type === 'all' || r.type === f.type) && (!f.status || f.status === 'all' || (f.status === 'issues' ? r.issueTitles.length > 0 : r.issueTitles.length === 0)), sortValue: (r, k) => k === 'severity' ? (r.severity ? order.indexOf(r.severity) : 9) : k === 'title' ? r.title : k === 'length' ? r.value.length : null });
   const [sp, setSp] = useSearchParams();
   if (!area) return <Card><div className="rv-empty">This area does not exist.</div></Card>;
-  const mode = views ? areaMode(area.id) : 'single';
+  // A connected store's area that no check in the audit engine covers (Backlinks, Local SEO, …): nothing was read for it, so it
+  // has no data source to cite, no "last analyzed" time and no settings that could change anything.
+  const noCheck = isLive && area.unsupported === true;
+  const mode = views && !noCheck ? areaMode(area.id) : 'single';
   const view = mode === 'tabs' && sp.get('view') === 'settings' ? 'settings' : 'issues';
   const setView = (v: string) => setSp(v === 'issues' ? {} : { view: v });
   const a = areaScore(area, state.issueTypes, state.results, state);
@@ -145,7 +148,7 @@ export function AreaPanel({ areaId, children, views = true, alsoFindings, altTab
     <>
       {mode === 'tabs' && viewTabs}
       {!measured && <Notice tone={area.status === 'error' ? 'warning' : 'info'} heading={area.status === 'error' ? 'Measurement failed on the last audit' : 'Not measured yet'}><s-paragraph>{area.statusNote ?? 'This area was not measured.'} {area.status === 'error' ? 'It is recorded as Unknown and left out of the score, not counted as a failure.' : 'Unmeasured areas earn no score and are left out of the pillar average.'}</s-paragraph>{area.dependsOn && <s-button slot="primary-action" href={area.dependsOn === 'PageSpeed Insights' ? '/integrations' : /IndexNow/i.test(area.dependsOn) ? '/seo/sitemap-indexability' : '/ai/visibility'}>Set up {area.dependsOn}</s-button>}</Notice>}
-      <Card source={areaSource(area.id)} title={area.name} subtitle={`${area.description} ${scan ? `Last analyzed ${fmtRelative(scan.startedAt)}.` : 'Not analyzed yet.'}`} actions={<Pill tone={bandTone(a.tone)}>{a.label}</Pill>}>
+      <Card source={noCheck ? undefined : areaSource(area.id)} title={area.name} subtitle={noCheck ? `${area.description} Not part of any audit yet.` : `${area.description} ${scan ? `Last analyzed ${fmtRelative(scan.startedAt)}.` : 'Not analyzed yet.'}`} actions={<Pill tone={bandTone(a.tone)}>{a.label}</Pill>}>
         <div className="rv-grid rv-hero">
           <SemiGauge value={a.score} label="Health" size={220} caption={a.score !== null ? `${fmtNum(a.healthy)} of ${fmtNum(a.analyzed)} ${area.unit} healthy` : 'No measurement'} />
           <div className="rv-col" style={{ gap: 14 }}>
@@ -158,9 +161,9 @@ export function AreaPanel({ areaId, children, views = true, alsoFindings, altTab
         </div>
       </Card>
       {children}
-      <Card source={areaSource(area.id)} title="What Rankvora found" subtitle={`${listed.filter((f) => f.result.status === 'open').length} of ${listed.length} checks need attention`}><FindingsList items={listed} currentArea={area.id} /></Card>
+      <Card source={noCheck ? undefined : areaSource(area.id)} title={noCheck ? "Checks Rankvora could run here" : "What Rankvora found"} subtitle={noCheck ? `${listed.length} planned ${listed.length === 1 ? 'check' : 'checks'}, none of them run by an audit yet` : `${listed.filter((f) => f.result.status === 'open').length} of ${listed.length} checks need attention`}><FindingsList items={listed} currentArea={area.id} /></Card>
       {(rows.some((r) => r.type !== 'store') || altTable) && (
-        <Card source={altTable && table === 'alt' ? SRC.shopify : areaSource(area.id)} title={altTable ? altTable.title : area.id === 'image-alt' ? 'Images' : area.id === 'canonicals' ? 'Pages with a duplicate or canonical problem' : 'Evidence'} subtitle={altTable && table === 'alt' ? altTable.subtitle : fixableOpen.length ? `${withIssues} of ${rows.length} flagged. Tick the rows you want, choose Fix selected, then confirm. Nothing is saved before you confirm.` : `${withIssues} of ${rows.length} flagged`} flush>
+        <Card source={noCheck ? undefined : altTable && table === 'alt' ? SRC.shopify : areaSource(area.id)} title={altTable ? altTable.title : area.id === 'image-alt' ? 'Images' : area.id === 'canonicals' ? 'Pages with a duplicate or canonical problem' : 'Evidence'} subtitle={altTable && table === 'alt' ? altTable.subtitle : fixableOpen.length ? `${withIssues} of ${rows.length} flagged. Tick the rows you want, choose Fix selected, then confirm. Nothing is saved before you confirm.` : `${withIssues} of ${rows.length} flagged`} flush>
           {altTable && <div style={{ padding: '0 14px 8px' }}><Tabs inCard label={altTable.title} active={table} onChange={(id) => setTable(id as 'own' | 'alt')} tabs={[{ id: 'own', label: altTable.ownLabel, count: withIssues }, { id: 'alt', label: altTable.label, count: altTable.count, tone: altTable.count ? 'critical' : undefined }]} /></div>}
           {altTable && table === 'alt' ? altTable.content : (
           <DataTable<Row>
@@ -182,7 +185,7 @@ export function AreaPanel({ areaId, children, views = true, alsoFindings, altTab
           )}
         </Card>
       )}
-      {mode === 'single' && (collapseSettings
+      {mode === 'single' && !noCheck && (collapseSettings
         ? <details id="area-settings" className="rv-more" style={{ scrollMarginTop: 16 }}><summary>Settings<s-icon type="chevron-down" size="small" /></summary><div className="rv-stack"><AreaSettingsView areaId={area.id} inline /></div></details>
         : <div id="area-settings" className="rv-stack" style={{ scrollMarginTop: 16 }}><AreaSettingsView areaId={area.id} inline /></div>)}
       <FixDialog items={fix} onClose={() => setFix(null)} />

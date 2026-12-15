@@ -14,7 +14,9 @@ import { IndexingTools } from './Indexing';
 import { fmtDate, fmtNum, fmtRelative } from '../../fixtures/util';
 
 function Backlinks() {
-  const { state } = useStore(); const b = state.backlinks; const toast = useToast(); const navigate = useNavigate();
+  const { state, isLive } = useStore(); const b = state.backlinks; const toast = useToast(); const navigate = useNavigate();
+  // A connected store has no backlink data to show, and the area's own notice already says so: no card promising a snapshot.
+  if (!b && isLive) return null;
   if (!b) return <Card source={SRC.links} title="Backlink profile"><div className="rv-empty">No backlink snapshot yet. It is collected with the first audit.</div></Card>;
   const broken = b.domains.filter((d) => d.targetStatus !== 200);
   return (
