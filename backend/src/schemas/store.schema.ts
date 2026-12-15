@@ -1,9 +1,22 @@
 import { z } from 'zod';
+import { checkAddress } from '../link-scan/network-guard.js';
+
+/**
+ * The storefront address is requested by the server (bot test, index coverage, publishing checks), so it has to be an
+ * ordinary public website: http or https, no credentials, no private or local host. Anything else is refused when it
+ * is saved, not only when it is used.
+ */
+const storefrontUrl = z
+  .string()
+  .trim()
+  .url()
+  .max(2048)
+  .refine((value) => checkAddress(value).ok, 'Enter the public web address of your store, starting with https://.');
 
 export const updateStoreSchema = z.object({
   workspaceName: z.string().trim().min(1).max(160).optional(),
   name: z.string().trim().min(1).max(160).optional(),
-  url: z.string().trim().url().max(2048).optional(),
+  url: storefrontUrl.optional(),
   platform: z.string().trim().min(1).max(80).optional(),
   industry: z.string().trim().min(1).max(120).optional(),
   country: z.string().trim().min(1).max(120).optional(),

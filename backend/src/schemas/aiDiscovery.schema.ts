@@ -58,7 +58,7 @@ export const botTestSchema = z
       .trim()
       .max(2048)
       .refine((value) => value === '' || value.startsWith('/'), 'Enter a path beginning with “/”.')
-      .refine((value) => !value.startsWith('//'), 'Enter a path on your own store, not another host.')
+      .refine((value) => !value.startsWith('//') && !value.includes('\\'), 'Enter a path on your own store, not another host.')
       .optional(),
   })
   .strict();

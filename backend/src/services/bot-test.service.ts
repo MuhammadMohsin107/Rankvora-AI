@@ -7,6 +7,7 @@ import {
 import { EMPTY_ROBOTS, isAllowed, parseRobots } from '../audit-engine/storefront/robots.js';
 import { extractTitle, visibleText } from '../audit-engine/storefront/html-parser.js';
 import { ApiError } from '../middleware/error.js';
+import { mayRequest } from '../link-scan/network-guard.js';
 
 /**
  * ─── Test as a bot · what a named crawler really receives ────────────
@@ -34,6 +35,31 @@ import { ApiError } from '../middleware/error.js';
  */
 
 const TIMEOUT_MS = 20_000;
+
+/** Redirects followed by hand, each one checked against the network guard before it is requested. */
+const MAX_REDIRECTS = 5;
+
+/**
+ * One request that only ever reaches the public internet. Redirects are followed here, one hop at a time, because a
+ * public page can redirect to a private address and `fetch` would follow it without asking. A hop the guard refuses
+ * ends the request with an error the caller reports as a failed request, never as a response.
+ */
+async function guardedFetch(url: string, init: { signal: AbortSignal; headers: Record<string, string> }): Promise<{ response: Response; finalUrl: string }> {
+  let current = url;
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
+    const verdict = await mayRequest(current);
+    if (!verdict.ok) throw new Error(`Not requested: ${verdict.why}.`);
+    const response = await fetch(current, { ...init, redirect: 'manual' });
+    const location = response.headers.get('location');
+    if (response.status >= 300 && response.status < 400 && location) {
+      await response.body?.cancel().catch(() => undefined);
+      current = new URL(location, current).toString();
+      continue;
+    }
+    return { response, finalUrl: current };
+  }
+  throw new Error('Too many redirects.');
+}
 
 /** Enough to judge what a crawler can read without buffering an unbounded body. */
 const MAX_BODY_BYTES = 512 * 1024;
@@ -105,10 +131,9 @@ async function readRobots(origin: string, userAgentToken: string) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {
-    const response = await fetch(new URL('/robots.txt', origin).toString(), {
+    const { response } = await guardedFetch(new URL('/robots.txt', origin).toString(), {
       signal: controller.signal,
       headers: { 'User-Agent': 'Scorelo/1.0 (+https://scorelo.app/bot)' },
-      redirect: 'follow',
     });
     if (!response.ok) return { ...EMPTY_ROBOTS, text: '' };
     const text = await response.text();
@@ -173,10 +198,18 @@ export async function runBotTest(origin: string, botName: string, path: string):
   let target: URL;
   try {
     target = new URL(path || '/', origin);
-    const base = new URL(origin);
-    if (target.origin !== base.origin) target = new URL(path.replace(/^https?:\/\/[^/]+/i, '') || '/', origin);
+    // A backslash or an encoded slash can make the URL parser read a path as a host (`/\\host`), so a path that does not
+    // stay on the store's own origin is refused, never "repaired".
+    if (target.origin !== new URL(origin).origin) throw new Error('left the origin');
   } catch {
     throw new ApiError(400, 'That path could not be resolved against your storefront.', 'BOT_PATH_INVALID');
+  }
+
+  // The store's address is merchant-editable, so it is checked here, before anything is requested, and every redirect
+  // is checked again as it is followed.
+  const originVerdict = await mayRequest(origin);
+  if (!originVerdict.ok) {
+    throw new ApiError(409, `The storefront address ${origin} cannot be requested: ${originVerdict.why}.`, 'STORE_URL_INVALID');
   }
 
   const robots = await readRobots(origin, crawler.name);
@@ -193,15 +226,15 @@ export async function runBotTest(origin: string, botName: string, path: string):
   let finalUrl = target.toString();
 
   try {
-    const response = await fetch(target.toString(), {
+    const fetched = await guardedFetch(target.toString(), {
       signal: controller.signal,
       // The crawler's own published string, verbatim. This is the whole point of the probe.
       headers: { 'User-Agent': crawler.userAgent, Accept: 'text/html,application/xhtml+xml,*/*' },
-      redirect: 'follow',
     });
+    const response = fetched.response;
     status = response.status;
     contentType = response.headers.get('content-type');
-    finalUrl = response.url || finalUrl;
+    finalUrl = fetched.finalUrl;
 
     const body = await response.text();
     bytes = Buffer.byteLength(body);

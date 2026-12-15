@@ -21,6 +21,7 @@ import { getPromptHistory } from '../services/prompt-history.service.js';
 import { getProductAiReadiness } from '../services/product-ai-readiness.service.js';
 import { listProductFields } from '../services/product-fields.service.js';
 import { ApiError } from '../middleware/error.js';
+import { mayRequest } from '../link-scan/network-guard.js';
 
 /**
  * ─── AI Discovery settings API ───────────────────────────────────────
@@ -121,8 +122,12 @@ export async function requireStoreOrigin(req: Request): Promise<{ storeId: numbe
   }
   try {
     const url = new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`);
+    // The address is merchant-editable; it must be a public website before anything is requested from it.
+    const verdict = await mayRequest(url.origin);
+    if (!verdict.ok) throw new ApiError(409, `The storefront address ${url.origin} cannot be requested: ${verdict.why}.`, 'STORE_URL_INVALID');
     return { storeId: store.id, origin: url.origin };
-  } catch {
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
     throw new ApiError(409, `“${raw}” is not a URL Rankvora AI can request.`, 'STORE_URL_INVALID');
   }
 }
