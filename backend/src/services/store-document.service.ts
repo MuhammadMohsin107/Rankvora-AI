@@ -11,7 +11,7 @@
  *
  * KEEP THEM SMALL. D1 limits a row to a couple of megabytes. A caller that appends must also trim.
  */
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { pageSettings } from '../db/schema.js';
 import { ApiError } from '../middleware/error.js';
@@ -42,6 +42,52 @@ export async function writeDocument(storeId: number, key: string, value: object)
       target: [pageSettings.storeId, pageSettings.slug],
       set: { values: value, updatedAt: new Date() },
     });
+}
+
+/**
+ * Changes a document from what it holds now, without losing a change made at the same moment.
+ *
+ * `readDocument` then `writeDocument` is a read-modify-write: two requests that both read before
+ * either writes each write back a list that lacks the other's change, and the second silently erases
+ * the first. D1 has no transaction across requests, so this checks instead: the new value is written
+ * only if the stored text is still exactly what `mutate` was shown (or, for a document that did not
+ * exist, only if no one created it first). When someone got in between, it reads again and re-applies
+ * the change to what is stored now.
+ *
+ * `mutate` gets the document (null when never written) and returns what to store (null: store
+ * nothing) plus the value to hand back. It may run more than once, so it must not have side effects.
+ */
+export async function updateDocument<T, R>(
+  storeId: number,
+  key: string,
+  mutate: (current: T | null) => Promise<{ write: object | null; result: R }> | { write: object | null; result: R },
+): Promise<R> {
+  const ATTEMPTS = 8;
+  for (let attempt = 0; attempt < ATTEMPTS; attempt += 1) {
+    const [row] = await db
+      .select({ raw: sql<string>`${pageSettings.values}`, values: pageSettings.values })
+      .from(pageSettings)
+      .where(matches(storeId, key))
+      .limit(1);
+    const { write, result } = await mutate(row ? (row.values as T) : null);
+    if (write === null) return result;
+    if (Buffer.byteLength(JSON.stringify(write), 'utf8') > MAX_DOCUMENT_BYTES) {
+      throw new ApiError(413, 'There is too much saved here. Delete some items and try again.', 'DOCUMENT_TOO_LARGE');
+    }
+    const stored = row
+      ? await db
+        .update(pageSettings)
+        .set({ values: write, updatedAt: new Date() })
+        .where(and(matches(storeId, key), sql`${pageSettings.values} = ${row.raw}`))
+        .returning({ id: pageSettings.id })
+      : await db
+        .insert(pageSettings)
+        .values({ storeId, slug: slugFor(key), values: write })
+        .onConflictDoNothing({ target: [pageSettings.storeId, pageSettings.slug] })
+        .returning({ id: pageSettings.id });
+    if (stored.length > 0) return result;
+  }
+  throw new ApiError(409, 'This changed at the same time somewhere else. Try again.', 'DOCUMENT_CONFLICT');
 }
 
 export async function deleteDocument(storeId: number, key: string): Promise<void> {

@@ -23,6 +23,7 @@ import { fetchTheme, type FetchedTheme } from '../audit-engine/store-data/shopif
 import { db } from '../db/client.js';
 import { shopifyConnections, stores } from '../db/schema.js';
 import { throwShopifyError } from '../lib/shopify-errors.js';
+import { mayRequest } from '../link-scan/network-guard.js';
 import { ApiError } from '../middleware/error.js';
 import { latestPageSpeedReports, type PageSpeedResource } from './pagespeed.service.js';
 
@@ -31,6 +32,25 @@ const PRODUCT_PAGE = 50;
 const MAX_PAGES = 4;
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 const MAX_SCRIPT_BYTES = 3 * 1024 * 1024;
+
+/** The body, read as it arrives, or null once it is longer than `limit` (so a missing or false content-length cannot make this buffer it all). */
+async function readUpTo(response: Response, limit: number): Promise<Buffer | null> {
+  const reader = response.body?.getReader();
+  if (!reader) return Buffer.alloc(0);
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > limit) {
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks);
+}
 const MAX_LAYOUT_SCRIPTS = 8;
 const HEAVIEST_FILES = 20;
 
@@ -197,7 +217,9 @@ export async function resizedImageFile(storeId: number, mediaId: string): Promis
     // No WebP or AVIF in the list, so the copy comes back in a format every upload and editor takes.
     response = await fetch(resizedUrl(url, target.width), { headers: { Accept: 'image/jpeg,image/png,image/gif;q=0.9' }, signal: AbortSignal.timeout(20_000) });
     if (!response.ok || Number(response.headers.get('content-length') ?? 0) > MAX_IMAGE_BYTES) throw unavailable();
-    bytes = Buffer.from(await response.arrayBuffer());
+    const body = await readUpTo(response, MAX_IMAGE_BYTES);
+    if (!body) throw unavailable();
+    bytes = body;
   } catch (error) {
     throw error instanceof ApiError ? error : unavailable();
   }
@@ -316,10 +338,23 @@ async function scriptSize(src: string): Promise<number | null> {
     const url = new URL(src);
     // Only ordinary public web addresses are requested.
     if (url.protocol !== 'https:' || url.port !== '' || !url.hostname.includes('.') || /^[\d.]+$|^\[/.test(url.hostname) || /\.(local|internal|localhost)$/i.test(url.hostname)) return null;
-    const response = await fetch(url, { signal: AbortSignal.timeout(5000) });
-    if (!response.ok || Number(response.headers.get('content-length') ?? 0) > MAX_SCRIPT_BYTES) return null;
-    const bytes = (await response.arrayBuffer()).byteLength;
-    return bytes <= MAX_SCRIPT_BYTES ? bytes : null;
+    // Redirects are followed by hand so every hop is checked, including what its host name resolves to.
+    let current = url.toString();
+    for (let hop = 0; hop <= 3; hop += 1) {
+      if (!(await mayRequest(current)).ok) return null;
+      const response = await fetch(current, { signal: AbortSignal.timeout(5000), redirect: 'manual' });
+      if (response.status >= 300 && response.status < 400) {
+        const location = response.headers.get('location');
+        await response.body?.cancel().catch(() => {});
+        if (!location) return null;
+        current = new URL(location, current).toString();
+        if (new URL(current).protocol !== 'https:') return null;
+        continue;
+      }
+      if (!response.ok || Number(response.headers.get('content-length') ?? 0) > MAX_SCRIPT_BYTES) return null;
+      return (await readUpTo(response, MAX_SCRIPT_BYTES))?.byteLength ?? null;
+    }
+    return null;
   } catch {
     return null;
   }

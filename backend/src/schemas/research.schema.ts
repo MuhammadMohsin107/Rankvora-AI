@@ -1,9 +1,9 @@
 import { z } from 'zod';
-import { storeIdQueryShape } from './common.schema.js';
+import { storeIdQueryShape, strictNumber } from './common.schema.js';
 import { MAX_KEYWORD_LENGTH, MAX_TRACKED, REPORT_DAYS } from '../services/keyword-research.service.js';
 
 export const reportQuerySchema = z.object({
-  days: z.coerce.number().refine((value) => (REPORT_DAYS as readonly number[]).includes(value), 'Choose one of the offered periods.').default(28),
+  days: strictNumber(z.number().refine((value) => (REPORT_DAYS as readonly number[]).includes(value), 'Choose one of the offered periods.')).default(28),
   ...storeIdQueryShape,
 }).strict();
 

@@ -1,4 +1,4 @@
-import { and, eq, inArray, lt, or } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, lt, or } from 'drizzle-orm';
 import { env } from '../config/env.js';
 import { db } from '../db/client.js';
 import { isUniqueViolation } from '../db/errors.js';
@@ -8,7 +8,7 @@ import { ApiError } from '../middleware/error.js';
 import { getCurrentStoreId } from './store.service.js';
 import { runAuditJob } from '../audit-engine/runner.js';
 import { hasStoreDataSource } from '../audit-engine/store-data/index.js';
-import { describeError, describeErrorWithStack } from '../lib/logger.js';
+import { describeErrorWithStack } from '../lib/logger.js';
 
 /**
  * ─── How an audit run is started ─────────────────────────────────────
@@ -57,11 +57,36 @@ export async function launchAuditRun(job: { id: number; storeId: number }): Prom
     await startAuditRun(job);
   } catch (error) {
     console.error(`[scorelo-api] audit job ${job.id} (store ${job.storeId}) could not be started — ${describeErrorWithStack(error)}`);
+    // jobs.error is served to the merchant by GET /api/jobs/:id, so it holds a fixed sentence; the
+    // detail (a Workflow binding's own diagnostic) is in the log line above.
     await db
       .update(jobs)
-      .set({ status: 'failed', error: `The analysis could not be started: ${describeError(error)}`, finishedAt: new Date() })
+      .set({ status: 'failed', error: 'The analysis could not be started. Please try again in a moment.', finishedAt: new Date() })
       .where(eq(jobs.id, job.id));
     throw new ApiError(503, 'The analysis could not be started. Please try again in a moment.', 'AUDIT_RUN_START_FAILED');
+  }
+}
+
+/** Runs a store may START per minute and per hour: each reads the whole catalogue from Shopify. */
+const MAX_RUNS_PER_MINUTE = 6;
+const MAX_RUNS_PER_HOUR = 30;
+
+/**
+ * Counts runs actually started, not requests: the one-active-run rule refuses a second run while one
+ * is going, but nothing stopped run -> finish -> run, back to back, spending the shop's Shopify API
+ * budget (shared with sync and fixes). Read from the jobs table, so it holds on Node and on Cloudflare alike.
+ */
+async function assertRunsNotTooFrequent(storeId: number): Promise<void> {
+  const now = Date.now();
+  const recent = await db
+    .select({ createdAt: jobs.createdAt })
+    .from(jobs)
+    .where(and(eq(jobs.storeId, storeId), eq(jobs.type, 'audit_run'), gt(jobs.createdAt, new Date(now - 60 * 60 * 1000))))
+    .orderBy(desc(jobs.createdAt))
+    .limit(MAX_RUNS_PER_HOUR);
+  const lastMinute = recent.filter((row) => row.createdAt.getTime() > now - 60 * 1000).length;
+  if (recent.length >= MAX_RUNS_PER_HOUR || lastMinute >= MAX_RUNS_PER_MINUTE) {
+    throw new ApiError(429, 'Too many analyses were started recently. Please wait a few minutes and try again.', 'RATE_LIMITED');
   }
 }
 
@@ -85,6 +110,8 @@ export async function createAuditJob(userId: number, storeId?: number) {
     .where(and(eq(jobs.storeId, resolvedStoreId), inArray(jobs.status, ['queued', 'running'])))
     .limit(1);
   if (existing) throw new ApiError(409, 'An audit run is already in progress for this store', 'AUDIT_RUN_IN_PROGRESS');
+
+  await assertRunsNotTooFrequent(resolvedStoreId);
 
   let job;
   try {
@@ -135,6 +162,10 @@ export async function failInterruptedJobs(): Promise<number> {
   return interrupted.length;
 }
 
+/** What failStuckJobs writes on a job it closes, exported so the scheduler can tell a dead run from a failed one. */
+export const STUCK_JOB_ERROR =
+  'The analysis stopped before it finished and was closed out. Nothing from it was saved, so your previous results still stand — run the analysis again.';
+
 /**
  * Closes out audit jobs that can no longer be alive — the Cloudflare counterpart of
  * failInterruptedJobs(), run by the scheduled sweep rather than at start-up.
@@ -161,7 +192,7 @@ export async function failStuckJobs(now: Date = new Date()): Promise<number> {
     jobs,
     {
       status: 'failed',
-      error: 'The analysis stopped before it finished and was closed out. Nothing from it was saved, so your previous results still stand — run the analysis again.',
+      error: STUCK_JOB_ERROR,
       finishedAt: now,
     },
     and(

@@ -3,16 +3,18 @@ import { createHash, randomUUID } from 'node:crypto';
 import { httpServerHandler } from 'cloudflare:node';
 import { WorkflowEntrypoint, type WorkflowEvent, type WorkflowStep } from 'cloudflare:workers';
 import { app } from './app.js';
+import { and, eq, inArray } from 'drizzle-orm';
 import { runAuditJob } from './audit-engine/runner.js';
 import { drizzle, type AnyD1Database } from 'drizzle-orm/d1';
-import { runWithDatabase, type Database } from './db/client.js';
+import { db, runWithDatabase, type Database } from './db/client.js';
 import * as schema from './db/schema.js';
+import { describeError } from './lib/logger.js';
 import { isApiPath, serveWebsite } from './cloudflare/shell.js';
 import { useCloudflareEdge } from './middleware/cloudflareEdge.js';
 import { useSharedRateLimitStore } from './middleware/rateLimit.js';
 import { useAuditRunStarter } from './services/job.service.js';
 import { useLinkScanStarter } from './services/link-scan.service.js';
-import { runLinkScanBatch } from './link-scan/engine.js';
+import { failScan, runLinkScanBatch } from './link-scan/engine.js';
 import { runScheduledWork } from './services/scheduled-work.service.js';
 
 // Durable Object classes must be exported by the Worker's main module (wrangler.jsonc binds them).
@@ -173,11 +175,34 @@ export class AuditWorkflow extends WorkflowEntrypoint<WorkerEnv, AuditRunParams>
       return;
     }
     const { jobId } = event.payload as { jobId: number };
-    await step.do('run audit', { retries: { limit: 0, delay: '1 second' }, timeout: AUDIT_STEP_TIMEOUT }, async () => {
+    try {
+      await step.do('run audit', { retries: { limit: 0, delay: '1 second' }, timeout: AUDIT_STEP_TIMEOUT }, async () => {
+        useCloudflareServices(this.env);
+        await runWithDatabase(openDatabase(this.env), () => runAuditJob(jobId));
+        return { jobId };
+      });
+    } catch (error) {
+      // The step timed out or the engine failed it before runAuditJob could write its own result. Close the
+      // job here, so the store is not held by a dead run until the stuck-job sweep (40-70 minutes), then
+      // fail the Workflow as before.
+      await this.closeAfterFailure(`audit job ${jobId}`, error, async () => {
+        await db
+          .update(schema.jobs)
+          .set({ status: 'failed', error: 'The analysis stopped before it finished. Nothing from it was saved, so your previous results still stand — run the analysis again.', finishedAt: new Date() })
+          .where(and(eq(schema.jobs.id, jobId), inArray(schema.jobs.status, ['queued', 'running'])));
+      });
+      throw error;
+    }
+  }
+
+  /** Runs `close` against D1 for a Workflow that failed. It must never hide the failure it is reporting. */
+  private async closeAfterFailure(what: string, failure: unknown, close: () => Promise<void>): Promise<void> {
+    try {
       useCloudflareServices(this.env);
-      await runWithDatabase(openDatabase(this.env), () => runAuditJob(jobId));
-      return { jobId };
-    });
+      await runWithDatabase(openDatabase(this.env), close);
+    } catch (closeError) {
+      console.error(`[scorelo-api] ${what} failed (${describeError(failure)}) and could not be closed out (${describeError(closeError)}); the stuck-job sweep will close it`);
+    }
   }
 
   /**
@@ -188,10 +213,18 @@ export class AuditWorkflow extends WorkflowEntrypoint<WorkerEnv, AuditRunParams>
   private async runLinkScan(scanId: number, step: WorkflowStep): Promise<void> {
     // 40 pages or 120 targets a step: 1,000 steps cover 40,000 pages. The ceiling is a runaway guard, not a limit anyone meets.
     for (let batch = 1; batch <= MAX_LINK_SCAN_STEPS; batch += 1) {
-      const { done } = await step.do(`links batch ${batch}`, { retries: { limit: 2, delay: '5 seconds' }, timeout: '10 minutes' }, async () => {
-        useCloudflareServices(this.env);
-        return runWithDatabase(openDatabase(this.env), () => runLinkScanBatch(scanId));
-      });
+      let done: boolean;
+      try {
+        ({ done } = await step.do(`links batch ${batch}`, { retries: { limit: 2, delay: '5 seconds' }, timeout: '10 minutes' }, async () => {
+          useCloudflareServices(this.env);
+          return runWithDatabase(openDatabase(this.env), () => runLinkScanBatch(scanId));
+        }));
+      } catch (error) {
+        // The batch failed for good (its retries are spent). Close the scan now rather than leave it active until
+        // the heartbeat sweep; failScan only touches a scan that is still queued or running.
+        await this.closeAfterFailure(`link scan ${scanId}`, error, () => failScan(scanId, 'The link scan stopped because of an error on the Rankvora AI server. Please run it again.'));
+        throw error;
+      }
       if (done) return;
     }
   }

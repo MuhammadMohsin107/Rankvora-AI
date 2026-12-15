@@ -51,7 +51,9 @@ describe('launchAuditRun', () => {
 
     const [row] = await db.select().from(jobs).where(eq(jobs.id, jobId));
     assert.equal(row?.status, 'failed');
-    assert.match(row?.error ?? '', /could not be started: .*workflow create rejected/);
+    // IC-010: the row is served to the merchant, so it carries a fixed sentence, not the starter's own text.
+    assert.equal(row?.error, 'The analysis could not be started. Please try again in a moment.');
+    assert.doesNotMatch(row?.error ?? '', /workflow create rejected/);
     assert.ok(row?.finishedAt instanceof Date);
   });
 

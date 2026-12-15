@@ -214,18 +214,21 @@ export async function addPromptQuery(storeId: number, query: string, brandTerm?:
 
 /** Pauses or resumes a question. History is kept either way. */
 export async function setPromptQueryActive(storeId: number, queryId: number, active: boolean): Promise<void> {
-  const result = await db
+  const updated = await db
     .update(promptQueries)
     .set({ active })
-    .where(and(eq(promptQueries.id, queryId), eq(promptQueries.storeId, storeId)));
-  if (!result) throw new ApiError(404, 'That question is not tracked for this store.', 'PROMPT_QUERY_NOT_FOUND');
+    .where(and(eq(promptQueries.id, queryId), eq(promptQueries.storeId, storeId)))
+    .returning({ id: promptQueries.id });
+  if (updated.length === 0) throw new ApiError(404, 'That question is not tracked for this store.', 'PROMPT_QUERY_NOT_FOUND');
 }
 
 /** Deletes a question and, by cascade, every observation recorded for it. */
 export async function deletePromptQuery(storeId: number, queryId: number): Promise<void> {
-  await db
+  const deleted = await db
     .delete(promptQueries)
-    .where(and(eq(promptQueries.id, queryId), eq(promptQueries.storeId, storeId)));
+    .where(and(eq(promptQueries.id, queryId), eq(promptQueries.storeId, storeId)))
+    .returning({ id: promptQueries.id });
+  if (deleted.length === 0) throw new ApiError(404, 'That question is not tracked for this store.', 'PROMPT_QUERY_NOT_FOUND');
 }
 
 /**

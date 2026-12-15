@@ -242,7 +242,8 @@ async function loadOrCreateState(storeId: number) {
   const [existing] = await db.select().from(onboardingState).where(eq(onboardingState.storeId, storeId)).limit(1);
   if (existing) return existing;
 
-  await db.insert(onboardingState).values({ storeId });
+  // Two first requests can both get here; the second's insert must not fail on the unique store_id.
+  await db.insert(onboardingState).values({ storeId }).onConflictDoNothing({ target: onboardingState.storeId });
   const [created] = await db.select().from(onboardingState).where(eq(onboardingState.storeId, storeId)).limit(1);
   if (!created) throw new ApiError(500, 'Could not start guided setup', 'ONBOARDING_STATE_UNAVAILABLE');
   return created;

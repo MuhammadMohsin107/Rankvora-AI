@@ -7,6 +7,7 @@ import { getCurrentStoreId } from './store.service.js';
 import { assertAuditOfConnectedShop, auditedShopOf, auditsOfShop, connectedShopOf, engineAuditsOf, isMeasuredAudit } from './audit.service.js';
 import { criticalFindingKey } from './notification.service.js';
 import { PILLAR_ORDER, pillarLabel, pillarRank, scoreStatus, severityRank, subPillarLabel } from '../lib/report-labels.js';
+import { csvCell } from '../lib/csv.js';
 import type { ReportAuditListQuery, ReportComparisonQuery, ReportExportQuery, ReportTrendQuery } from '../schemas/report.schema.js';
 
 /**
@@ -119,7 +120,7 @@ async function findReportAudit(storeId: number, auditId: number, connected: stri
   if (!audit) throw new ApiError(404, 'Report not found', 'REPORT_NOT_FOUND');
   const shop = auditedShopOf(audit);
   if (shop && connected && shop !== connected) {
-    throw new ApiError(404, `That analysis was of ${shop}, not ${connected}, the Shopify store connected now.`, 'AUDIT_STALE_STORE');
+    throw new ApiError(404, `That analysis was of a different Shopify store than the one connected now (${connected}).`, 'AUDIT_STALE_STORE');
   }
   return audit;
 }
@@ -462,8 +463,11 @@ export async function getReportComparison(userId: number, { currentId, previousI
 }
 
 export function escapeCsv(value: string | number | Date | null) {
-  const text = value instanceof Date ? value.toISOString() : String(value ?? '');
-  return /[",\n\r]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+  // csvCell also defuses a text cell a spreadsheet would run as a formula (=, +, -, @): the store name
+  // and page addresses come from outside.
+  // A plain signed number ("+15" for a score change) is read by a spreadsheet as a number, never as a formula.
+  if (typeof value === 'string' && /^[+-]?\d+(\.\d+)?$/.test(value)) return value;
+  return csvCell(value);
 }
 
 // ─── CSV export ───────────────────────────────────────────────────────

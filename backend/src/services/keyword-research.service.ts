@@ -10,7 +10,7 @@ import { connectionFor, contentClient, readStoreFacts } from './content-shopify.
 import { getGoogleConnection } from './google-oauth.service.js';
 import { precedingRange, rangeEndingWithLag } from './reporting-window.js';
 import { querySearchAnalytics, type SearchAnalyticsRow } from './search-console.service.js';
-import { readDocument, writeDocument } from './store-document.service.js';
+import { readDocument, updateDocument } from './store-document.service.js';
 
 /**
  * ─── Keyword research ────────────────────────────────────────────────
@@ -175,32 +175,43 @@ async function readTracked(storeId: number): Promise<{ items: TrackedKeyword[]; 
     readDocument<{ items?: TrackedKeyword[] }>(storeId, DOCUMENT_KEY),
     setupKeywords(storeId),
   ]);
-  const items = stored
-    ? (Array.isArray(stored.items) ? stored.items : [])
-    : setup.slice(0, MAX_TRACKED).map((keyword): TrackedKeyword => ({ keyword, addedAt: null, source: 'setup' }));
-  return { items, setup };
+  return { items: trackedItems(stored, setup), setup };
 }
 
+/** The stored list, or, until the merchant changes it, the target keywords they gave in setup. */
+function trackedItems(stored: { items?: TrackedKeyword[] } | null, setup: string[]): TrackedKeyword[] {
+  return stored
+    ? (Array.isArray(stored.items) ? stored.items : [])
+    : setup.slice(0, MAX_TRACKED).map((keyword): TrackedKeyword => ({ keyword, addedAt: null, source: 'setup' }));
+}
+
+/**
+ * The list is changed through updateDocument, so two keywords added (or one added and one removed) at
+ * the same moment both stay: each change is applied to the list as stored when it is written.
+ */
 export async function addTrackedKeywords(storeId: number, keywords: string[], source: KeywordSource): Promise<TrackedKeyword[]> {
-  const { items } = await readTracked(storeId);
-  const known = new Set(items.map((item) => item.keyword));
-  const added = [...new Set(keywords.map(normalizeKeyword))]
-    .filter((keyword) => keyword && keyword.length <= MAX_KEYWORD_LENGTH && !known.has(keyword));
-  if (added.length === 0) return items;
-  if (items.length + added.length > MAX_TRACKED) {
-    throw new ApiError(409, `You can track up to ${MAX_TRACKED} keywords. Remove one to add another.`, 'KEYWORD_LIMIT');
-  }
-  const addedAt = new Date().toISOString();
-  const next = [...items, ...added.map((keyword) => ({ keyword, addedAt, source }))];
-  await writeDocument(storeId, DOCUMENT_KEY, { items: next });
-  return next;
+  const setup = await setupKeywords(storeId);
+  return updateDocument<{ items?: TrackedKeyword[] }, TrackedKeyword[]>(storeId, DOCUMENT_KEY, (stored) => {
+    const items = trackedItems(stored, setup);
+    const known = new Set(items.map((item) => item.keyword));
+    const added = [...new Set(keywords.map(normalizeKeyword))]
+      .filter((keyword) => keyword && keyword.length <= MAX_KEYWORD_LENGTH && !known.has(keyword));
+    if (added.length === 0) return { write: null, result: items };
+    if (items.length + added.length > MAX_TRACKED) {
+      throw new ApiError(409, `You can track up to ${MAX_TRACKED} keywords. Remove one to add another.`, 'KEYWORD_LIMIT');
+    }
+    const addedAt = new Date().toISOString();
+    const next = [...items, ...added.map((keyword) => ({ keyword, addedAt, source }))];
+    return { write: { items: next }, result: next };
+  });
 }
 
 export async function removeTrackedKeyword(storeId: number, keyword: string): Promise<TrackedKeyword[]> {
-  const { items } = await readTracked(storeId);
-  const next = items.filter((item) => item.keyword !== normalizeKeyword(keyword));
-  await writeDocument(storeId, DOCUMENT_KEY, { items: next });
-  return next;
+  const setup = await setupKeywords(storeId);
+  return updateDocument<{ items?: TrackedKeyword[] }, TrackedKeyword[]>(storeId, DOCUMENT_KEY, (stored) => {
+    const next = trackedItems(stored, setup).filter((item) => item.keyword !== normalizeKeyword(keyword));
+    return { write: { items: next }, result: next };
+  });
 }
 
 // ─── Position over time ──────────────────────────────────────────────

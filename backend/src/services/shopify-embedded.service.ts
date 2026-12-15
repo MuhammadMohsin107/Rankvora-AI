@@ -48,13 +48,19 @@ export function connectionIsCurrent(connection: Connection, now = Date.now()): b
 /** The account that owns an installed shop, or null when the shop has not been opened here yet (or
  * was uninstalled). Run on every authenticated request, so it is a single read. */
 export async function findInstalledOwner(shop: string): Promise<number | null> {
+  return (await findInstalledOwnerStore(shop))?.ownerId ?? null;
+}
+
+/** The same lookup, with the store the shop is connected to as well: the one a request signed by that
+ * shop's ID token is about, which is not always the account's first store. */
+export async function findInstalledOwnerStore(shop: string): Promise<{ ownerId: number; storeId: number } | null> {
   const [row] = await db
-    .select({ ownerId: stores.ownerId })
+    .select({ ownerId: stores.ownerId, storeId: stores.id })
     .from(shopifyConnections)
     .innerJoin(stores, eq(stores.id, shopifyConnections.storeId))
     .where(and(eq(shopifyConnections.shopDomain, shop), isNull(shopifyConnections.uninstalledAt)))
     .limit(1);
-  return row?.ownerId ?? null;
+  return row ?? null;
 }
 
 /**

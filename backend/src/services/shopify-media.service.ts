@@ -287,6 +287,9 @@ export class MediaUploadError extends Error {
 const userErrorText = (errors: Array<{ message?: string | null }> | null | undefined) =>
   (errors ?? []).map((error) => error?.message).filter(Boolean).join('; ').slice(0, 500);
 
+/** Longest a staged upload to Shopify's storage may take before it is abandoned (a stalled connection must not hold the request). */
+const STAGED_UPLOAD_TIMEOUT_MS = 60_000;
+
 /**
  * Puts the bytes in Shopify's staging storage and returns the `resourceUrl` an attach takes as its
  * `originalSource`. Nothing is attached to any product yet.
@@ -298,7 +301,7 @@ const userErrorText = (errors: Array<{ message?: string | null }> | null | undef
 export async function stageImage(
   client: ShopifyClient,
   file: { bytes: Buffer; mimeType: string; filename: string },
-  uploadFetch: FetchLike = (url, init) => fetch(url, init),
+  uploadFetch: FetchLike = (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(STAGED_UPLOAD_TIMEOUT_MS) }),
 ): Promise<{ resourceUrl: string }> {
   const data = await client.graphql<StagedUploadResponse>(STAGED_UPLOAD_MUTATION, {
     input: [{

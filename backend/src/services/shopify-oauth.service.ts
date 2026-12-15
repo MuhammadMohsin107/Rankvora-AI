@@ -304,7 +304,17 @@ export async function getValidAccessToken(connection: ShopifyConnection): Promis
   return tokens.accessToken;
 }
 
-async function markReauthRequired(connection: ShopifyConnection) {
+/** The same, for a caller that only knows the store: Shopify refused the stored token (a 401) mid-request. */
+export async function markShopifyTokenRejected(storeId: number) {
+  const [connection] = await db
+    .select()
+    .from(shopifyConnections)
+    .where(and(eq(shopifyConnections.storeId, storeId), isNull(shopifyConnections.uninstalledAt)))
+    .limit(1);
+  if (connection) await markReauthRequired(connection);
+}
+
+export async function markReauthRequired(connection: ShopifyConnection) {
   // Record that the stored tokens are dead, not only that the merchant should be told. Embedded, the
   // way back is not a Reconnect button (there is none) but the next time the app is opened: the
   // ID token that open carries is exchanged for fresh tokens — and openEmbeddedSession only does
@@ -335,6 +345,9 @@ async function markReauthRequired(connection: ShopifyConnection) {
   });
 }
 
+/** How far Shopify's signed callback `timestamp` may be from now, in either direction. */
+const CALLBACK_MAX_AGE_MS = 10 * 60 * 1000;
+
 export async function handleShopifyCallback(query: Record<string, unknown>): Promise<{ shopDomain: string; storeId: number }> {
   requireConfigured();
 
@@ -351,6 +364,14 @@ export async function handleShopifyCallback(query: Record<string, unknown>): Pro
     throw new ApiError(401, 'Invalid or expired OAuth state', 'SHOPIFY_STATE_INVALID');
   }
   if (statePayload.shop !== shop) throw new ApiError(401, 'OAuth state does not match shop', 'SHOPIFY_STATE_MISMATCH');
+
+  // `timestamp` is signed by Shopify (it is in the HMAC) and is when it sent the merchant back. Without
+  // this, a captured callback URL stays HMAC-valid forever; the one-time code and the 10-minute state
+  // bound a replay, and this bounds it to the same few minutes on its own.
+  const timestampSeconds = Number(query.timestamp);
+  if (!Number.isFinite(timestampSeconds) || Math.abs(Date.now() - timestampSeconds * 1000) > CALLBACK_MAX_AGE_MS) {
+    throw new ApiError(401, 'The Shopify callback is too old — start the connection again', 'SHOPIFY_CALLBACK_STALE');
+  }
 
   /**
    * ─── Which store row this install lands on ───────────────────────────
@@ -479,6 +500,9 @@ export async function handleShopifyCallback(query: Record<string, unknown>): Pro
         // than existingConnection, because a released claim leaves the latter pointing at a row
         // that has just been deleted.
         uninstalledAt: null,
+        // A reinstall is a new install: a late app/uninstalled delivery triggered before this moment
+        // is compared against it and ignored (handleAppUninstalled).
+        ...(connectionToReuse.uninstalledAt ? { installedAt: new Date() } : {}),
         // The previous read belongs to wherever this row used to live; it is re-established by
         // the next sync rather than carried across.
         lastSyncSummary: null,

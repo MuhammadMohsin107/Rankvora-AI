@@ -22,6 +22,14 @@ import { automationConsentFor, writeIsPermitted } from './onboarding.service.js'
 import { judgeProtectedPath, protectedPathsFor, readResourcePath } from './protected-paths.service.js';
 import { fieldTargetKey, readFieldValues } from './fix-values.service.js';
 import { describeError } from '../lib/logger.js';
+import { markShopifyTokenRejected } from './shopify-oauth.service.js';
+import { throwShopifyError } from '../lib/shopify-errors.js';
+
+/** One write's result. `code` is set when Shopify itself failed (not when it rejected this one value). */
+type WriteOutcome = { ok: true } | { ok: false; detail: string; code?: StoreDataError['code']; retryable?: boolean };
+
+/** Consecutive rows that each exhausted Shopify's retry ladder before the batch stops asking. */
+const MAX_CONSECUTIVE_OUTAGES = 2;
 
 /**
  * ─── Applying an approved fix to the merchant's store ────────────────
@@ -243,7 +251,7 @@ export async function restoreField(
   resourceId: string,
   field: FixableField,
   previous: string,
-): Promise<{ ok: true } | { ok: false; detail: string }> {
+): Promise<WriteOutcome> {
   const key = METAFIELD_KEY[field];
   if (previous === '' && key && (resourceType === 'page' || resourceType === 'article')) {
     return runMutation(client, {
@@ -271,7 +279,7 @@ async function writeField(
   resourceId: string,
   field: FixableField,
   value: string,
-): Promise<{ ok: true } | { ok: false; detail: string }> {
+): Promise<WriteOutcome> {
   // ── Image alt text ──────────────────────────────────────────────
   // Its own mutation, its own pair of ids, and its own error field. Handled before the SEO map
   // because none of that shape is shared with the four page-like resources below.
@@ -332,7 +340,7 @@ async function writeField(
 async function runMutation(
   client: ShopifyClient,
   plan: { query: string; variables: Record<string, unknown>; root: string; errorKey: 'userErrors' | 'mediaUserErrors' },
-): Promise<{ ok: true } | { ok: false; detail: string }> {
+): Promise<WriteOutcome> {
   try {
     const data = await client.graphql<Record<string, Record<string, UserError[] | undefined> | undefined>>(
       plan.query,
@@ -346,7 +354,7 @@ async function runMutation(
     }
     return { ok: true };
   } catch (error) {
-    if (error instanceof StoreDataError) return { ok: false, detail: error.message };
+    if (error instanceof StoreDataError) return { ok: false, detail: error.message, code: error.code, retryable: error.retryable };
     // The transport's message only — never the request body, which carries the access token.
     return { ok: false, detail: error instanceof Error ? error.message.slice(0, 500) : 'Unknown transport error' };
   }
@@ -420,6 +428,9 @@ export async function applyApprovedProposals(
   let held = new Map<string, string>();
   // The rule each finding's values are judged by, read once per finding in this request.
   const fieldRules = new Map<number, FieldRule>();
+  // Rows in a row that failed because Shopify itself was unreachable (not because it rejected the value).
+  let outageStreak = 0;
+  let outageDetail = '';
 
   for (const row of rows) {
     const field = row.field as FixableField;
@@ -490,6 +501,7 @@ export async function applyApprovedProposals(
       // keep what the analysis recorded, and are marked as such by the missing statusDetail.
       held = await readFieldValues(client, rows).catch((error: unknown) => {
         console.warn(`[scorelo-fix] could not read the fields before saving (store ${storeId}): ${describeError(error)}`);
+        if (error instanceof StoreDataError && error.code === 'API_UNAVAILABLE' && error.retryable) outageStreak = 1;
         return new Map<string, string>();
       });
     }
@@ -509,7 +521,27 @@ export async function applyApprovedProposals(
       }
     }
 
+    // The circuit is open: Shopify has not answered for the last rows, so this one is not tried (and not
+    // marked failed). It stays as it was, and a later apply picks it up without a new approval.
+    if (outageStreak >= MAX_CONSECUTIVE_OUTAGES) {
+      results.push({ proposalId: row.id, resourceRef: ref(row), status: 'skipped', detail: outageDetail || 'Shopify is not responding. Try again shortly.' });
+      continue;
+    }
+
     const outcome = await writeField(client, row.resourceType, row.resourceId, field, check.value);
+
+    // A failure that belongs to the whole connection, not to this value, ends the batch: every remaining
+    // row would meet the same answer, and marking them failed would blame the merchant's fixes for it.
+    if (!outcome.ok && (outcome.code === 'TOKEN_REVOKED' || outcome.code === 'MISSING_SCOPES' || outcome.code === 'RATE_LIMITED')) {
+      if (outcome.code === 'TOKEN_REVOKED') await markShopifyTokenRejected(storeId);
+      throwShopifyError(new StoreDataError(outcome.code, outcome.detail, false));
+    }
+    if (!outcome.ok && outcome.code === 'API_UNAVAILABLE' && outcome.retryable) {
+      outageStreak += 1;
+      outageDetail = 'Shopify is not responding. Try again shortly.';
+    } else {
+      outageStreak = 0;
+    }
 
     if (outcome.ok) {
       // `proposedValue` is overwritten with what was ACTUALLY written, so the row is a record of

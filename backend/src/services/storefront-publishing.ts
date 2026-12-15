@@ -3,7 +3,7 @@ import { db } from '../db/client.js';
 import { shopifyConnections, stores } from '../db/schema.js';
 import { env } from '../config/env.js';
 import { ApiError } from '../middleware/error.js';
-import { checkAddress } from '../link-scan/network-guard.js';
+import { mayRequest } from '../link-scan/network-guard.js';
 import { resolveShopifyClient } from '../audit-engine/store-data/index.js';
 import { fetchShopIdentity } from '../audit-engine/store-data/shopify.queries.js';
 import { extractSitemapEntries, isSitemapIndex } from '../audit-engine/storefront/html-parser.js';
@@ -74,7 +74,8 @@ export async function resolveStorefront(storeId: number): Promise<Storefront> {
   if (!url) {
     throw new ApiError(409, 'This store has no storefront address saved, so nothing can be requested from it.', 'STORE_URL_MISSING');
   }
-  const verdict = checkAddress(url.origin);
+  // mayRequest, not checkAddress: a name the store's DNS points at a private address is refused too.
+  const verdict = await mayRequest(url.origin);
   if (!verdict.ok) {
     throw new ApiError(409, `The storefront address ${url.origin} cannot be requested: ${verdict.why}.`, 'STORE_URL_INVALID');
   }
@@ -148,7 +149,7 @@ export async function fetchPublic(url: string, options: PublicRequest = {}): Pro
   });
 
   for (let hop = 0; hop <= maxRedirects; hop += 1) {
-    const verdict = checkAddress(current);
+    const verdict = await mayRequest(current);
     if (!verdict.ok) return noAnswer(`it was not requested: ${verdict.why}`);
 
     try {

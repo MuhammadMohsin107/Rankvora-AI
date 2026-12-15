@@ -20,10 +20,29 @@ export function notFound(_req: Request, res: Response) {
   res.status(404).json({ error: 'Not found' });
 }
 
+/**
+ * Errors raised by Express itself (body-parser's 400 for malformed JSON and 413 for an oversized
+ * body, the router's 400 for a path that is not valid percent-encoding) already carry the 4xx the
+ * caller earned in `status`/`statusCode`. Only that range is honoured: anything else stays a 5xx.
+ */
+function clientErrorStatus(err: unknown): number | undefined {
+  if (typeof err !== 'object' || err === null) return undefined;
+  const { status, statusCode } = err as { status?: unknown; statusCode?: unknown };
+  const value = typeof status === 'number' ? status : statusCode;
+  return typeof value === 'number' && Number.isInteger(value) && value >= 400 && value < 500 ? value : undefined;
+}
+
+/** A fixed, safe sentence for those errors: the parser's own text can quote part of the request. */
+function clientErrorBody(status: number, err: unknown): { error: string; code: string } {
+  if (status === 413) return { error: 'Request body too large', code: 'PAYLOAD_TOO_LARGE' };
+  if ((err as { type?: unknown }).type === 'entity.parse.failed') return { error: 'Invalid JSON', code: 'BAD_REQUEST' };
+  return { error: 'Bad request', code: 'BAD_REQUEST' };
+}
+
 /** 4xx means the caller asked for something we legitimately refused; 5xx means we broke. */
 function statusCodeOf(err: unknown): number {
   if (err instanceof RequestValidationError || err instanceof ApiError) return err.statusCode;
-  return 500;
+  return clientErrorStatus(err) ?? 500;
 }
 
 /**
@@ -67,6 +86,12 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
 
   if (err instanceof ApiError) {
     res.status(err.statusCode).json({ error: err.message, code: err.code });
+    return;
+  }
+
+  const clientStatus = clientErrorStatus(err);
+  if (clientStatus !== undefined) {
+    res.status(clientStatus).json(clientErrorBody(clientStatus, err));
     return;
   }
 

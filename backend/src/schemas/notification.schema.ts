@@ -1,8 +1,8 @@
 import { z } from 'zod';
-import { storeIdQueryShape } from './common.schema.js';
+import { storeIdQueryShape, strictNumber } from './common.schema.js';
 
 export const notificationIdSchema = z.object({
-  id: z.coerce.number().int().positive(),
+  id: strictNumber(z.number().int().positive()),
 });
 
 /**
@@ -22,7 +22,7 @@ export const NOTIFICATION_CATEGORIES = ['analysis', 'critical', 'score', 'weekly
 export type NotificationCategory = (typeof NOTIFICATION_CATEGORIES)[number];
 
 export const notificationListQuerySchema = z.object({
-  limit: z.coerce.number().int().min(1).max(NOTIFICATION_LIST_MAX).default(30),
+  limit: strictNumber(z.number().int().min(1).max(NOTIFICATION_LIST_MAX)).default(30),
   category: z.enum(NOTIFICATION_CATEGORIES).optional(),
   // 'true' / 'false' as text: z.coerce.boolean() would read "false" as true.
   unread: z.enum(['true', 'false']).optional(),

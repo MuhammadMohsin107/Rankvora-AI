@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { storeIdQueryShape } from './common.schema.js';
+import { storeIdQueryShape, strictNumber } from './common.schema.js';
 
 /**
  * Request shapes for the AI Discovery settings API.
@@ -39,7 +39,7 @@ export const updatePromptQuerySchema = z
   .strict();
 
 export const promptQueryParamsSchema = z
-  .object({ id: z.coerce.number().int().positive() })
+  .object({ id: strictNumber(z.number().int().positive()) })
   .strict();
 
 /**
@@ -70,6 +70,6 @@ export const productFieldsQuerySchema = z
 
 /** Days windows are clamped in the services too; this keeps a nonsense value from reaching them. */
 export const daysQuerySchema = z
-  .object({ ...storeIdQueryShape, days: z.coerce.number().int().min(1).max(365).optional() })
+  .object({ ...storeIdQueryShape, days: strictNumber(z.number().int().min(1).max(365)).optional() })
   .strict();
 

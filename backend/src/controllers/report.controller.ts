@@ -26,7 +26,7 @@ export async function getAudit(req: Request, res: Response) {
 }
 
 export async function exportReport(req: Request, res: Response) {
-  const { csv, filename } = await getReportCsv(requireUserId(req), req.query as never);
+  const { csv, filename } = await getReportCsv(requireUserId(req), { ...(req.query as object), storeId: optionalStoreId(req) } as never);
   res
     .type('text/csv; charset=utf-8')
     // The server names its own file — store slug plus the audit's date — so two exports from

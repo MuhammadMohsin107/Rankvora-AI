@@ -21,6 +21,7 @@ import { getPromptHistory } from '../services/prompt-history.service.js';
 import { getProductAiReadiness } from '../services/product-ai-readiness.service.js';
 import { listProductFields } from '../services/product-fields.service.js';
 import { ApiError } from '../middleware/error.js';
+import { throwShopifyError } from '../lib/shopify-errors.js';
 import { mayRequest } from '../link-scan/network-guard.js';
 
 /**
@@ -178,7 +179,7 @@ export async function getPromptTrend(req: Request, res: Response) {
  */
 export async function getProductReadiness(req: Request, res: Response) {
   const storeId = await getCurrentStoreId(requireUserId(req), optionalStoreId(req));
-  res.json({ data: await getProductAiReadiness(storeId) });
+  res.json({ data: await getProductAiReadiness(storeId).catch(throwShopifyError) });
 }
 
 /** Published products with the shopping details each one lacks, a group at a time. */

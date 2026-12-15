@@ -7,8 +7,12 @@ export function requireUserId(req: Request): number {
   return req.user.id;
 }
 
-/** Optional `?storeId=` query param — lets a multi-store user target a specific store. */
+/**
+ * The store a request is about: the `?storeId=` it names (a multi-store user targeting one of their
+ * own, still checked against their ownership by getCurrentStoreId), else the store the caller's
+ * Shopify ID token was issued for. Undefined only for a caller with no such token (MOCK_AUTH).
+ */
 export function optionalStoreId(req: Request): number | undefined {
   const raw = (req.query as { storeId?: unknown }).storeId;
-  return typeof raw === 'number' ? raw : undefined;
+  return typeof raw === 'number' ? raw : req.user?.storeId;
 }

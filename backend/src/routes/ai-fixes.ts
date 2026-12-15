@@ -3,7 +3,7 @@ import { getFixHistory, postAiFixDecision, postAiFixDecisions, postAiFixPlanBulk
 import { asyncHandler } from '../middleware/asyncHandler.js';
 import { authenticate } from '../middleware/authenticate.js';
 import { validateRequest } from '../middleware/validateRequest.js';
-import { rateLimit } from '../middleware/rateLimit.js';
+import { perUserKey, rateLimit } from '../middleware/rateLimit.js';
 import {
   applyFixProposalsSchema,
   bulkDecideFixProposalsSchema,
@@ -24,7 +24,13 @@ export const aiFixesRouter = Router();
 aiFixesRouter.use(authenticate);
 
 // Plan across several selected findings — the bulk Fix Center entry point.
-aiFixesRouter.post('/plan', validateRequest({ query: storeIdQuerySchema, body: bulkPlanAiFixesSchema }), asyncHandler(postAiFixPlanBulk));
+// Each call plans up to 25 findings, one paid model request each, so it is limited per account.
+aiFixesRouter.post(
+  '/plan',
+  rateLimit({ name: 'ai-fixes:plan', windowMs: 60 * 60 * 1000, max: 20, keyFor: perUserKey, message: 'Too many fix-planning requests. Please try again later.' }),
+  validateRequest({ query: storeIdQuerySchema, body: bulkPlanAiFixesSchema }),
+  asyncHandler(postAiFixPlanBulk),
+);
 
 // Writes approved proposals to the merchant's live Shopify store, then queues a re-audit.
 //
@@ -36,7 +42,7 @@ aiFixesRouter.post('/plan', validateRequest({ query: storeIdQuerySchema, body: b
 // Twenty per fifteen minutes is far more than a person clicking Apply, and far less than a loop.
 aiFixesRouter.post(
   '/apply',
-  rateLimit({ name: 'ai-fixes:apply', windowMs: 15 * 60 * 1000, max: 20, message: 'Too many apply requests. Please wait a few minutes and try again.' }),
+  rateLimit({ name: 'ai-fixes:apply', windowMs: 15 * 60 * 1000, max: 20, keyFor: perUserKey, message: 'Too many apply requests. Please wait a few minutes and try again.' }),
   validateRequest({ query: storeIdQuerySchema, body: applyFixProposalsSchema }),
   asyncHandler(postApplyFixes),
 );
@@ -51,7 +57,7 @@ aiFixesRouter.get('/history', validateRequest({ query: fixHistoryQuerySchema }),
 // Undo writes to the live store too, one item at a time, so it has its own, wider allowance.
 aiFixesRouter.post(
   '/:id/revert',
-  rateLimit({ name: 'ai-fixes:revert', windowMs: 15 * 60 * 1000, max: 60, message: 'Too many undo requests. Please wait a few minutes and try again.' }),
+  rateLimit({ name: 'ai-fixes:revert', windowMs: 15 * 60 * 1000, max: 60, keyFor: perUserKey, message: 'Too many undo requests. Please wait a few minutes and try again.' }),
   validateRequest({ params: fixProposalIdParamSchema, query: storeIdQuerySchema }),
   asyncHandler(postRevertFix),
 );

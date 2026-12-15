@@ -2,7 +2,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { shopifyConnections, stores, users } from '../db/schema.js';
 import { fetchShopIdentity } from '../audit-engine/store-data/shopify.queries.js';
-import { resolveShopifyClient } from '../audit-engine/store-data/index.js';
+import { resolveShopifyClient, StoreDataError } from '../audit-engine/store-data/index.js';
 import { INDUSTRY_OPTIONS } from './onboarding-signals.js';
 import { findCurrentStore } from './store.service.js';
 import { ApiError } from '../middleware/error.js';
@@ -206,6 +206,21 @@ export async function applyShopifyFacts(storeId: number, facts: ShopifyStoreFact
   return updates;
 }
 
+function describeRefreshFailure(error: StoreDataError): string {
+  switch (error.code) {
+    case 'NOT_CONNECTED':
+      return 'No connected Shopify store.';
+    case 'TOKEN_REVOKED':
+      return 'Shopify authorization failed. Please reconnect your store.';
+    case 'MISSING_SCOPES':
+      return 'Additional Shopify permissions are required. Reconnect your store to grant them.';
+    case 'RATE_LIMITED':
+      return 'Shopify rate-limited the request. Try again in a few minutes.';
+    default:
+      return "Shopify is temporarily unavailable. We couldn't read your store details.";
+  }
+}
+
 /**
  * Reads the connected shop now and applies it — the "Refresh from Shopify" button.
  *
@@ -222,7 +237,15 @@ export async function refreshStoreProfile(userId: number, storeId?: number) {
   if (!connection) {
     throw new ApiError(400, 'Connect your Shopify store first — these details are read from it.', 'STORE_NOT_CONNECTED');
   }
-  const identity = await fetchShopIdentity(await resolveShopifyClient(store.id));
+  let identity: Awaited<ReturnType<typeof fetchShopIdentity>>;
+  try {
+    identity = await fetchShopIdentity(await resolveShopifyClient(store.id));
+  } catch (error) {
+    // The same condition POST /api/shopify/sync answers with a 502: Shopify refused or did not answer.
+    // Merchant-readable wording only — the raw error describes our request, not something to act on.
+    if (error instanceof StoreDataError) throw new ApiError(502, describeRefreshFailure(error), 'SHOPIFY_REFRESH_FAILED');
+    throw error;
+  }
   await applyShopifyFacts(store.id, factsFromShop({
     shopDomain: connection.shopDomain,
     name: identity.name,

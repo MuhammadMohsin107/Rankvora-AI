@@ -5,6 +5,8 @@ import { env, googleConfigured } from '../config/env.js';
 import { ApiError } from '../middleware/error.js';
 import { decryptToken, encryptToken } from '../lib/crypto.js';
 import { signGoogleState, verifyGoogleState, type GoogleReturnTo } from '../lib/jwt.js';
+import { claimDocument } from './store-document.service.js';
+import { getCurrentStoreId } from './store.service.js';
 
 /**
  * ─── Google Search Console · OAuth ───────────────────────────────────
@@ -132,6 +134,10 @@ interface TokenResponse {
   error_description?: string;
 }
 
+/** Longest any one Google request may take; a Google endpoint that stops answering must not hold the merchant's request. */
+export const GOOGLE_REQUEST_TIMEOUT_MS = 20_000;
+const GOOGLE_UNAVAILABLE = 'GOOGLE_UNAVAILABLE';
+
 /**
  * Posts to Google's token endpoint and returns the parsed body.
  *
@@ -140,11 +146,25 @@ interface TokenResponse {
  * ends up storing the string "invalid_grant" as somebody's credential.
  */
 async function postToken(body: Record<string, string>): Promise<TokenResponse> {
-  const response = await fetch(TOKEN_ENDPOINT, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams(body).toString(),
-  });
+  let response: Response;
+  try {
+    response = await fetch(TOKEN_ENDPOINT, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams(body).toString(),
+      signal: AbortSignal.timeout(GOOGLE_REQUEST_TIMEOUT_MS),
+    });
+  } catch (error) {
+    // A dropped connection or a timeout says nothing about the grant. The error text is the transport's own.
+    console.error(`[scorelo-google] token request did not complete: ${error instanceof Error ? error.message : 'network error'}`);
+    throw new ApiError(502, 'Google could not be reached. Try again shortly.', GOOGLE_UNAVAILABLE);
+  }
+
+  // Google being down (or throttling) is not a verdict on the grant either.
+  if (response.status >= 500 || response.status === 429) {
+    console.error(`[scorelo-google] token request failed: HTTP ${response.status}`);
+    throw new ApiError(502, 'Google could not be reached. Try again shortly.', GOOGLE_UNAVAILABLE);
+  }
 
   const payload = (await response.json().catch(() => ({}))) as TokenResponse;
 
@@ -164,6 +184,7 @@ async function fetchAccountEmail(accessToken: string): Promise<string | null> {
   try {
     const response = await fetch('https://www.googleapis.com/oauth2/v2/userinfo', {
       headers: { Authorization: `Bearer ${accessToken}` },
+      signal: AbortSignal.timeout(GOOGLE_REQUEST_TIMEOUT_MS),
     });
     if (!response.ok) return null;
     const body = (await response.json()) as { email?: string };
@@ -173,6 +194,9 @@ async function fetchAccountEmail(accessToken: string): Promise<string | null> {
     return null;
   }
 }
+
+/** Longer than the 10 minutes a state is valid for (lib/jwt.ts signGoogleState). */
+const STATE_CLAIM_MS = 15 * 60 * 1000;
 
 /**
  * Completes the OAuth round trip and stores the connection.
@@ -199,6 +223,19 @@ export async function handleGoogleCallback(query: Record<string, unknown>): Prom
   try {
     payload = verifyGoogleState(state);
   } catch {
+    throw new ApiError(401, 'This connection link has expired. Please try again.', 'GOOGLE_STATE_INVALID');
+  }
+
+  // The state is signed by this server, but the store it names must still belong to the account it names
+  // (the same second lock the Shopify callback applies). A mismatch is a 404, as for any foreign store.
+  await getCurrentStoreId(payload.sub, payload.storeId);
+
+  // Each state is accepted once. Google's callback carries no signature of its own, so a callback URL
+  // that leaks (browser history, a referer) must not be usable again while the state is still valid.
+  // The claim lasts a little longer than the state does, so by the time it could be claimed again the
+  // state has expired. A state with no id predates this check (only a link started before it shipped, or
+  // one signed with the server's own secret, lacks one), and is let through as it always was.
+  if (payload.jti && !(await claimDocument(payload.storeId, `google-state:${payload.jti}`, STATE_CLAIM_MS))) {
     throw new ApiError(401, 'This connection link has expired. Please try again.', 'GOOGLE_STATE_INVALID');
   }
 
@@ -431,7 +468,9 @@ export async function getValidGoogleAccessToken(connection: GoogleConnection): P
       client_secret: clientSecret,
       refresh_token: decryptToken(connection.refreshTokenEncrypted),
     });
-  } catch {
+  } catch (error) {
+    // Only a refusal from Google is a dead grant. An outage or a dropped connection changes nothing.
+    if (error instanceof ApiError && error.code === GOOGLE_UNAVAILABLE) throw error;
     await markNeedsAttention(connection.storeId, 'Google refused to renew access. Reconnect Google Search Console.');
     throw new ApiError(401, 'Reconnect Google Search Console to continue.', 'GOOGLE_RECONNECT_REQUIRED');
   }

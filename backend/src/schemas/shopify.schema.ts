@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { storeIdQueryShape } from './common.schema.js';
 
 const shopDomainSchema = z
   .string()
@@ -8,6 +9,9 @@ const shopDomainSchema = z
 
 export const installQuerySchema = z.object({
   shop: shopDomainSchema,
+  // Which store the connection is for, like status/sync/disconnect: resolved (and ownership-checked)
+  // by the handler and signed into the OAuth state.
+  ...storeIdQueryShape,
 }).strict();
 
 // What a visitor types on the bare site. Deliberately loose: parseShopHandle (lib/shopify-shop.ts)

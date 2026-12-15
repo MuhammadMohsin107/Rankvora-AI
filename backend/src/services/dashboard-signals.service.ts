@@ -7,6 +7,7 @@ import { describeError } from '../lib/logger.js';
 import { ApiError } from '../middleware/error.js';
 import { getAiReferralPerformance } from './ai-referrals.service.js';
 import { latestAuditCondition } from './finding.service.js';
+import { proposalsOfConnectedShop } from './shop-scope.js';
 import { getPageSpeedStatus, type PageSpeedReport } from './pagespeed.service.js';
 import { getPromptHistory, type PromptHistory } from './prompt-history.service.js';
 import { getSearchConsoleClicks, getSearchConsoleDailyClicks } from './search-console.service.js';
@@ -344,6 +345,7 @@ async function fixActivityFor(storeId: number): Promise<Signal<FixActivitySignal
     .where(and(
       eq(aiFixProposals.storeId, storeId),
       eq(aiFixProposals.status, status),
+      proposalsOfConnectedShop(storeId),
       ...(status === 'proposed' ? [latestAuditCondition(storeId), inArray(findings.status, ['open', 'reviewed'])] : []),
     ))
     .groupBy(findings.id)

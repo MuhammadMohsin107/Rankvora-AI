@@ -8,6 +8,7 @@ import { NOTIFICATION_LINKS, createNotification } from './notification.service.j
 import { resolveStoreDataProvider, StoreDataError } from '../audit-engine/store-data/index.js';
 import { applyShopifyFacts, factsFromShop } from './store-profile.service.js';
 import { describeError } from '../lib/logger.js';
+import { markReauthRequired } from './shopify-oauth.service.js';
 
 /**
  * Connection lifecycle states the UI renders directly. `connecting` and `syncing` are transient
@@ -213,6 +214,19 @@ export async function syncShopifyStore(userId: number, storeId?: number): Promis
       link: NOTIFICATION_LINKS.integrations,
       dedupeMinutes: 60,
     });
+
+    // Shopify itself refused the token: record it where the Integrations list reads it (as the refresh path
+    // does) and answer as every other Shopify route does, so the screen can act on the code.
+    if (error instanceof StoreDataError && error.code === 'TOKEN_REVOKED') {
+      await markReauthRequired(connection);
+      throw new ApiError(409, message, 'SHOPIFY_RECONNECT_REQUIRED');
+    }
+
+    // A missing scope is also fixed by reconnecting (the grant is re-requested), and every other Shopify route
+    // answers it the same way. The token itself is still good, so nothing is marked as needing re-auth.
+    if (error instanceof StoreDataError && error.code === 'MISSING_SCOPES') {
+      throw new ApiError(409, message, 'SHOPIFY_RECONNECT_REQUIRED');
+    }
 
     throw new ApiError(502, message, 'SHOPIFY_SYNC_FAILED');
   }

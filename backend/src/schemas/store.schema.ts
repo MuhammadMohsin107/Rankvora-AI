@@ -29,6 +29,6 @@ export const updateStoreSchema = z.object({
   includeBlog: z.boolean().optional(),
   includeCollections: z.boolean().optional(),
   respectRobots: z.boolean().optional(),
-}).strict();
+}).strict().refine((value) => Object.keys(value).length > 0, 'Send at least one field to change.');
 
 export type UpdateStoreInput = z.infer<typeof updateStoreSchema>;

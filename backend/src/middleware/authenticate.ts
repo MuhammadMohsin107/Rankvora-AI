@@ -1,10 +1,16 @@
 import type { NextFunction, Request, Response } from 'express';
 import { env } from '../config/env.js';
 import { looksLikeShopifyIdToken, ShopifyIdTokenError, verifyShopifyIdToken } from '../lib/shopify-id-token.js';
-import { findInstalledOwner } from '../services/shopify-embedded.service.js';
+import { findInstalledOwnerStore } from '../services/shopify-embedded.service.js';
 
 export interface AuthenticatedUser {
   id: number;
+  /**
+   * The store the verified ID token's shop is connected to. A request is served from it unless it names
+   * another store the account owns (`?storeId=`); without it an account holding two shops would answer
+   * a token for the second from the first. Unset under MOCK_AUTH.
+   */
+  storeId?: number;
 }
 
 /**
@@ -48,15 +54,16 @@ export function authenticate(req: Request, res: Response, next: NextFunction) {
 async function authenticateShopifyIdToken(req: Request, res: Response, next: NextFunction, token: string) {
   try {
     const { shop } = verifyShopifyIdToken(token);
-    const ownerId = await findInstalledOwner(shop);
-    if (ownerId === null) {
+    const installed = await findInstalledOwnerStore(shop);
+    if (installed === null) {
       // The token is fine; this shop just has not been opened here (or was uninstalled). The page
       // answers by opening a session (POST /api/auth/shopify/embedded) and trying again, so this is
       // not marked retryable — repeating the request with a new token would change nothing.
       res.status(401).json({ error: 'This store has not opened Rankvora AI yet', code: 'SHOPIFY_NOT_INSTALLED' });
       return;
     }
-    req.user = { id: ownerId };
+    req.user = { id: installed.ownerId, storeId: installed.storeId };
+    req.shop = shop;
     next();
   } catch (error) {
     if (error instanceof ShopifyIdTokenError) {

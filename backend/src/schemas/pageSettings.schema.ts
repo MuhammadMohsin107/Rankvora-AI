@@ -1,9 +1,20 @@
 
 import { z } from 'zod';
 
+/**
+ * Rows with a typed route of their own, which validates what it stores (services/altText.service.ts
+ * ALT_TEXT_SETTINGS_SLUG). The generic route accepts any JSON object, so it must not reach them.
+ */
+const TYPED_SETTINGS_SLUGS = new Set(['image-alt-text.template']);
+
 export const pageSettingsSlugSchema = z.object({
   // `sys:` names are written by the server only (services/store-document.service.ts).
-  slug: z.string().trim().min(1).max(200).refine((slug) => !slug.toLowerCase().startsWith('sys:'), 'This name is reserved'),
+  // The names the screens use are lower-case words joined by dashes; a name is a database key, so no
+  // whitespace or control characters.
+  slug: z.string().trim().min(1).max(200).regex(/^[a-z0-9][a-z0-9._:-]*$/i, 'Invalid name').refine(
+    (slug) => !slug.toLowerCase().startsWith('sys:') && !TYPED_SETTINGS_SLUGS.has(slug.toLowerCase()),
+    'This name is reserved',
+  ),
 });
 
 /**

@@ -2,6 +2,7 @@ import { and, asc, eq } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { schemaTemplates } from '../db/schema.js';
 import { ApiError } from '../middleware/error.js';
+import { throwShopifyError } from '../lib/shopify-errors.js';
 import { getCurrentStoreId } from './store.service.js';
 import { resolveStoreDataProvider } from '../audit-engine/store-data/index.js';
 import { ShopifyStoreDataProvider } from '../audit-engine/store-data/shopify.provider.js';
@@ -204,7 +205,8 @@ export async function previewSchemaTemplate(
     ? { type, context, enabled: draft.enabled, properties: draft.properties as Record<string, ValueSource> }
     : await getSchemaTemplate(userId, type, context, storeId);
 
-  const resolutionContext = await buildPreviewContext(resolvedStoreId, context);
+  // A Shopify read failure is answered like every other Shopify-backed route (409 reconnect, 429, 502), not a 500.
+  const resolutionContext = await buildPreviewContext(resolvedStoreId, context).catch(throwShopifyError);
   if (!resolutionContext) {
     throw new ApiError(
       400,

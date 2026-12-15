@@ -1,4 +1,4 @@
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { SQLiteInsertValue } from 'drizzle-orm/sqlite-core';
 import { db } from '../db/client.js';
 import { groupForD1 } from '../db/limits.js';
@@ -327,7 +327,18 @@ export async function runAuditJob(jobId: number, deps: RunnerDeps = {}): Promise
   let speed: PageSpeedRefresh | undefined;
 
   try {
-    await db.update(jobs).set({ status: 'running', startedAt: new Date(), progress: 0, stage: 'Starting' }).where(eq(jobs.id, jobId));
+    // Claim the job: only a still-queued row may start. Workflow steps are at-least-once and a Workflow can
+    // begin after the stuck-job sweep closed its row, so a second execution (or a late one) must find nothing
+    // to claim and stop here instead of auditing again or reviving a job already closed as failed.
+    const claimed = await db
+      .update(jobs)
+      .set({ status: 'running', startedAt: new Date(), progress: 0, stage: 'Starting' })
+      .where(and(eq(jobs.id, jobId), eq(jobs.status, 'queued')))
+      .returning({ id: jobs.id });
+    if (claimed.length === 0) {
+      log('audit.not_claimed', { jobId, storeId: job.storeId, status: job.status }, 'warn');
+      return;
+    }
     const writeProgress = progressWriter(jobId);
     log('audit.started', { jobId, storeId: job.storeId });
 
@@ -413,7 +424,7 @@ export async function runAuditJob(jobId: number, deps: RunnerDeps = {}): Promise
 
     await writeProgress(SAVING_AT, 'Saving results', true);
     const auditId = await persistAudit(job.storeId, outcomes, snapshot, checks.length);
-    await db.update(jobs).set({ status: 'succeeded', progress: 100, stage: 'Complete', auditId, finishedAt: new Date() }).where(eq(jobs.id, jobId));
+    await db.update(jobs).set({ status: 'succeeded', progress: 100, stage: 'Complete', auditId, finishedAt: new Date() }).where(and(eq(jobs.id, jobId), eq(jobs.status, 'running')));
     log('audit.completed', { jobId, storeId: job.storeId, auditId, pillars: outcomes.length });
 
     // An audit runs in the background and can take minutes; the merchant has usually navigated
@@ -423,11 +434,12 @@ export async function runAuditJob(jobId: number, deps: RunnerDeps = {}): Promise
     // notifyAuditOutcome keeps ONE live notice per kind: re-running an audit on an unchanged store
     // updates the unread notices already in the bell instead of stacking identical ones, and
     // critical issues are announced only when they are new since the previous audit.
-    const allFindings = outcomes.flatMap((outcome) => outcome.subPillarResults.flatMap((result) => result.findings));
+    // A 'not checked' record says the engine could not read something; it is not a problem found in the store (types.ts), so it is no part of the count a merchant is told.
+    const allFindings = outcomes.flatMap((outcome) => outcome.subPillarResults.flatMap((result) => result.findings.filter((finding) => !finding.details?.notChecked)));
     const critical = outcomes.flatMap((outcome) =>
       outcome.subPillarResults.flatMap((result) =>
         result.findings
-          .filter((finding) => finding.severity === 'critical')
+          .filter((finding) => finding.severity === 'critical' && !finding.details?.notChecked)
           .map((finding) => ({ pillar: outcome.pillar, subPillar: result.subPillar, title: finding.title })),
       ),
     );
@@ -455,7 +467,7 @@ export async function runAuditJob(jobId: number, deps: RunnerDeps = {}): Promise
     // "CODE: message" for a StoreDataError as before, and for a database failure the SQL and the
     // driver's reason rather than drizzle's message with every bound value in it.
     const message = describeError(error);
-    await db.update(jobs).set({ status: 'failed', error: message, finishedAt: new Date() }).where(eq(jobs.id, jobId));
+    await db.update(jobs).set({ status: 'failed', error: message, finishedAt: new Date() }).where(and(eq(jobs.id, jobId), inArray(jobs.status, ['queued', 'running'])));
     log('audit.failed', { jobId, storeId: job.storeId, error: message }, 'error');
 
     // A failed audit is silent otherwise: the job row records it, and nothing surfaces that until

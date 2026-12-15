@@ -14,7 +14,7 @@ import {
 } from '../controllers/shopify.controller.js';
 import { asyncHandler } from '../middleware/asyncHandler.js';
 import { authenticate } from '../middleware/authenticate.js';
-import { rateLimit } from '../middleware/rateLimit.js';
+import { perUserKey, rateLimit } from '../middleware/rateLimit.js';
 import { validateRequest } from '../middleware/validateRequest.js';
 import { installQuerySchema, openBodySchema } from '../schemas/shopify.schema.js';
 import { storeIdQuerySchema } from '../schemas/common.schema.js';
@@ -44,7 +44,15 @@ shopifyRouter.get('/callback', asyncHandler(getCallback));
 
 // Connection state, real sync and disconnect — all scoped to the caller's own store.
 shopifyRouter.get('/status', authenticate, validateRequest({ query: storeIdQuerySchema }), asyncHandler(getStatus));
-shopifyRouter.post('/sync', authenticate, validateRequest({ query: storeIdQuerySchema }), asyncHandler(postSync));
+// Sync and refresh read the whole catalogue and spend the shop's Shopify API budget, which audits and fixes share.
+shopifyRouter.post(
+  '/sync',
+  authenticate,
+  rateLimit({ name: 'shopify:sync:minute', windowMs: 60 * 1000, max: 6, keyFor: perUserKey, message: 'Too many sync requests. Please wait a minute and try again.' }),
+  rateLimit({ name: 'shopify:sync:hour', windowMs: 60 * 60 * 1000, max: 30, keyFor: perUserKey, message: 'Too many sync requests this hour. Please try again later.' }),
+  validateRequest({ query: storeIdQuerySchema }),
+  asyncHandler(postSync),
+);
 shopifyRouter.post('/disconnect', authenticate, validateRequest({ query: storeIdQuerySchema }), asyncHandler(postDisconnect));
 
 // Webhooks are authenticated via per-request HMAC (verifyWebhookOrThrow), not a user session.

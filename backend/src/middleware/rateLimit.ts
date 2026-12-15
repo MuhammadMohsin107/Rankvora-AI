@@ -44,6 +44,9 @@ export function useSharedRateLimitStore(store: SharedRateLimitStore | null): voi
   sharedStore = store;
 }
 
+/** Counts per signed-in user (falling back to the IP): for routes behind `authenticate`. */
+export const perUserKey = (req: Request) => `user:${req.user?.id ?? req.ip ?? 'unknown'}`;
+
 export interface RateLimitOptions {
   /**
    * Identifies this limiter in the shared store, e.g. 'auth:shopify-start'. Unique per limiter; two

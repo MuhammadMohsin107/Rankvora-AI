@@ -32,6 +32,12 @@ import {
 export async function getInstall(req: Request, res: Response) {
   const userId = requireUserId(req);
   const shop = String(req.query.shop);
+  // An install can only be started for the shop the caller is signed in as (its ID token). Otherwise a
+  // merchant could mint a link carrying THEIR account in the state for somebody else's shop, and the
+  // victim approving it on Shopify would file their shop, token and catalogue under the attacker's account.
+  if (req.shop && req.shop !== shop) {
+    throw new ApiError(403, 'You can only connect the Shopify store you are signed in with', 'SHOPIFY_SHOP_MISMATCH');
+  }
   // Resolved HERE, through the same seam GET /shopify/status reads, and signed into the OAuth
   // state so the callback attaches the connection to the store the merchant is actually looking
   // at — rather than picking one for itself once the merchant is no longer in the request.
@@ -146,42 +152,79 @@ export async function postDisconnect(req: Request, res: Response) {
   res.json({ data: await getShopifyStatus(userId, resolvedStoreId) });
 }
 
-function verifyWebhookOrThrow(req: Request) {
+/** Shopify retries a failed delivery for 48 hours; one older than that is a replay, not a retry. */
+const WEBHOOK_MAX_AGE_MS = 48 * 60 * 60 * 1000;
+
+/** Fields of a signed webhook body that name the shop it is about. `domain` is deliberately absent:
+ * on app/uninstalled it is the shop's PRIMARY domain, which is not its *.myshopify.com address. */
+const BODY_SHOP_FIELDS = ['shop_domain', 'myshopify_domain'] as const;
+
+/**
+ * Checks a webhook delivery and returns the shop it is for.
+ *
+ * The HMAC covers the BODY only. The shop to act on comes from X-Shopify-Shop-Domain, which the HMAC does
+ * not cover, so a genuine signed delivery for shop A could otherwise be replayed with shop B in that
+ * header — and shop/redact is an irreversible erase. The signed body's own shop must therefore agree with
+ * the header, the topic header (when present) must be this route's topic, and a delivery older than the
+ * retry window is refused.
+ */
+function verifyWebhookOrThrow(req: Request, topic: string): { shopDomain: string; triggeredAt: Date | null } {
   const hmacHeader = req.headers['x-shopify-hmac-sha256'];
   const shopDomain = req.headers['x-shopify-shop-domain'];
   if (!req.rawBody || typeof hmacHeader !== 'string' || !verifyWebhookHmac(req.rawBody, hmacHeader)) {
     throw new ApiError(401, 'Invalid Shopify webhook signature', 'SHOPIFY_WEBHOOK_HMAC_INVALID');
   }
   if (typeof shopDomain !== 'string') throw new ApiError(400, 'Missing shop domain header', 'SHOPIFY_WEBHOOK_MISSING_SHOP');
-  return shopDomain;
+
+  const topicHeader = req.headers['x-shopify-topic'];
+  if (typeof topicHeader === 'string' && topicHeader.toLowerCase() !== topic) {
+    throw new ApiError(400, 'Webhook topic does not match this endpoint', 'SHOPIFY_WEBHOOK_TOPIC_MISMATCH');
+  }
+
+  const body = req.body as Record<string, unknown> | null | undefined;
+  for (const field of BODY_SHOP_FIELDS) {
+    const named = body?.[field];
+    if (typeof named === 'string' && named.toLowerCase() !== shopDomain.toLowerCase()) {
+      throw new ApiError(401, 'Webhook shop does not match the signed payload', 'SHOPIFY_WEBHOOK_SHOP_MISMATCH');
+    }
+  }
+
+  const triggered = req.headers['x-shopify-triggered-at'];
+  const triggeredMs = typeof triggered === 'string' ? Date.parse(triggered) : Number.NaN;
+  const triggeredAt = Number.isFinite(triggeredMs) ? new Date(triggeredMs) : null;
+  if (triggeredAt && Date.now() - triggeredAt.getTime() > WEBHOOK_MAX_AGE_MS) {
+    throw new ApiError(401, 'Webhook delivery is too old', 'SHOPIFY_WEBHOOK_STALE');
+  }
+
+  return { shopDomain, triggeredAt };
 }
 
 export async function postWebhookAppUninstalled(req: Request, res: Response) {
-  const shopDomain = verifyWebhookOrThrow(req);
-  await handleAppUninstalled(shopDomain);
+  const { shopDomain, triggeredAt } = verifyWebhookOrThrow(req, 'app/uninstalled');
+  await handleAppUninstalled(shopDomain, triggeredAt);
   res.status(200).send();
 }
 
 export async function postWebhookAppScopesUpdate(req: Request, res: Response) {
-  const shopDomain = verifyWebhookOrThrow(req);
+  const { shopDomain } = verifyWebhookOrThrow(req, 'app/scopes_update');
   await handleAppScopesUpdate(shopDomain, req.body);
   res.status(200).send();
 }
 
 export async function postWebhookCustomersDataRequest(req: Request, res: Response) {
-  const shopDomain = verifyWebhookOrThrow(req);
+  const { shopDomain } = verifyWebhookOrThrow(req, 'customers/data_request');
   await handleCustomersDataRequest(shopDomain);
   res.status(200).send();
 }
 
 export async function postWebhookCustomersRedact(req: Request, res: Response) {
-  const shopDomain = verifyWebhookOrThrow(req);
+  const { shopDomain } = verifyWebhookOrThrow(req, 'customers/redact');
   await handleCustomersRedact(shopDomain);
   res.status(200).send();
 }
 
 export async function postWebhookShopRedact(req: Request, res: Response) {
-  const shopDomain = verifyWebhookOrThrow(req);
+  const { shopDomain } = verifyWebhookOrThrow(req, 'shop/redact');
   await handleShopRedact(shopDomain, req.body);
   res.status(200).send();
 }

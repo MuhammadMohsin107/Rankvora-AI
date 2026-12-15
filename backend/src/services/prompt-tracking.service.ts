@@ -413,8 +413,6 @@ const NOTHING_CONFIGURED =
  * stops early leaves real rows for what it did ask.
  */
 export async function runPromptSweep(storeId: number, options: SweepOptions = {}): Promise<PromptSweepResult> {
-  if (!anyEngineConfigured()) throw new ApiError(400, NOTHING_CONFIGURED, 'AI_NOT_CONFIGURED');
-
   const queries = await db
     .select()
     .from(promptQueries)
@@ -422,7 +420,11 @@ export async function runPromptSweep(storeId: number, options: SweepOptions = {}
     .orderBy(promptQueries.id);
 
   const result: PromptSweepResult = { checked: 0, mentioned: 0, failures: [], skipped: 0 };
+  // Nothing tracked means nothing to ask, whether or not an assistant is set up: the audit runs this for every
+  // store, and only a store that opted in by adding questions should hear that no assistant is configured.
   if (queries.length === 0) return result;
+
+  if (!anyEngineConfigured()) throw new ApiError(400, NOTHING_CONFIGURED, 'AI_NOT_CONFIGURED');
 
   const engines = await activeEngines(storeId);
   if (engines.length === 0) {

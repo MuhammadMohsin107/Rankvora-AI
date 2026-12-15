@@ -4,7 +4,7 @@ import type { BatchItem, BatchResponse } from 'drizzle-orm/batch';
 import type { BaseSQLiteDatabase } from 'drizzle-orm/sqlite-core';
 import { drizzle as drizzleProxy } from 'drizzle-orm/sqlite-proxy';
 import { requireDatabasePath } from '../config/env.js';
-import { D1_MAX_BOUND_PARAMETERS, D1_MAX_STATEMENT_BYTES } from './limits.js';
+import { assertLikePatternsWithinD1, D1_MAX_BOUND_PARAMETERS, D1_MAX_STATEMENT_BYTES } from './limits.js';
 import * as schema from './schema.js';
 
 /**
@@ -95,6 +95,7 @@ function nodeDatabase(): Database {
     if (Buffer.byteLength(query) > D1_MAX_STATEMENT_BYTES) {
       throw new Error(`D1 allows a statement of at most ${D1_MAX_STATEMENT_BYTES} bytes; this one is ${Buffer.byteLength(query)}.`);
     }
+    assertLikePatternsWithinD1(query, params);
     const statement = sqlite.prepare(query);
     const bound = params as SqliteParam[];
     if (method === 'run') {

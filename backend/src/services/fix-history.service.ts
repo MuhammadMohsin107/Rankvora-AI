@@ -14,6 +14,7 @@ import { PREVIOUS_VALUE_READ } from './fix-apply.service.js';
 import { REVERTED_PREFIX } from './fix-revert.service.js';
 import { getFixContext } from './fixability.service.js';
 import { automationConsentFor, writeIsPermitted } from './onboarding.service.js';
+import { proposalsOfConnectedShop } from './shop-scope.js';
 
 export type FixHistoryStatus = 'applied' | 'failed' | 'reverted';
 
@@ -105,7 +106,8 @@ function statusOf(row: Proposal): FixHistoryStatus {
 
 export async function listFixHistory(storeId: number, query: Pick<FixHistoryQuery, 'page' | 'limit' | 'status'>) {
   const which = query.status ? FILTERS[query.status]() : or(FILTERS.applied(), FILTERS.failed(), FILTERS.reverted());
-  const where = and(eq(aiFixProposals.storeId, storeId), which);
+  // Fixes made under a shop that is no longer the connected one are not this shop's history.
+  const where = and(eq(aiFixProposals.storeId, storeId), proposalsOfConnectedShop(storeId), which);
   // A row that never reached a decision is dated by when it was drafted.
   const at = sql`coalesce(${aiFixProposals.decidedAt}, ${aiFixProposals.createdAt})`;
 

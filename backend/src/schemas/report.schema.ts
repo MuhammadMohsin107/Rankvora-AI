@@ -1,14 +1,14 @@
 import { z } from 'zod';
-import { storeIdQueryShape } from './common.schema.js';
+import { storeIdQueryShape, strictNumber } from './common.schema.js';
 
 export const reportTrendQuerySchema = z.object({
-  limit: z.coerce.number().int().min(1).max(100).default(12),
+  limit: strictNumber(z.number().int().min(1).max(100)).default(12),
   ...storeIdQueryShape,
 }).strict();
 
 export type ReportTrendQuery = z.infer<typeof reportTrendQuerySchema>;
 
-const auditIdParam = z.coerce.number().int().positive();
+const auditIdParam = strictNumber(z.number().int().positive());
 
 /** Pillar keys to leave out, comma separated — the ones the app hides from this customer. */
 const excludeParam = z.string().trim().max(120).optional();
@@ -30,7 +30,7 @@ export type ReportExportQuery = z.infer<typeof reportExportQuerySchema>;
 
 /** The analyses a merchant can open or compare, newest first. */
 export const reportAuditListQuerySchema = z.object({
-  limit: z.coerce.number().int().min(1).max(100).default(50),
+  limit: strictNumber(z.number().int().min(1).max(100)).default(50),
   exclude: excludeParam,
   ...storeIdQueryShape,
 }).strict();

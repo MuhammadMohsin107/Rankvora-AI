@@ -8,6 +8,9 @@ import {
   ALT_TEXT_CONTENT_TYPES,
   DEFAULT_ALT_TEXT_CONFIG,
   isAutoFormat,
+  MAX_CHARACTER_LIMIT,
+  MAX_TEMPLATE_LENGTH,
+  MIN_CHARACTER_LIMIT,
   validateTypeConfig,
   type AltTextConfig,
   type AltTextContentType,
@@ -44,8 +47,14 @@ function coerceTypeConfig(raw: unknown, fallback: AltTextTypeConfig): AltTextTyp
   if (!raw || typeof raw !== 'object') return { ...fallback };
   const value = raw as Record<string, unknown>;
   return {
-    template: typeof value.template === 'string' ? value.template : fallback.template,
-    characterLimit: Number.isInteger(value.characterLimit) ? (value.characterLimit as number) : fallback.characterLimit,
+    // The same bounds the typed route enforces on the way in, so a row stored before that route was the
+    // only way in cannot be served with values it would refuse.
+    template: typeof value.template === 'string' && value.template.length <= MAX_TEMPLATE_LENGTH ? value.template : fallback.template,
+    characterLimit: Number.isInteger(value.characterLimit)
+      && (value.characterLimit as number) >= MIN_CHARACTER_LIMIT
+      && (value.characterLimit as number) <= MAX_CHARACTER_LIMIT
+      ? (value.characterLimit as number)
+      : fallback.characterLimit,
     autoFormat: isAutoFormat(value.autoFormat) ? value.autoFormat : fallback.autoFormat,
     skipExisting: typeof value.skipExisting === 'boolean' ? value.skipExisting : fallback.skipExisting,
     removeDuplicateWords: typeof value.removeDuplicateWords === 'boolean' ? value.removeDuplicateWords : fallback.removeDuplicateWords,

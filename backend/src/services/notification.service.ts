@@ -6,6 +6,7 @@ import { auditScores, audits, findings, notifications, stores, users } from '../
 import { ApiError } from '../middleware/error.js';
 import { PILLAR_ORDER, pillarLabel } from '../lib/report-labels.js';
 import { describeError } from '../lib/logger.js';
+import { notificationsOfConnectedShop } from './shop-scope.js';
 import { getCurrentStoreId } from './store.service.js';
 import { auditedShopOf, auditsOfShop, engineAuditsOf } from './audit.service.js';
 import type { NotificationCategory, NotificationListQuery } from '../schemas/notification.schema.js';
@@ -729,7 +730,7 @@ export async function listNotifications(
   storeId?: number,
 ): Promise<NotificationList> {
   const resolvedStoreId = await getCurrentStoreId(userId, storeId);
-  const forStore = and(eq(notifications.storeId, resolvedStoreId), notAboutHidden(query.exclude));
+  const forStore = and(eq(notifications.storeId, resolvedStoreId), notificationsOfConnectedShop(resolvedStoreId), notAboutHidden(query.exclude));
   const filtered = Boolean(query.category) || query.unread === 'true';
   const matches = and(
     forStore,

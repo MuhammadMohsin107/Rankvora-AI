@@ -16,7 +16,7 @@ import {
 import { asyncHandler } from '../middleware/asyncHandler.js';
 import { authenticate } from '../middleware/authenticate.js';
 import { validateRequest } from '../middleware/validateRequest.js';
-import { storeIdQuerySchema } from '../schemas/common.schema.js';
+import { storeIdQuerySchema, strictNumber } from '../schemas/common.schema.js';
 
 /**
  * Google Search Console.
@@ -50,7 +50,7 @@ const googleAuthUrlQuerySchema = storeIdQuerySchema.extend({
 
 /** How far back to report. Bounded to Google's own 16-month retention. */
 const performanceQuerySchema = storeIdQuerySchema.extend({
-  days: z.coerce.number().int().min(1).max(480).optional(),
+  days: strictNumber(z.number().int().min(1).max(480)).optional(),
 });
 
 googleRouter.get('/auth-url', authenticate, validateRequest({ query: googleAuthUrlQuerySchema }), asyncHandler(getGoogleAuthUrl));

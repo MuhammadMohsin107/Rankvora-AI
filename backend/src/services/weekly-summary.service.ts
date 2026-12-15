@@ -6,7 +6,7 @@ import { env } from '../config/env.js';
 import { hasStoreDataSource } from '../audit-engine/store-data/index.js';
 import { pillarLabel } from '../lib/report-labels.js';
 import { describeError } from '../lib/logger.js';
-import { auditedShopOf, auditsOfShop, connectedShopOf, engineAuditsOf } from './audit.service.js';
+import { auditedShopOf, auditsOfShop, connectedShopOf, engineAuditsOf, isMeasuredAudit } from './audit.service.js';
 import { NOTIFICATION_LINKS, largestPillarMove, pillarScores, safeNotificationLink, type PillarMove } from './notification.service.js';
 
 /**
@@ -98,8 +98,9 @@ export function isWeeklySummaryDue(lastWrittenAt: Date | null, now: Date, timeZo
 export interface WeeklySummaryInput {
   /** Engine audits whose run falls in the seven days before now. */
   auditsThisWeek: number;
-  /** The newest engine audit, whenever it ran. Null when the connected shop has none to report. */
-  latest: { overallScore: number; runAt: Date } | null;
+  /** The newest engine audit, whenever it ran. Null when the connected shop has none to report.
+   * overallScore is null when that audit measured nothing: its stored 0 is a placeholder, not a score. */
+  latest: { overallScore: number | null; runAt: Date } | null;
   /** The newest engine audit from BEFORE the week — what the week is measured against. */
   baseline: { overallScore: number } | null;
   /** The pillar that moved most between `baseline` and `latest`. Null when none moved. */
@@ -131,6 +132,17 @@ export function weeklySummaryCopy(input: WeeklySummaryInput): WeeklySummaryCopy 
 
   const sentences: string[] = [];
   let title: string;
+
+  if (latest.overallScore === null) {
+    // The audit read nothing it could score (audit.service.ts isMeasuredAudit): its stored 0 is a
+    // placeholder, so no score is stated and no issue count is claimed for it.
+    const ranOn = new Intl.DateTimeFormat('en-US', { timeZone: input.timeZone, month: 'short', day: 'numeric', year: 'numeric' }).format(latest.runAt);
+    return {
+      title: 'Weekly summary: your store could not be measured',
+      message: `The latest audit, on ${ranOn}, could not measure your store, so there is no overall score to report. Run the audit again once your store is reachable.`,
+      link: NOTIFICATION_LINKS.reports,
+    };
+  }
 
   if (input.auditsThisWeek === 0) {
     // Said plainly rather than skipped: a week with no audit is itself worth knowing — the
@@ -207,14 +219,23 @@ export async function collectWeeklySummaryInput(storeId: number, timeZone: strin
   if (shop && connected && shop !== connected) return empty;
 
   const sameShop = and(engineAuditsOf(storeId), auditsOfShop(shop));
+  // An audit that measured nothing stores a placeholder 0 (metadata.overallAvailable = false); it is
+  // never the "before" a change is measured against.
+  const measured = sql`COALESCE(json_extract(${audits.metadata}, '$.overallAvailable'), 1) != 0`;
   const [[baseline], [week]] = await Promise.all([
     db.select({ id: audits.id, overallScore: audits.overallScore }).from(audits)
-      .where(and(sameShop, lt(audits.runAt, weekStart))).orderBy(desc(audits.runAt), desc(audits.id)).limit(1),
+      .where(and(sameShop, measured, lt(audits.runAt, weekStart))).orderBy(desc(audits.runAt), desc(audits.id)).limit(1),
     db.select({ value: count() }).from(audits).where(and(sameShop, gte(audits.runAt, weekStart))),
   ]);
 
   const auditsThisWeek = week?.value ?? 0;
-  const openFindings = and(eq(findings.auditId, latest.id), inArray(findings.status, OPEN_STATUSES));
+  // 'Not checked' records are not problems found in the store (types.ts details.notChecked); the
+  // Reports page leaves them out of its issue counts, so this does too.
+  const openFindings = and(
+    eq(findings.auditId, latest.id),
+    inArray(findings.status, OPEN_STATUSES),
+    sql`COALESCE(json_extract(${findings.details}, '$.notChecked'), 0) != 1`,
+  );
 
   const [bySeverity, [topFinding], pillarMove] = await Promise.all([
     db.select({ severity: findings.severity, value: count() }).from(findings).where(openFindings).groupBy(findings.severity),
@@ -230,7 +251,7 @@ export async function collectWeeklySummaryInput(storeId: number, timeZone: strin
 
   return {
     auditsThisWeek,
-    latest: { overallScore: latest.overallScore, runAt: latest.runAt },
+    latest: { overallScore: isMeasuredAudit(latest) ? latest.overallScore : null, runAt: latest.runAt },
     baseline: auditsThisWeek > 0 && baseline ? { overallScore: baseline.overallScore } : null,
     pillarMove,
     open: {

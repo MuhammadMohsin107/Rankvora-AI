@@ -177,7 +177,15 @@ async function signInToKnownShop(
     // written too: found by the shop's id, it may have been renamed since it was stored.
     await db
       .update(shopifyConnections)
-      .set({ ...tokenColumns(tokens), shopDomain: shop, shopGid: identity.gid, uninstalledAt: null })
+      .set({
+        ...tokenColumns(tokens),
+        shopDomain: shop,
+        shopGid: identity.gid,
+        uninstalledAt: null,
+        // A reinstall is a new install: a late app/uninstalled delivery triggered before this moment
+        // is compared against it and ignored (handleAppUninstalled).
+        ...(connection.uninstalledAt ? { installedAt: new Date() } : {}),
+      })
       .where(eq(shopifyConnections.id, connection.id));
   } else {
     await db.insert(shopifyConnections).values({ storeId: store.id, shopDomain: shop, shopGid: identity.gid, ...tokenColumns(tokens) });

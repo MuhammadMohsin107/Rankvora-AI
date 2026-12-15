@@ -52,6 +52,9 @@ export const app = express();
 // from loopback, which made the sign-in rate limits one bucket shared by every visitor.
 app.set('trust proxy', env.trustProxy);
 
+// No "X-Powered-By: Express" banner: it tells a scanner which framework (and so which advisories) to try.
+app.disable('x-powered-by');
+
 // Express 5 reads query strings with the plain parser by default; 'extended' (qs) is what Express 4 used,
 // so `?a[b]=1` and `?a[]=1` keep arriving as nested values exactly as before.
 app.set('query parser', 'extended');

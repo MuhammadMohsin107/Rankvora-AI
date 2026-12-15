@@ -1,13 +1,13 @@
 import { z } from 'zod';
-import { storeIdQueryShape } from './common.schema.js';
+import { storeIdQueryShape, strictNumber } from './common.schema.js';
 
 export const linkScanIdParamSchema = z.object({
-  id: z.coerce.number().int().positive(),
+  id: strictNumber(z.number().int().positive()),
 }).strict();
 
 export const linkScanUrlParamSchema = z.object({
-  id: z.coerce.number().int().positive(),
-  urlId: z.coerce.number().int().positive(),
+  id: strictNumber(z.number().int().positive()),
+  urlId: strictNumber(z.number().int().positive()),
 }).strict();
 
 /**
@@ -21,8 +21,8 @@ export const linkScanLinksQuerySchema = z.object({
   view: z.enum(['broken', 'redirect', 'unverified', 'ok', 'all']).default('broken'),
   scope: z.enum(['all', 'internal', 'external']).default('all'),
   q: z.string().trim().max(200).optional(),
-  page: z.coerce.number().int().min(1).default(1),
-  limit: z.coerce.number().int().min(1).max(100).default(25),
+  page: strictNumber(z.number().int().min(1)).default(1),
+  limit: strictNumber(z.number().int().min(1).max(100)).default(25),
   ...storeIdQueryShape,
 }).strict();
 

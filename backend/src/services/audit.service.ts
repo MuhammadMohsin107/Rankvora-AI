@@ -116,7 +116,7 @@ export async function assertAuditOfConnectedShop(storeId: number, audit: typeof 
   if (connected && connected !== auditedShop) {
     throw new ApiError(
       404,
-      `The latest audit was of ${auditedShop}, not ${connected}, the Shopify store connected now. Run an audit to see results for this store.`,
+      `The latest audit was of a different Shopify store than the one connected now (${connected}). Run an audit to see results for this store.`,
       'AUDIT_STALE_STORE',
     );
   }

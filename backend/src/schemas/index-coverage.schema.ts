@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { storeIdQueryShape } from './common.schema.js';
+import { storeIdQueryShape, strictNumber } from './common.schema.js';
 
 /** Request shapes for the Google index coverage routes (routes/ai-discovery.ts). */
 
@@ -14,8 +14,8 @@ export const indexCoverageQuerySchema = z
   .object({
     ...storeIdQueryShape,
     ...filterShape,
-    page: z.coerce.number().int().min(1).max(100_000).optional(),
-    pageSize: z.coerce.number().int().min(1).max(100).optional(),
+    page: strictNumber(z.number().int().min(1).max(100_000)).optional(),
+    pageSize: strictNumber(z.number().int().min(1).max(100)).optional(),
   })
   .strict();
 

@@ -6,6 +6,7 @@ import { audits, findings, onboardingState } from '../db/schema.js';
 import { ApiError } from '../middleware/error.js';
 import { orderedPillars } from '../lib/pillarPriority.js';
 import { PILLAR_KEYS } from '../schemas/onboarding.schema.js';
+import { auditOfConnectedShop, visibleAuditIds } from './shop-scope.js';
 import { getCurrentStoreId } from './store.service.js';
 import type { BulkFindingStatusInput, FindingListQuery, UpdateFindingStatusInput } from '../schemas/finding.schema.js';
 
@@ -27,9 +28,14 @@ function storeFindingCondition(storeId: number) {
  * MAX(id) would hand its invented findings to the dashboard and the Fix Center as this store's.
  */
 export function latestAuditCondition(storeId: number) {
-  return eq(
-    findings.auditId,
-    sql`(SELECT MAX(${audits.id}) FROM ${audits} WHERE ${audits.storeId} = ${storeId} AND ${audits.source} = 'engine')`,
+  // And only if that audit read the shop connected now (see services/shop-scope.ts): when it read a
+  // previous shop, this shop has no audit yet and none of that shop's findings are its own.
+  return and(
+    eq(
+      findings.auditId,
+      sql`(SELECT MAX(${audits.id}) FROM ${audits} WHERE ${audits.storeId} = ${storeId} AND ${audits.source} = 'engine')`,
+    ),
+    sql`${findings.auditId} IN ${visibleAuditIds(storeId)}`,
   );
 }
 
@@ -120,7 +126,7 @@ export async function listPriorityFindings(userId: number, storeId?: number, lim
 
 export async function getFinding(userId: number, id: number, storeId?: number) {
   const resolvedStoreId = await getCurrentStoreId(userId, storeId);
-  const [result] = await db.select({ finding: findings }).from(findings).innerJoin(audits, eq(findings.auditId, audits.id)).where(and(eq(findings.id, id), storeFindingCondition(resolvedStoreId))).limit(1);
+  const [result] = await db.select({ finding: findings }).from(findings).innerJoin(audits, eq(findings.auditId, audits.id)).where(and(eq(findings.id, id), storeFindingCondition(resolvedStoreId), auditOfConnectedShop(resolvedStoreId))).limit(1);
   if (!result) throw new ApiError(404, 'Finding not found', 'FINDING_NOT_FOUND');
   return result.finding;
 }
@@ -147,13 +153,15 @@ export async function bulkUpdateFindingStatus(userId: number, input: BulkFinding
   const resolvedStoreId = await getCurrentStoreId(userId, storeId);
   // A request may name 100 findings; D1 takes at most 100 bound values in a statement, and the store
   // sits beside the ids. So the ids go in pieces — checked first, then changed together in one batch.
-  const pieces = chunkForD1(input.ids);
+  // Repeated ids are one finding: the count compared below is of distinct rows.
+  const requestedIds = [...new Set(input.ids)];
+  const pieces = chunkForD1(requestedIds);
   const eligibleIds: number[] = [];
   for (const ids of pieces) {
     const eligible = await db.select({ id: findings.id }).from(findings).innerJoin(audits, eq(findings.auditId, audits.id)).where(and(storeFindingCondition(resolvedStoreId), inArray(findings.id, ids)));
     eligibleIds.push(...eligible.map(({ id }) => id));
   }
-  if (eligibleIds.length !== input.ids.length) throw new ApiError(404, 'One or more findings were not found', 'FINDINGS_NOT_FOUND');
+  if (eligibleIds.length !== requestedIds.length) throw new ApiError(404, 'One or more findings were not found', 'FINDINGS_NOT_FOUND');
 
   const statusChangedAt = new Date();
   const updates = chunkForD1(eligibleIds).map((ids) => db.update(findings).set({ status: input.status, statusChangedAt }).where(inArray(findings.id, ids)).returning());

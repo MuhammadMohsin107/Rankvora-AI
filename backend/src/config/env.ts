@@ -11,6 +11,19 @@ function required(name: string): string {
   return value;
 }
 
+/**
+ * A scheduling setting as a number, falling back to its default when the variable is unset, blank or not
+ * a usable number. `Number(process.env.X ?? default)` only falls back when X is UNSET: a blank value (an
+ * empty `vars` entry, a blank .env line) became 0 and 'abc' became NaN — and a 0 stuck-job cut-off closes
+ * every running audit on the next tick. `allowZero` is for a delay, where 0 means "immediately".
+ */
+function positiveNumber(name: string, fallback: number, allowZero = false): number {
+  const raw = process.env[name];
+  if (raw === undefined || raw.trim() === '') return fallback;
+  const value = Number(raw);
+  return Number.isFinite(value) && (allowZero ? value >= 0 : value > 0) ? value : fallback;
+}
+
 export const env = {
   nodeEnv: process.env.NODE_ENV ?? 'development',
   port: Number(process.env.PORT ?? 5000),
@@ -30,9 +43,10 @@ export const env = {
    * `NODE_ENV !== 'production'`, which left it available on staging, preview and any environment
    * whose NODE_ENV was set to something else — each one reachable over the network and each one
    * fully unauthenticated the moment MOCK_AUTH was set. This now matches the standard the seed
-   * script already held itself to: an explicit `development`, not an absence of `production`.
+   * script already held itself to: an explicit `development`, not an absence of `production` — and
+   * not an absent NODE_ENV either, which a bare `node` launch or a container that forgot it would be.
    */
-  mockAuthEnabled: (process.env.NODE_ENV ?? 'development') === 'development' && process.env.MOCK_AUTH === 'true',
+  mockAuthEnabled: process.env.NODE_ENV === 'development' && process.env.MOCK_AUTH === 'true',
   jwtAccessSecret: required('JWT_ACCESS_SECRET'),
   // Shopify app credentials — optional at startup (unlike the vars above) so the rest of the
   // API keeps working before a real Shopify Partner app is provisioned. Routes that need them
@@ -256,12 +270,12 @@ export const env = {
   autoAnalysisEnabled: process.env.AUTO_ANALYSIS_ENABLED !== 'false',
   /** How often to look for stores whose interval has elapsed. Not how often a store is analysed —
    * that is the store's own frequency, and a sweep starts nothing when nothing is due. */
-  autoAnalysisIntervalMs: Number(process.env.AUTO_ANALYSIS_INTERVAL_MS ?? 30 * 60_000),
+  autoAnalysisIntervalMs: positiveNumber('AUTO_ANALYSIS_INTERVAL_MS', 30 * 60_000),
   /** Delay before the FIRST sweep after boot, so a redeploy does not trigger a round of audits. */
-  autoAnalysisStartDelayMs: Number(process.env.AUTO_ANALYSIS_START_DELAY_MS ?? 5 * 60_000),
+  autoAnalysisStartDelayMs: positiveNumber('AUTO_ANALYSIS_START_DELAY_MS', 5 * 60_000, true),
   /** Ceiling on runs queued per sweep, so a backlog is worked through over several ticks instead
    * of hitting many storefronts at once. */
-  autoAnalysisMaxPerSweep: Number(process.env.AUTO_ANALYSIS_MAX_PER_SWEEP ?? 3),
+  autoAnalysisMaxPerSweep: positiveNumber('AUTO_ANALYSIS_MAX_PER_SWEEP', 3),
   /**
    * Whether this Node process closes out queued/running audit jobs when it starts (failInterruptedJobs).
    *
@@ -276,9 +290,9 @@ export const env = {
   // has no start-up to run at. Instead the scheduled sweep closes out jobs that cannot still be alive
   // (services/job.service.ts, failStuckJobs). Node does not run this sweep.
   /** A job 'running' longer than this is dead: the Workflow step's own timeout is one hour. */
-  stuckJobRunningMs: Number(process.env.STUCK_JOB_RUNNING_MS ?? 40 * 60_000),
+  stuckJobRunningMs: positiveNumber('STUCK_JOB_RUNNING_MS', 40 * 60_000),
   /** A job still 'queued' after this never started: a Workflow normally picks it up in seconds. */
-  stuckJobQueuedMs: Number(process.env.STUCK_JOB_QUEUED_MS ?? 15 * 60_000),
+  stuckJobQueuedMs: positiveNumber('STUCK_JOB_QUEUED_MS', 15 * 60_000),
   // ─── Weekly summary ─────────────────────────────────────────────────
   // Whether a store receives one is the owner's `notify_weekly_summary` switch. These are the
   // operator's controls over the sweep that writes them (services/weekly-summary.service.ts).
@@ -286,7 +300,7 @@ export const env = {
   weeklySummaryEnabled: process.env.WEEKLY_SUMMARY_ENABLED !== 'false',
   /** How often to look for stores whose Monday summary is due. Not how often one is written —
    * that is once per store per week, whatever this is set to. */
-  weeklySummaryIntervalMs: Number(process.env.WEEKLY_SUMMARY_INTERVAL_MS ?? 30 * 60_000),
+  weeklySummaryIntervalMs: positiveNumber('WEEKLY_SUMMARY_INTERVAL_MS', 30 * 60_000),
 } as const;
 
 /**

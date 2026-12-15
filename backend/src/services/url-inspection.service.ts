@@ -7,6 +7,7 @@ import {
   extractSitemapLocations,
   isSitemapIndex,
 } from '../audit-engine/storefront/html-parser.js';
+import { mayRequest } from '../link-scan/network-guard.js';
 import {
   getGoogleConnection,
   markIntegrationStatus,
@@ -236,17 +237,35 @@ export async function inspectOne(
   };
 }
 
-/** Fetches one URL as text, bounded in both time and size. */
+const MAX_SITEMAP_REDIRECTS = 5;
+
+/**
+ * Fetches one URL as text, bounded in both time and size. The address, and every redirect hop, goes
+ * through the link scan's network guard: a sitemap is merchant-controlled, so a child <loc> or a
+ * redirect must not be able to aim this server at a private address.
+ */
 async function fetchText(url: string): Promise<{ body: string; cut: boolean } | null> {
   try {
-    const response = await fetch(url, {
-      signal: AbortSignal.timeout(SITEMAP_TIMEOUT_MS),
-      headers: { 'User-Agent': 'Scorelo/1.0 (+https://scorelo.app/bot)' },
-      redirect: 'follow',
-    });
-    if (!response.ok) return null;
-    const body = await response.text();
-    return body.length > MAX_SITEMAP_BYTES ? { body: body.slice(0, MAX_SITEMAP_BYTES), cut: true } : { body, cut: false };
+    let current = url;
+    for (let hop = 0; hop <= MAX_SITEMAP_REDIRECTS; hop += 1) {
+      if (!(await mayRequest(current)).ok) return null;
+      const response = await fetch(current, {
+        signal: AbortSignal.timeout(SITEMAP_TIMEOUT_MS),
+        headers: { 'User-Agent': 'Scorelo/1.0 (+https://scorelo.app/bot)' },
+        redirect: 'manual',
+      });
+      if (response.status >= 300 && response.status < 400) {
+        const location = response.headers.get('location');
+        await response.body?.cancel().catch(() => {});
+        if (!location) return null;
+        current = new URL(location, current).toString();
+        continue;
+      }
+      if (!response.ok) return null;
+      const body = await response.text();
+      return body.length > MAX_SITEMAP_BYTES ? { body: body.slice(0, MAX_SITEMAP_BYTES), cut: true } : { body, cut: false };
+    }
+    return null;
   } catch {
     return null;
   }

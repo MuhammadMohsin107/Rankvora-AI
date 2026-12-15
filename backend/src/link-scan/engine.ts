@@ -337,7 +337,7 @@ async function unlock(origin: string, limits: EngineLimits): Promise<string | nu
 
 // ─── Starting ────────────────────────────────────────────────────────
 
-async function failScan(scanId: number, message: string): Promise<void> {
+export async function failScan(scanId: number, message: string): Promise<void> {
   await db
     .update(linkScans)
     .set({ status: 'failed', error: message, stage: 'Stopped', finishedAt: new Date(), updatedAt: new Date() })

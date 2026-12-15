@@ -66,6 +66,19 @@ const DEFAULT_REQUEST_TIMEOUT_MS = 45_000;
 /** Start pausing once the shop's query-cost bucket drops below this fraction of its maximum. */
 const THROTTLE_FLOOR = 0.2;
 
+/** A Retry-After longer than this is not waited out inside one request; the retry ladder gives up instead. */
+const MAX_RETRY_AFTER_MS = 30_000;
+
+/** Retry-After as seconds (number or HTTP-date, RFC 9110). Anything unreadable falls back to 2 s. */
+function parseRetryAfterSeconds(header: string | null): number {
+  if (header === null || header.trim() === '') return 2;
+  const seconds = Number(header);
+  if (Number.isFinite(seconds) && seconds >= 0) return seconds;
+  const date = Date.parse(header);
+  if (Number.isFinite(date)) return Math.max(0, (date - Date.now()) / 1000);
+  return 2;
+}
+
 export class ShopifyClient {
   private readonly shopDomain: string;
   private readonly accessToken: string;
@@ -142,9 +155,9 @@ export class ShopifyClient {
         }
         if (response.status === 429) {
           if (attempt >= this.maxRetries) throw new StoreDataError('RATE_LIMITED', 'Shopify rate limit exceeded after retries', true);
-          const retryAfter = Number(response.headers.get('Retry-After') ?? '2');
+          const retryAfter = parseRetryAfterSeconds(response.headers.get('Retry-After'));
           attempt += 1;
-          await this.sleepImpl(Math.max(1000, retryAfter * 1000));
+          await this.sleepImpl(Math.min(MAX_RETRY_AFTER_MS, Math.max(1000, retryAfter * 1000)));
           continue;
         }
         if (response.status >= 500) {
@@ -162,6 +175,10 @@ export class ShopifyClient {
           body = (await response.json()) as GraphQLBody<T>;
         } catch {
           throw new StoreDataError('MALFORMED_RESPONSE', 'Shopify returned a non-JSON GraphQL body', false);
+        }
+
+        if (body === null || typeof body !== 'object') {
+          throw new StoreDataError('MALFORMED_RESPONSE', 'Shopify returned an unexpected GraphQL body', false);
         }
 
         const errors = normalizeErrors(body.errors);

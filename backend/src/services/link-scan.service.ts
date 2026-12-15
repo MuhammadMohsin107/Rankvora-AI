@@ -214,11 +214,6 @@ function viewCondition(view: LinkScanLinksQuery['view']): SQL | undefined {
   }
 }
 
-/** Escapes LIKE's own wildcards, so a search for "100%" finds "100%" and not everything. */
-function likePattern(text: string): string {
-  return `%${text.replace(/[\\%_]/g, (character) => `\\${character}`)}%`;
-}
-
 /** The scan's addresses with the answer asked for: dead ends first, those most pages link to first among them. */
 export async function listLinkScanUrls(userId: number, scanId: number, query: LinkScanLinksQuery, storeId?: number) {
   const scan = await ownScan(userId, scanId, storeId);
@@ -228,7 +223,9 @@ export async function listLinkScanUrls(userId: number, scanId: number, query: Li
   if (query.scope !== 'all') conditions.push(eq(linkScanUrls.internal, query.scope === 'internal'));
   // A sitemap document is the scan's own working material, not a link of the store's.
   conditions.push(inArray(linkScanUrls.role, ['page', 'target']));
-  if (query.q) conditions.push(sql`${linkScanUrls.url} LIKE ${likePattern(query.q)} ESCAPE '\\'`);
+  // instr(), not LIKE: D1 refuses a LIKE pattern over 50 bytes and a pasted address is longer. instr()
+  // reads '%' and '_' as the characters they are; lower() folds ASCII letters, as LIKE did.
+  if (query.q) conditions.push(sql`instr(lower(${linkScanUrls.url}), lower(${query.q})) > 0`);
   const where = and(...conditions);
 
   const offset = (query.page - 1) * query.limit;

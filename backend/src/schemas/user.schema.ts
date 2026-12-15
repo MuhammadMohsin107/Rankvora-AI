@@ -12,6 +12,6 @@ export const updateUserSchema = z.object({
   notifyProductUpdates: z.boolean().optional(),
   density: z.enum(['Comfortable', 'Compact']).optional(),
   reduceMotion: z.boolean().optional(),
-}).strict();
+}).strict().refine((value) => Object.keys(value).length > 0, 'Send at least one field to change.');
 
 export type UpdateUserInput = z.infer<typeof updateUserSchema>;

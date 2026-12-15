@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import jwt from "jsonwebtoken";
 import { env } from "../config/env.js";
 
@@ -96,13 +97,15 @@ export function signGoogleState(
       ...(returnTo ? { returnTo } : {}),
     },
     env.jwtAccessSecret,
-    { expiresIn: "10m" },
+    // A unique id so the callback can accept each state once (google-oauth.service.ts).
+    { expiresIn: "10m", jwtid: randomUUID() },
   );
 }
 
 export function verifyGoogleState(token: string): {
   sub: number;
   storeId: number;
+  jti?: string;
   returnTo?: GoogleReturnTo;
 } {
   const payload = jwt.verify(token, env.jwtAccessSecret, { algorithms: ["HS256"] }) as jwt.JwtPayload;
@@ -116,6 +119,7 @@ export function verifyGoogleState(token: string): {
   return {
     sub: payload.sub,
     storeId: payload.storeId,
+    ...(typeof payload.jti === "string" && payload.jti ? { jti: payload.jti } : {}),
     ...(payload.returnTo === "onboarding"
       ? { returnTo: "onboarding" as const }
       : {}),

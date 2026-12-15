@@ -5,6 +5,7 @@ import { ApiError } from '../middleware/error.js';
 import { precedingRange, rangeEndingWithLag as reportingRange } from './reporting-window.js';
 import {
   clearGoogleRefusal,
+  GOOGLE_REQUEST_TIMEOUT_MS,
   getGoogleConnection,
   getProviderRow,
   getValidGoogleAccessToken,
@@ -99,14 +100,22 @@ function rangeEndingWithLag(days: number): { startDate: string; endDate: string 
 async function callApi<T>(connection: GoogleConnection, path: string, body?: unknown): Promise<T> {
   const accessToken = await getValidGoogleAccessToken(connection);
 
-  const response = await fetch(`${API_BASE}${path}`, {
-    method: body ? 'POST' : 'GET',
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-      ...(body ? { 'Content-Type': 'application/json' } : {}),
-    },
-    ...(body ? { body: JSON.stringify(body) } : {}),
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE}${path}`, {
+      method: body ? 'POST' : 'GET',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        ...(body ? { 'Content-Type': 'application/json' } : {}),
+      },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+      signal: AbortSignal.timeout(GOOGLE_REQUEST_TIMEOUT_MS),
+    });
+  } catch (error) {
+    // DNS, reset, TLS or a timeout: the same answer as an HTTP 5xx, not a 500 of ours.
+    console.error(`[scorelo-google] Search Console request did not complete for ${path}: ${error instanceof Error ? error.message : 'network error'}`);
+    throw new ApiError(502, 'Google Search Console could not be reached. Try again shortly.', 'GOOGLE_UNAVAILABLE');
+  }
 
   if (response.status === 401 || response.status === 403) {
     const reason = response.status === 401

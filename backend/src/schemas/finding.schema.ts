@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { storeIdQueryShape } from './common.schema.js';
+import { storeIdQueryShape, strictNumber } from './common.schema.js';
 
 const statusSchema = z.enum(['open', 'reviewed', 'resolved', 'ignored']);
 const severitySchema = z.enum(['critical', 'high', 'medium', 'low']);
@@ -11,13 +11,13 @@ export const findingListQuerySchema = z.object({
   status: statusSchema.optional(),
   severity: severitySchema.optional(),
   search: z.string().trim().max(200).optional(),
-  page: z.coerce.number().int().min(1).default(1),
-  limit: z.coerce.number().int().min(1).max(100).default(25),
+  page: strictNumber(z.number().int().min(1)).default(1),
+  limit: strictNumber(z.number().int().min(1).max(100)).default(25),
   ...storeIdQueryShape,
 }).strict();
 
 export const findingIdParamSchema = z.object({
-  id: z.coerce.number().int().positive(),
+  id: strictNumber(z.number().int().positive()),
 }).strict();
 
 export const updateFindingStatusSchema = z.object({
@@ -31,7 +31,7 @@ export const aiRecommendationSchema = z.object({
 }).strict();
 
 export const bulkFindingStatusSchema = z.object({
-  ids: z.array(z.coerce.number().int().positive()).min(1).max(100),
+  ids: z.array(strictNumber(z.number().int().positive())).min(1).max(100),
   status: statusSchema,
 }).strict();
 
@@ -58,15 +58,15 @@ export const planAiFixesSchema = z.object({
   /** Narrow planning to specific affected resources. Omit to plan for everything the finding
    * flagged, up to the planner's own per-request cap. */
   resourceIds: z.array(resourceRefSchema).min(1).max(50).optional(),
-  limit: z.coerce.number().int().min(1).max(15).optional(),
+  limit: strictNumber(z.number().int().min(1).max(15)).optional(),
 }).strict();
 
 export const bulkPlanAiFixesSchema = z.object({
-  findingIds: z.array(z.coerce.number().int().positive()).min(1).max(25),
+  findingIds: z.array(strictNumber(z.number().int().positive())).min(1).max(25),
 }).strict();
 
 export const fixProposalIdParamSchema = z.object({
-  id: z.coerce.number().int().positive(),
+  id: strictNumber(z.number().int().positive()),
 }).strict();
 
 export const decideFixProposalSchema = z.object({
@@ -95,7 +95,7 @@ export const decideFixProposalSchema = z.object({
 export const applyFixProposalsSchema = z.object({
   fixes: z.array(z.object({
     /** An existing proposal (the AI-drafted path). */
-    proposalId: z.coerce.number().int().positive().optional(),
+    proposalId: strictNumber(z.number().int().positive()).optional(),
     /**
      * The manual path: a value the merchant typed for a resource that was never drafted.
      *
@@ -104,7 +104,7 @@ export const applyFixProposalsSchema = z.object({
      * planning does. Without this pair a hand-written value had no way to reach Shopify at all,
      * which made "write it yourself" a dead end in a feature built around the merchant's wording.
      */
-    findingId: z.coerce.number().int().positive().optional(),
+    findingId: strictNumber(z.number().int().positive()).optional(),
     /** An evidence-row ref, e.g. `product:123`. */
     resourceRef: z.string().trim().min(1).max(200).optional(),
     value: z.string().trim().min(1).max(2000).optional(),
@@ -127,9 +127,9 @@ export const applyFixProposalsSchema = z.object({
 /** The record of fixes saved, refused and undone — GET /ai-fixes/history. */
 export const fixHistoryQuerySchema = z.object({
   status: z.enum(['applied', 'failed', 'reverted']).optional(),
-  page: z.coerce.number().int().min(1).default(1),
+  page: strictNumber(z.number().int().min(1)).default(1),
   // 50 rows can come from 50 findings, and each id is a bound value in one lookup: well inside D1's 100.
-  limit: z.coerce.number().int().min(1).max(50).default(20),
+  limit: strictNumber(z.number().int().min(1).max(50)).default(20),
   ...storeIdQueryShape,
 }).strict();
 
@@ -137,8 +137,8 @@ export type FixHistoryQuery = z.infer<typeof fixHistoryQuerySchema>;
 
 /** Approving several previewed proposals in one request — what the Fix Center preview submits. */
 export const bulkDecideFixProposalsSchema = z.object({
-  approve: z.array(z.coerce.number().int().positive()).max(100).optional(),
-  reject: z.array(z.coerce.number().int().positive()).max(100).optional(),
+  approve: z.array(strictNumber(z.number().int().positive())).max(100).optional(),
+  reject: z.array(strictNumber(z.number().int().positive())).max(100).optional(),
 }).strict().refine(
   (value) => (value.approve?.length ?? 0) + (value.reject?.length ?? 0) > 0,
   { message: 'Provide at least one proposal to approve or reject' },

@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { getExport, getLatest, getLinks, getScan, getSources, postCancel, postLinkScan } from '../controllers/link-scan.controller.js';
 import { asyncHandler } from '../middleware/asyncHandler.js';
 import { authenticate } from '../middleware/authenticate.js';
-import { rateLimit } from '../middleware/rateLimit.js';
+import { perUserKey, rateLimit } from '../middleware/rateLimit.js';
 import { validateRequest } from '../middleware/validateRequest.js';
 import { storeIdQuerySchema } from '../schemas/common.schema.js';
 import { linkScanIdParamSchema, linkScanLinksQuerySchema, linkScanUrlParamSchema } from '../schemas/link-scan.schema.js';
@@ -19,7 +19,7 @@ linkScansRouter.use(authenticate);
 // the one-active-scan-per-store rule already stops them piling up.
 linkScansRouter.post(
   '/',
-  rateLimit({ name: 'link-scans:start', windowMs: 60 * 1000, max: 6, message: 'Too many scans started. Please wait a minute and try again.' }),
+  rateLimit({ name: 'link-scans:start', windowMs: 60 * 1000, max: 6, keyFor: perUserKey, message: 'Too many scans started. Please wait a minute and try again.' }),
   validateRequest({ query: storeIdQuerySchema }),
   asyncHandler(postLinkScan),
 );

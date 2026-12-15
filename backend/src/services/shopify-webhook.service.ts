@@ -29,13 +29,41 @@ export function verifyWebhookHmac(rawBody: Buffer, hmacHeader: string | undefine
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-export async function handleAppUninstalled(shopDomain: string) {
+/**
+ * `triggeredAt` is Shopify's X-Shopify-Triggered-At: when the merchant actually uninstalled. Shopify
+ * delivers at least once and not in order, so this must be safe to run twice and to run late.
+ */
+export async function handleAppUninstalled(shopDomain: string, triggeredAt?: Date | null) {
   const [connection] = await db.select().from(shopifyConnections).where(eq(shopifyConnections.shopDomain, shopDomain)).limit(1);
   if (!connection) return;
 
+  if (connection.uninstalledAt) {
+    // A duplicate or retried delivery. Everything below has already happened: do not tell the
+    // merchant twice, and keep the time of the first uninstall.
+    await db.update(shopifyConnections).set({ lastWebhookAt: new Date() }).where(eq(shopifyConnections.id, connection.id));
+    return;
+  }
+
+  if (triggeredAt && triggeredAt.getTime() < connection.installedAt.getTime()) {
+    // Delayed past a reinstall: the shop has been authorised again since this uninstall happened, so
+    // acting on it would mark a live shop uninstalled. Acknowledged (the controller answers 200) so
+    // Shopify stops retrying, but not applied.
+    console.log(`[scorelo-api] shopify: webhook app/uninstalled for ${shopDomain} ignored — triggered before the latest install`);
+    return;
+  }
+
   await db
     .update(shopifyConnections)
-    .set({ uninstalledAt: new Date(), lastWebhookAt: new Date() })
+    .set({
+      uninstalledAt: new Date(),
+      lastWebhookAt: new Date(),
+      // Shopify has revoked both tokens; keeping the refresh token until shop/redact (~48h) would
+      // leave a live-looking credential that serves no purpose. (access_token_encrypted is NOT NULL,
+      // so it stays — and is dead — and the expiry is set so nothing treats it as usable.)
+      refreshTokenEncrypted: null,
+      refreshTokenExpiresAt: null,
+      accessTokenExpiresAt: new Date(0),
+    })
     .where(eq(shopifyConnections.id, connection.id));
 
   // The merchant did this in Shopify's admin, not in Rankvora AI, so nothing on screen would ever

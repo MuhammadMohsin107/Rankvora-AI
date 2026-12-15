@@ -71,6 +71,12 @@ export function verifyShopifyIdToken(token: string): ShopifyIdTokenClaims {
     throw new ShopifyIdTokenError(error instanceof Error ? error.message : 'invalid token');
   }
 
+  // jsonwebtoken checks `exp` only when it is present, so a correctly signed token with no expiry would
+  // be valid forever. Shopify always sends exp and jti; a token without them is not one of its.
+  // `sid` and `sub` are left optional: nothing here depends on either.
+  if (typeof payload.exp !== 'number') throw new ShopifyIdTokenError('the token has no expiry');
+  if (typeof payload.jti !== 'string' || !payload.jti) throw new ShopifyIdTokenError('the token has no jti');
+
   const dest = hostnameOf(payload.dest);
   const issuer = hostnameOf(payload.iss);
   if (!dest || dest !== issuer) throw new ShopifyIdTokenError('iss and dest do not name the same shop');

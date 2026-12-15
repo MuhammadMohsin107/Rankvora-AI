@@ -51,3 +51,23 @@ export function chunkForD1<T>(values: readonly T[], size = D1_ID_LIST_SIZE): T[]
   for (let start = 0; start < values.length; start += size) chunks.push(values.slice(start, start + size));
   return chunks;
 }
+
+/** D1 refuses a LIKE or GLOB pattern longer than this many bytes (limits page: "Maximum length of LIKE or GLOB patterns: 50 bytes"). */
+export const D1_MAX_LIKE_PATTERN_BYTES = 50;
+
+/**
+ * Throws for a bound LIKE/GLOB pattern over D1's limit, as D1 would. SQLite itself accepts any length,
+ * so without this a query whose pattern grows with the data (a long storefront address, a pasted
+ * search phrase) passes every local run and fails only once deployed. Looks at `LIKE ?` / `GLOB ?`
+ * placeholders; a literal pattern in the SQL text is fixed by the author and checked by eye.
+ */
+export function assertLikePatternsWithinD1(query: string, params: readonly unknown[]): void {
+  const operator = /\b(?:like|glob)\s+\?/gi;
+  for (let match = operator.exec(query); match; match = operator.exec(query)) {
+    const ordinal = (query.slice(0, match.index + match[0].length).match(/\?/g) ?? []).length - 1;
+    const value = params[ordinal];
+    if (typeof value === 'string' && Buffer.byteLength(value) > D1_MAX_LIKE_PATTERN_BYTES) {
+      throw new Error(`D1 allows a LIKE or GLOB pattern of at most ${D1_MAX_LIKE_PATTERN_BYTES} bytes; this one is ${Buffer.byteLength(value)}.`);
+    }
+  }
+}

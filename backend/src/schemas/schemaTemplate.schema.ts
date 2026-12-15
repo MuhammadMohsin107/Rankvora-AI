@@ -50,9 +50,42 @@ export const valueSourceSchema: z.ZodType<ValueSourceInput> = z.lazy(() =>
   ]),
 );
 
+/**
+ * The deepest nesting of object/array sources a template may have: the resolver's own limit
+ * (schema-engine/resolver.ts MAX_DEPTH), past which it drops the property anyway. Checked before
+ * parsing because the recursive schema above would otherwise overflow the stack on a body nested
+ * a thousand levels deep (still under the 100 kb body limit) and answer 500.
+ */
+const MAX_TEMPLATE_DEPTH = 12;
+
+/** Walks the raw input without recursion, so the check itself cannot overflow. */
+function exceedsDepth(input: unknown, limit: number): boolean {
+  const stack: Array<[unknown, number]> = [[input, 0]];
+  while (stack.length > 0) {
+    const [node, depth] = stack.pop()!;
+    if (typeof node !== 'object' || node === null) continue;
+    const source = node as { kind?: unknown; properties?: unknown; items?: unknown };
+    if (source.kind !== 'object' && source.kind !== 'array') continue;
+    if (depth >= limit) return true;
+    const children = source.kind === 'object'
+      ? (typeof source.properties === 'object' && source.properties !== null ? Object.values(source.properties) : [])
+      : (Array.isArray(source.items) ? source.items : []);
+    for (const child of children) stack.push([child, depth + 1]);
+  }
+  return false;
+}
+
+const templateProperties = z.preprocess((value, ctx) => {
+  if (typeof value === 'object' && value !== null && Object.values(value).some((source) => exceedsDepth(source, MAX_TEMPLATE_DEPTH))) {
+    ctx.addIssue({ code: 'custom', message: `Nested deeper than ${MAX_TEMPLATE_DEPTH} levels` });
+    return z.NEVER;
+  }
+  return value;
+}, z.record(z.string().min(1).max(64), valueSourceSchema));
+
 export const upsertSchemaTemplateSchema = z.object({
   enabled: z.boolean(),
-  properties: z.record(z.string().min(1).max(64), valueSourceSchema),
+  properties: templateProperties,
 }).strict();
 
 export const schemaTemplateParamsSchema = z.object({

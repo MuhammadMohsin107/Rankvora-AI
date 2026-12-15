@@ -5,6 +5,7 @@ import { asyncHandler } from '../middleware/asyncHandler.js';
 import { authenticate } from '../middleware/authenticate.js';
 import { validateRequest } from '../middleware/validateRequest.js';
 import { storeIdQuerySchema } from '../schemas/common.schema.js';
+import { perUserKey, rateLimit } from '../middleware/rateLimit.js';
 
 /**
  * PageSpeed Insights.
@@ -21,5 +22,10 @@ import { storeIdQuerySchema } from '../schemas/common.schema.js';
 export const pagespeedRouter = Router();
 
 pagespeedRouter.get('/status', authenticate, validateRequest({ query: storeIdQuerySchema }), asyncHandler(getPagespeedStatus));
-pagespeedRouter.post('/run', authenticate, validateRequest({ query: storeIdQuerySchema }), asyncHandler(postPagespeedRun));
-pagespeedRouter.post('/run-page', authenticate, validateRequest({ query: storeIdQuerySchema, body: pageSpeedPageSchema }), asyncHandler(postPagespeedPageRun));
+// /run and /run-page each make two Google PageSpeed calls on the server's shared key and store two
+// rows, so they are limited per account (the status read is not).
+const runLimit = rateLimit({ name: 'pagespeed:run', windowMs: 60 * 60 * 1000, max: 10, keyFor: perUserKey, message: 'Too many speed tests. Please try again later.' });
+const runPageLimit = rateLimit({ name: 'pagespeed:run-page', windowMs: 60 * 60 * 1000, max: 30, keyFor: perUserKey, message: 'Too many speed tests. Please try again later.' });
+
+pagespeedRouter.post('/run', authenticate, runLimit, validateRequest({ query: storeIdQuerySchema }), asyncHandler(postPagespeedRun));
+pagespeedRouter.post('/run-page', authenticate, runPageLimit, validateRequest({ query: storeIdQuerySchema, body: pageSpeedPageSchema }), asyncHandler(postPagespeedPageRun));

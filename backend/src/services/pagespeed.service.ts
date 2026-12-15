@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull, like, notLike } from 'drizzle-orm';
+import { and, desc, eq, isNull, notLike, or, sql, type AnyColumn } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { pagespeedReports, shopifyConnections, stores } from '../db/schema.js';
 import { env, pagespeedKeyed } from '../config/env.js';
@@ -556,8 +556,15 @@ function rowToReport(row: typeof pagespeedReports.$inferSelect): PageSpeedReport
  * One query per strategy rather than a window function: the table is append-only and the index is
  * (store, strategy, fetched_at), so each of these is a single index seek, and it keeps the audit
  * engine's read identical to the card's.
+ *
+ * OF THIS STOREFRONT ONLY. A store keeps its readings when a different shop is connected or its
+ * address changes, and the old site's LCP, layout shift and score must not be graded or shown as the
+ * current one's (latestPageReports does the same for product and collection pages). With no usable
+ * storefront there is nothing to match, so there is no reading.
  */
-export async function latestPageSpeedReports(storeId: number): Promise<PageSpeedReport[]> {
+export async function latestPageSpeedReports(storeId: number, knownStorefrontUrl?: string | null): Promise<PageSpeedReport[]> {
+  const storefrontUrl = knownStorefrontUrl === undefined ? await storefrontUrlFor(storeId) : knownStorefrontUrl;
+  if (!storefrontUrl) return [];
   const rows = await Promise.all(
     PAGESPEED_STRATEGIES.map(async (strategy) => {
       const [row] = await db
@@ -566,6 +573,7 @@ export async function latestPageSpeedReports(storeId: number): Promise<PageSpeed
         .where(and(
           eq(pagespeedReports.storeId, storeId),
           eq(pagespeedReports.strategy, strategy),
+          or(eq(pagespeedReports.requestedUrl, storefrontUrl), startsWith(pagespeedReports.requestedUrl, `${storefrontUrl}/`)),
           // A product or collection run is not the storefront's own reading.
           notLike(pagespeedReports.requestedUrl, '%/products/%'),
           notLike(pagespeedReports.requestedUrl, '%/collections/%'),
@@ -579,6 +587,14 @@ export async function latestPageSpeedReports(storeId: number): Promise<PageSpeed
 }
 
 /**
+ * `column` starts with `prefix`. Not LIKE: D1 refuses a LIKE pattern over 50 bytes, and a storefront
+ * address plus "/collections/%" passes that for an ordinary long shop handle. substr() takes any length.
+ */
+function startsWith(column: AnyColumn, prefix: string) {
+  return sql`substr(${column}, 1, ${[...prefix].length}) = ${prefix}`;
+}
+
+/**
  * The newest product-page and collection-page readings per strategy — of THIS storefront only, so a
  * page of a shop that was connected earlier is never shown as one of this shop's.
  */
@@ -588,7 +604,7 @@ export async function latestPageReports(storeId: number, storefrontUrl: string):
       const rows = await db
         .select()
         .from(pagespeedReports)
-        .where(and(eq(pagespeedReports.storeId, storeId), like(pagespeedReports.requestedUrl, `${storefrontUrl}/${folder}/%`)))
+        .where(and(eq(pagespeedReports.storeId, storeId), startsWith(pagespeedReports.requestedUrl, `${storefrontUrl}/${folder}/`)))
         .orderBy(desc(pagespeedReports.fetchedAt))
         .limit(10);
       const latest = PAGESPEED_STRATEGIES.map((strategy) => rows.find((row) => row.strategy === strategy));
@@ -604,7 +620,7 @@ export async function latestPageReports(storeId: number, storefrontUrl: string):
 export async function pageSpeedInputs(storeId: number): Promise<{ reports: PageSpeedReport[]; pageReports: PageSpeedReport[]; lastError: string | null }> {
   const storefrontUrl = await storefrontUrlFor(storeId);
   const [reports, pageReports, connector] = await Promise.all([
-    latestPageSpeedReports(storeId),
+    latestPageSpeedReports(storeId, storefrontUrl),
     storefrontUrl ? latestPageReports(storeId, storefrontUrl) : Promise.resolve([]),
     readConnectorRow(storeId, 'pagespeed'),
   ]);
@@ -807,7 +823,7 @@ export interface PageSpeedRefresh {
 async function stalePages(storeId: number, now: number): Promise<{ page: PageSpeedPageKind; url: string }[]> {
   const storefrontUrl = await storefrontUrlFor(storeId);
   if (!storefrontUrl) return [];
-  const [home, pages] = await Promise.all([latestPageSpeedReports(storeId), latestPageReports(storeId, storefrontUrl)]);
+  const [home, pages] = await Promise.all([latestPageSpeedReports(storeId, storefrontUrl), latestPageReports(storeId, storefrontUrl)]);
   const freshSince = new Date(now - PAGESPEED_REFRESH_AFTER_MS).toISOString();
   const stale = (reports: PageSpeedReport[]) =>
     PAGESPEED_STRATEGIES.some((strategy) => !reports.some((report) => report.strategy === strategy && report.fetchedAt > freshSince));
