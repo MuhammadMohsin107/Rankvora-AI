@@ -14,6 +14,7 @@ import { useSectionTab } from '../../components/nav';
 import { SECTION_TABS } from '../../routes';
 import { ArticleCalendar } from '../catalog/articles';
 import { useToast } from '../../host/Toast';
+import { NotConnectedNotice } from '../../components/NotConnected';
 import { fmtDate, fmtNum, fmtRelative } from '../../fixtures/util';
 import type { ArticleTopic, StudioAutomation } from '../../state/types';
 
@@ -246,6 +247,7 @@ export function Studio() {
   const tabs = SECTION_TABS.studio.map((t) => ({ id: t.id, label: t.label, count: t.id === 'articles' ? state.articles.length : t.id === 'automation' ? (state.studio.on ? 'On' : 'Off') : undefined, tone: t.id === 'automation' && state.studio.on ? ('success' as const) : undefined }));
   return (
     <Page heading="AI Content Studio" description="Publish blog articles around your keywords, regularly. Write them yourself with AI, or let automation find the keywords, write and schedule.">
+      <NotConnectedNotice>The planner, article writer, calendar and automation here are not connected to your store yet: the article text is not written by an AI service, and nothing is saved or published to your Shopify blog. Use this page to look around only.</NotConnectedNotice>
       <Tabs tabs={tabs} active={tab} onChange={setTab} label="AI Content Studio" />
       <TabPanel id={tab}>{tab === 'planner' ? <Planner /> : tab === 'generator' ? <Generator /> : tab === 'automation' ? <Automation /> : tab === 'calendar' ? <Embedded><ArticleCalendar /></Embedded> : <Articles />}</TabPanel>
     </Page>

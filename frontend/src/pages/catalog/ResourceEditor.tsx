@@ -11,6 +11,7 @@ import { scorePage, savedDraft, scoreTone, scoreLabel, type PageDraft, type Scor
 import { descriptionFor, collectionIntroFor, articleDraftFor, fixText, ruleText } from '../../state/generators';
 import { subjects, words } from '../../fixtures/results';
 import { useToast } from '../../host/Toast';
+import { NotConnectedNotice } from '../../components/NotConnected';
 import { fmtDate, fmtMoney, uid } from '../../fixtures/util';
 import type { ResourceType } from '../../state/types';
 
@@ -35,7 +36,7 @@ const Counter = ({ n, min, max }: { n: number; min: number; max: number }) => <P
  * the three tabs hold the text, the search snippet and how AI assistants read the page. Save writes straight to the store.
  */
 function ResourceEditor({ type, id }: { type: ResourceType; id: string }) {
-  const { state, dispatch } = useStore(); const toast = useToast();
+  const { state, dispatch, isLive } = useStore(); const toast = useToast();
   const saved = useMemo(() => savedDraft(state, type, id), [state, type, id]);
   const p = type === 'product' ? state.products.find((x) => x.id === id) : undefined; const c = type === 'collection' ? state.collections.find((x) => x.id === id) : undefined; const a = type === 'article' ? state.articles.find((x) => x.id === id) : undefined; const g = type === 'page' ? state.pages.find((x) => x.id === id) : undefined;
   const savedHtml = saved ? state.html[id] ?? textToHtml(saved.text, a?.outline) : '';
@@ -69,16 +70,17 @@ function ResourceEditor({ type, id }: { type: ResourceType; id: string }) {
   const publish = (when?: string) => { dispatch({ type: 'ARTICLE_PUBLISH', ids: [id], date: when }); setConfirm(null); toast(when ? `Scheduled for ${fmtDate(when)}` : 'Published to your blog'); };
   return (
     <Page heading={draft.title || saved.title} description={`${handle} · ${kind}${p ? ` · ${fmtMoney(p.price)}` : ''}`} actions={<>
-      <s-button icon="external" onClick={() => toast(`In the live app this opens ${adminUrl} in a new tab.`)}>View in Shopify</s-button>
-      <s-button icon="view" onClick={() => toast(`In the live app this opens ${storeUrl} in a new tab.`)}>{live ? 'View on storefront' : 'Preview on storefront'}</s-button>
+      {isLive ? <s-button icon="external" href={`https://${adminUrl}`} target="_blank">View in Shopify</s-button> : <s-button icon="external" onClick={() => toast(`In the live app this opens ${adminUrl} in a new tab.`)}>View in Shopify</s-button>}
+      {isLive ? <s-button icon="view" href={`https://${storeUrl}`} target="_blank">{live ? 'View on storefront' : 'Preview on storefront'}</s-button> : <s-button icon="view" onClick={() => toast(`In the live app this opens ${storeUrl} in a new tab.`)}>{live ? 'View on storefront' : 'Preview on storefront'}</s-button>}
     </>}>
       <Crumb href={inStudio ? '/studio' : '/content'}>{inStudio ? 'AI Content Studio' : 'Content Optimization'}</Crumb><Crumb href={back}>{backLabel}</Crumb>
+      <NotConnectedNotice>Editing this {kind.toLowerCase()} from Rankvora is not connected to your Shopify store yet, so nothing typed here can be saved or published. To change store content, use the fixes on the Findings pages, or edit it in Shopify with the link above.</NotConnectedNotice>
       <div className="rv-edit">
         <div className="rv-stack rv-edit-main">
           <Tabs label="Page editor" active={tab} onChange={(t) => setTab(t as ScoreTab)} tabs={bars.map(([t, label]) => ({ id: t, label, count: open(t), tone: open(t) ? ('warning' as const) : ('success' as const) }))} />
           <TabPanel id={tab}>
             {tab === 'content' && (
-              <Card title={type === 'article' ? 'Article' : 'Description'} subtitle={`${words(draft.text)} words`} actions={<s-button icon="wand" onClick={rewrite}>Rewrite with AI</s-button>}>
+              <Card title={type === 'article' ? 'Article' : 'Description'} subtitle={`${words(draft.text)} words`} actions={<s-button icon="wand" disabled={isLive} onClick={rewrite}>Rewrite with AI</s-button>}>
                 <div className="rv-col" style={{ gap: 12 }}>
                   {a && <s-text-field label="Title" value={draft.title} onInput={(e) => set({ title: e.currentTarget.value })} />}
                   <RichEditor key={id} html={html} resetKey={editorKey} label={`${kind} ${area}`} minHeight={a ? 360 : 220} onChange={(h, text, headings) => { setHtml(h); set({ text, headings }); }} />
@@ -106,7 +108,7 @@ function ResourceEditor({ type, id }: { type: ResourceType; id: string }) {
               </Card>
             </>)}
             {tab === 'ai' && (<>
-              <Card source={'This page’s text in Shopify'} title="What an assistant would quote" subtitle="ChatGPT, Gemini and Perplexity usually lift the opening sentence" actions={<s-button icon="wand" onClick={() => { rewrite(); setTab('content'); }}>Rewrite with AI</s-button>}><blockquote className="rv-quote">{firstSentence || 'There is no text yet.'}</blockquote></Card>
+              <Card source={'This page’s text in Shopify'} title="What an assistant would quote" subtitle="ChatGPT, Gemini and Perplexity usually lift the opening sentence" actions={<s-button icon="wand" disabled={isLive} onClick={() => { rewrite(); setTab('content'); }}>Rewrite with AI</s-button>}><blockquote className="rv-quote">{firstSentence || 'There is no text yet.'}</blockquote></Card>
               <Card source={SRC.pageScore} title="Questions this page answers" subtitle="Assistants recommend pages that answer the question asked">
                 <ul className="rv-checks">{SUBJECTS.map((label, i) => { const ok = subjects[i].test(draft.text.toLowerCase()); return <li key={label}><span className={`dot ${ok ? 'good' : 'bad'}`} role="img" aria-label={ok ? 'Answered' : 'Not answered'} /><span><b>{label}</b><span className="rv-muted">{ok ? 'Answered in the text.' : 'Not mentioned. Add a sentence in the Content tab.'}</span></span></li>; })}</ul>
               </Card>
@@ -120,11 +122,11 @@ function ResourceEditor({ type, id }: { type: ResourceType; id: string }) {
             <Card title="Publishing" actions={<PublishBadge status={a.status} />}>
               <div className="rv-col" style={{ gap: 12 }}>
                 <span className="rv-muted">{a.status === 'published' ? `Published ${a.publishedAt ? fmtDate(a.publishedAt) : ''}` : a.status === 'scheduled' && a.scheduledFor ? `Goes live on ${fmtDate(a.scheduledFor)}` : a.body ? 'Not published yet' : 'This article is planned but not written.'}{a.auto ? ' Written by automation.' : ''}</span>
-                {!a.body ? <s-button variant="primary" icon="wand" onClick={() => { dispatch({ type: 'ARTICLE_PREPARE', id }); toast('Article written. Review it on the left.'); }}>Write with AI</s-button> : (<>
+                {!a.body ? <s-button variant="primary" icon="wand" disabled={isLive} onClick={() => { dispatch({ type: 'ARTICLE_PREPARE', id }); toast('Article written. Review it on the left.'); }}>Write with AI</s-button> : (<>
                   <label className="rv-col" style={{ gap: 4 }}><span className="rv-strong" style={{ fontSize: 13 }}>Publish date</span><input type="date" className="rv-input" value={date} min={new Date().toISOString().slice(0, 10)} onChange={(e) => setDate(e.target.value)} /></label>
                   <div className="rv-side-actions">
-                    {a.status !== 'published' && <s-button variant="primary" disabled={dirty} onClick={() => setConfirm('publish')}>Publish now</s-button>}
-                    <s-button disabled={!date || dirty} onClick={() => setConfirm('schedule')}>Schedule</s-button>
+                    {a.status !== 'published' && <s-button variant="primary" disabled={dirty || isLive} onClick={() => setConfirm('publish')}>Publish now</s-button>}
+                    <s-button disabled={!date || dirty || isLive} onClick={() => setConfirm('schedule')}>Schedule</s-button>
                     {(a.status === 'published' || a.status === 'scheduled') && <s-button onClick={() => { dispatch({ type: 'ARTICLE_TO_DRAFT', ids: [id] }); toast('Moved back to drafts'); }}>Move to draft</s-button>}
                   </div>
                   {dirty && <span className="rv-muted" style={{ fontSize: 12 }}>Save your changes before publishing.</span>}
@@ -143,7 +145,7 @@ function ResourceEditor({ type, id }: { type: ResourceType; id: string }) {
       </div>
       <div className={`rv-savebar${dirty ? ' dirty' : ''}`} role="group" aria-label="Save changes">
         <span className="rv-muted">{dirty ? 'You have unsaved changes.' : 'All changes saved.'}</span>
-        <span className="rv-row"><s-button disabled={!dirty} onClick={discard}>Discard</s-button><s-button variant="primary" disabled={!dirty} onClick={save}>Save</s-button></span>
+        <span className="rv-row"><s-button disabled={!dirty} onClick={discard}>Discard</s-button><s-button variant="primary" disabled={!dirty || isLive} onClick={save}>Save</s-button></span>
       </div>
       <Dialog open={confirm !== null} onClose={() => setConfirm(null)} heading={confirm === 'publish' ? 'Publish this article now?' : `Schedule for ${date ? fmtDate(date) : ''}?`} footer={<><s-button onClick={() => setConfirm(null)}>Cancel</s-button><s-button variant="primary" onClick={() => publish(confirm === 'schedule' ? new Date(`${date}T14:00:00Z`).toISOString() : undefined)}>{confirm === 'publish' ? 'Publish now' : 'Schedule'}</s-button></>}>
         <p style={{ margin: 0 }}>{confirm === 'publish' ? 'The article goes live on your Shopify blog straight away.' : 'The article is published on your Shopify blog on that date. You can move it back to drafts before then.'}</p>

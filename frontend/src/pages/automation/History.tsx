@@ -8,8 +8,15 @@ import { useTableState, DataTable, PageInfo, SortSelect, FilterBar } from '../..
 import { useToast } from '../../host/Toast';
 import type { ChangeBatch } from '../../state/types';
 import { fmtDateTime, fmtRelative } from '../../fixtures/util';
+import { LiveHistory } from './LiveHistory';
 
+/** A connected store reads its history from the server, page by page; the demo reads its simulated batches. */
 export function History() {
+  const { isLive } = useStore();
+  return isLive ? <LiveHistory /> : <DemoHistory />;
+}
+
+function DemoHistory() {
   const { state } = useStore();
   const t = useTableState<ChangeBatch>(state.batches, {
     pageSize: 10, initialSort: 'updated', initialDir: 'desc', getId: (b) => b.id,
@@ -54,7 +61,7 @@ export function History() {
 
 export function BatchDetail() {
   const { id } = useParams();
-  const { state, dispatch } = useStore();
+  const { state, dispatch, isLive } = useStore();
   const toast = useToast();
   const b = state.batches.find((x) => x.id === id);
   if (!b) return <Page heading="Batch not found"><Crumb href="/content/history">History</Crumb><Empty heading="This batch does not exist" /></Page>;
@@ -68,12 +75,13 @@ export function BatchDetail() {
     <Page heading={b.title}>
       <Crumb href="/content/history">History</Crumb>
       <PageSub>{`${pillarLabel(b.pillar)} · ${b.changes.length} change${b.changes.length === 1 ? '' : 's'} · ${b.actor} · ${b.policy}`}</PageSub>
-      {b.status === 'approved' && apply.ok && <s-button slot="primary-action" variant="primary" onClick={() => { dispatch({ type: 'APPLY', batchId: b.id }); toast('Applying…'); }}>Apply</s-button>}
-      {b.status === 'failed' && apply.ok && <s-button slot="primary-action" variant="primary" onClick={() => { dispatch({ type: 'RETRY', batchId: b.id }); toast('Retrying…'); }}>Retry</s-button>}
+      {!isLive && b.status === 'approved' && apply.ok && <s-button slot="primary-action" variant="primary" onClick={() => { dispatch({ type: 'APPLY', batchId: b.id }); toast('Applying…'); }}>Apply</s-button>}
+      {!isLive && b.status === 'failed' && apply.ok && <s-button slot="primary-action" variant="primary" onClick={() => { dispatch({ type: 'RETRY', batchId: b.id }); toast('Retrying…'); }}>Retry</s-button>}
       {b.status === 'verified' && b.undoEligible && <s-button slot="primary-action" variant="primary" tone="critical" onClick={() => { dispatch({ type: 'UNDO', batchId: b.id }); toast('Undo complete: previous values restored'); }}>Undo change</s-button>}
       {approval && <s-button slot="secondary-actions" href={`/content/approvals/${approval.id}`}>Approval</s-button>}
       {rule && <s-button slot="secondary-actions" href={`/issue/${rule.id}`}>Finding</s-button>}
-      {b.status === 'failed' && <Notice slot="supplemental-start" tone="critical" heading="Verification failed"><s-paragraph>{b.failureReason}</s-paragraph></Notice>}
+      {b.status === 'failed' && <Notice slot="supplemental-start" tone="critical" heading={isLive ? 'This change could not be saved' : 'Verification failed'}><s-paragraph>{isLive ? (b.evidence[0] ?? b.failureReason) : b.failureReason}</s-paragraph>{isLive && <s-paragraph>Nothing was changed in your store for this item. Open the issue and review a new draft to try again.</s-paragraph>}</Notice>}
+      {isLive && b.status === 'verified' && !b.undoEligible && <Notice slot="supplemental-start" tone="info" heading="Undo is not available for this change"><s-paragraph>{b.failureReason ?? 'The server did not offer an undo for it.'}</s-paragraph></Notice>}
       {b.status === 'verified' && b.verificationNote && <Notice slot="supplemental-start" tone="success" heading="Verified"><s-paragraph>{b.verificationNote}{rule && result ? ` Finding “${rule.title}” is now ${result.status === 'passed' ? 'passing' : `${result.affectedCount} affected`}.` : ''}</s-paragraph></Notice>}
       {b.status === 'rolled-back' && <Notice slot="supplemental-start" tone="info" heading="Rolled back"><s-paragraph>Previous values and evidence were restored. {rule ? `The finding “${rule.title}” returned to its earlier state.` : ''}</s-paragraph></Notice>}
       {(b.status === 'approved' || b.status === 'failed') && !apply.ok && <Notice slot="supplemental-start" tone="info" heading="Cannot apply in the current mode"><s-paragraph>{apply.reason}</s-paragraph></Notice>}

@@ -6,6 +6,7 @@ import { areaConfig, featureState, AI_AREAS } from '../state/rules';
 import { areaHref } from '../routes';
 import { useToast } from '../host/Toast';
 import { Dialog } from './Dialog';
+import { LiveFixDialog } from './LiveFixDialog';
 import { ResourceThumb } from './ResourceThumb';
 import { Pill } from './viz';
 import { uid } from '../fixtures/util';
@@ -23,7 +24,11 @@ const SHOWN = 50;
  * run before anything can be saved. The toast that follows offers Undo.
  */
 export function FixDialog({ items, onClose }: { items: FixItem[] | null; onClose: () => void }) {
-  return items ? <FixDialogBody key={items.map((i) => i.issueId + (i.resourceIds?.join(',') ?? 'all')).join('|')} items={items} onClose={onClose} /> : null;
+  const { isLive } = useStore();
+  if (!items) return null;
+  const key = items.map((i) => i.issueId + (i.resourceIds?.join(',') ?? 'all')).join('|');
+  // A connected store never runs the demo's simulated rewrite: drafts, saving and undo all go to the server.
+  return isLive ? <LiveFixDialog key={key} items={items} onClose={onClose} /> : <FixDialogBody key={key} items={items} onClose={onClose} />;
 }
 
 function FixDialogBody({ items, onClose }: { items: FixItem[]; onClose: () => void }) {

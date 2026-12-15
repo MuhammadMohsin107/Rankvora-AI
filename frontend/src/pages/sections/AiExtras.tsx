@@ -23,7 +23,16 @@ const VOICE: [string, number][] = [['Northline Home', 40], ['oakandlinen.test', 
 
 /** GEO: what the rest of the web says about the brand. */
 export function Mentions() {
-  const { state } = useStore(); const toneOf: Record<string, Tone> = { Positive: 'success', Neutral: 'neutral', Negative: 'critical' }; const max = Math.max(...VOICE.map((v) => v[1]));
+  const { state, isLive } = useStore();
+  if (isLive) return (
+    <>
+      <Card source={SRC.mentions} title="Brand mentions around the web" subtitle="Reviews, press, forums and lists that name your brand">
+        <div className="rv-empty">Mentions on other websites are not measured yet. Rankvora does not read the rest of the web for your brand, so it shows no counts, no competitors and no list of sources here. Nothing on this tab is an estimate.</div>
+      </Card>
+      <Card source={SRC.mentions} title="Mention findings"><FindingsList items={findings(state, { subArea: 'brand-mentions' })} /></Card>
+    </>
+  );
+  const toneOf: Record<string, Tone> = { Positive: 'success', Neutral: 'neutral', Negative: 'critical' }; const max = Math.max(...VOICE.map((v) => v[1]));
   return (
     <>
       <div className="rv-tiles">
@@ -53,7 +62,7 @@ export function Mentions() {
 
 /** Share of voice, cited sources and wrong facts across every recorded assistant answer. */
 export function AnswerQuality() {
-  const { state } = useStore(); const obs = state.prompts.flatMap((p) => p.observations);
+  const { state, isLive } = useStore(); const obs = state.prompts.flatMap((p) => p.observations);
   if (!obs.length) return null;
   const brand = obs.filter((o) => o.brandMentioned).length; const comps = new Map<string, number>(); obs.forEach((o) => o.competitors.forEach((c) => comps.set(c, (comps.get(c) ?? 0) + 1)));
   const top = [...comps.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4); const max = Math.max(brand, ...top.map((t) => t[1]), 1);
@@ -62,8 +71,8 @@ export function AnswerQuality() {
   return (
     <div className="rv-grid rv-g3">
       <Card source={SRC.ai} title="Share of voice" subtitle={`Across ${obs.length} recorded answers`}><div className="rv-meters"><Meter label={state.store.name} value={brand} max={max} tone="info" suffix={`${brand} answers`} />{top.map(([c, v]) => <Meter key={c} label={c} value={v} max={max} tone="neutral" suffix={`${v} answers`} />)}</div></Card>
-      <Card source={SRC.ai} title="Most cited sources" subtitle="Sites assistants point to for your questions"><ul className="rv-list">{[...cited.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([h, v]) => <li key={h}><span>{h}</span><Pill tone={h.includes(state.store.domain) ? 'success' : 'neutral'}>{v} citation{v === 1 ? '' : 's'}</Pill></li>)}</ul></Card>
-      <Card source={`${SRC.ai}, compared with your Shopify data`} title="What assistants got wrong" subtitle="Answers that state a fact your store contradicts" actions={<s-link href="/ai/products">Conflicting facts</s-link>}><ul className="rv-list">{(wrong?.status === 'open' ? [['Perplexity', 'Hudson Oak Dining Table is 72 in wide', 'Your metafield says 78 in'], ['Gemini', 'Returns accepted within 14 days', 'Your policy says 30 days']] : []).map(([who, said, truth]) => <li key={said} style={{ alignItems: 'flex-start' }}><span className="rv-col" style={{ gap: 2 }}><span className="rv-strong">{who}: “{said}”</span><span className="rv-muted" style={{ fontSize: 12 }}>{truth}</span></span><Pill tone="critical">Wrong</Pill></li>)}{wrong?.status !== 'open' && <li><span className="rv-muted">No wrong facts found in the recorded answers.</span></li>}</ul></Card>
+      <Card source={SRC.ai} title="Most cited sources" subtitle="Sites assistants point to for your questions">{isLive && cited.size === 0 ? <div className="rv-empty">The recorded answers do not include the pages assistants cited, so no sources are listed.</div> : <ul className="rv-list">{[...cited.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([h, v]) => <li key={h}><span>{h}</span><Pill tone={h.includes(state.store.domain) ? 'success' : 'neutral'}>{v} citation{v === 1 ? '' : 's'}</Pill></li>)}</ul>}</Card>
+      <Card source={`${SRC.ai}, compared with your Shopify data`} title="What assistants got wrong" subtitle="Answers that state a fact your store contradicts" actions={<s-link href="/ai/products">Conflicting facts</s-link>}>{isLive ? <div className="rv-empty">Not measured. Rankvora does not compare what assistants said with the facts in your store yet, so it lists no wrong answers.</div> : <ul className="rv-list">{(wrong?.status === 'open' ? [['Perplexity', 'Hudson Oak Dining Table is 72 in wide', 'Your metafield says 78 in'], ['Gemini', 'Returns accepted within 14 days', 'Your policy says 30 days']] : []).map(([who, said, truth]) => <li key={said} style={{ alignItems: 'flex-start' }}><span className="rv-col" style={{ gap: 2 }}><span className="rv-strong">{who}: “{said}”</span><span className="rv-muted" style={{ fontSize: 12 }}>{truth}</span></span><Pill tone="critical">Wrong</Pill></li>)}{wrong?.status !== 'open' && <li><span className="rv-muted">No wrong facts found in the recorded answers.</span></li>}</ul>}</Card>
     </div>
   );
 }
@@ -88,16 +97,24 @@ export function CrawlerVisits() {
 }
 
 export function FeedStatus() {
-  const { state } = useStore(); const gmc = state.connections.find((c) => c.id === 'gmc'); const n = state.products.length;
+  const { state, isLive } = useStore(); const gmc = state.connections.find((c) => c.id === 'gmc'); const n = state.products.length;
   return (
     <Card source={SRC.gmc} title="Product feed" subtitle="Google Merchant Center: what Shopping and AI shopping surfaces receive" actions={<Pill tone={gmc?.status === 'connected' ? 'success' : 'neutral'}>{gmc?.status === 'connected' ? 'Connected' : 'Not connected'}</Pill>}>
-      {gmc?.status === 'connected' ? <div className="rv-meters"><Meter label="Approved" value={n - 31} max={n} tone="success" suffix={`${n - 31} of ${n}`} /><Meter label="Limited: missing GTIN or category" value={24} max={n} tone="warning" suffix="24" /><Meter label="Disapproved: price or stock mismatch" value={7} max={n} tone="critical" suffix="7" /></div> : <div className="rv-empty">Connect Merchant Center to see which products are approved, limited or disapproved in your feed.<div style={{ marginTop: 12 }}><s-button href="/integrations/gmc">Connect Merchant Center</s-button></div></div>}
+      {isLive ? <div className="rv-empty">{gmc?.status === 'connected' ? 'Merchant Center is connected, but Rankvora does not read product approvals from it yet, so no counts are shown.' : 'Merchant Center is not connected. Rankvora does not read product approvals from it yet, so no counts are shown.'}</div> : gmc?.status === 'connected' ? <div className="rv-meters"><Meter label="Approved" value={n - 31} max={n} tone="success" suffix={`${n - 31} of ${n}`} /><Meter label="Limited: missing GTIN or category" value={24} max={n} tone="warning" suffix="24" /><Meter label="Disapproved: price or stock mismatch" value={7} max={n} tone="critical" suffix="7" /></div> : <div className="rv-empty">Connect Merchant Center to see which products are approved, limited or disapproved in your feed.<div style={{ marginTop: 12 }}><s-button href="/integrations/gmc">Connect Merchant Center</s-button></div></div>}
     </Card>
   );
 }
 
 export function BrandFacts() {
-  const { state } = useStore(); const s = state.onboarding.setup;
+  const { state, isLive } = useStore(); const s = state.onboarding.setup;
+  if (isLive) {
+    const given: [string, string][] = [['Brand name', s.brandName || state.store.name || 'Not set'], ['Description', s.brandDescription || 'Not set'], ['Official profiles', s.socialProfiles.join(', ') || 'None chosen'], ['Showroom addresses', s.locations.join(', ') || 'None given']];
+    return (
+      <Card source="Your setup answers" title="Brand facts" subtitle="What you told Rankvora about the brand. Rankvora has not compared these with your storefront, markup or public profiles yet." actions={<s-button href="/onboarding/store">Edit in Setup</s-button>}>
+        <ul className="rv-list">{given.map(([fact, value]) => <li key={fact}><span className="rv-strong">{fact}: <span style={{ fontWeight: 450 }}>{value}</span></span></li>)}</ul>
+      </Card>
+    );
+  }
   const rows: [string, string, 'ok' | 'differs' | 'missing', string][] = [
     ['Brand name', s.brandName || state.store.name, 'ok', 'Same in titles, Organization markup and llms.txt'],
     ['Description', s.brandDescription || 'Not set', s.brandDescription ? 'differs' : 'missing', s.brandDescription ? 'Homepage meta description uses different wording' : 'Add a one-line description in Setup'],

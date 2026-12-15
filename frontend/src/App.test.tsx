@@ -29,14 +29,13 @@ vi.mock('./state/backendSync', async (importActual) => {
   const actual = await importActual<typeof import('./state/backendSync')>();
   return {
     ...actual,
-    hydrateLiveState: vi.fn(async () => {
+    hydrateLiveStateDetailed: vi.fn(async () => {
       const s = actual.createEmptyLiveState(null);
       s.store.name = 'Acme Store';
       s.store.myshopifyDomain = 'acme-store.myshopify.com';
       s.onboarding.completed = true;
-      return s;
+      return { state: s, problem: null };
     }),
-    syncActionToBackend: vi.fn(),
   };
 });
 

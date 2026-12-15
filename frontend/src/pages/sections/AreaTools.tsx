@@ -7,6 +7,7 @@ import { Card, Pill, Notice } from '../../components/viz';
 import { Dialog } from '../../components/Dialog';
 import { OptionFields } from '../../components/OptionFields';
 import { useToast } from '../../host/Toast';
+import { NotConnectedNotice } from '../../components/NotConnected';
 import { uid } from '../../fixtures/util';
 
 type Draft = Record<string, FeatureValue>;
@@ -57,7 +58,7 @@ function Feature({ areaId, f, value, onChange, fixes }: { areaId: string; f: Fea
  * are flagged right now, Save asks once how many it may fix, then writes them.
  */
 export function AreaSettingsView({ areaId, inline }: { areaId: string; inline?: boolean }) {
-  const { state, dispatch } = useStore(); const toast = useToast();
+  const { state, dispatch, isLive } = useStore(); const toast = useToast();
   const area = state.subAreas.find((a) => a.id === areaId)!; const cfg = useMemo(() => areaConfig(areaId, area.name), [areaId, area.name]); const mode = areaMode(areaId);
   const fixable = state.issueTypes.filter((i) => i.subArea === areaId && i.supportedAction !== 'none');
   // "Fix automatically" only makes sense where there is something Rankvora can change.
@@ -83,6 +84,7 @@ export function AreaSettingsView({ areaId, inline }: { areaId: string; inline?: 
   const onCount = features.filter((f) => (draft[f.id] ?? featureDefault(f)).on).length;
   return (
     <>
+      <NotConnectedNotice>These settings and the rules that fix pages automatically are not connected to your store yet, so changes made here are not saved and nothing is applied to your store.</NotConnectedNotice>
       {mode === 'settings' && <Notice tone="info" heading="Rankvora manages this for your storefront"><s-paragraph>Every type you switch on is added to your storefront by Rankvora. If your theme or another app already adds the same type, Rankvora’s copy takes its place, so each page carries one clean version and you manage all of it here.</s-paragraph></Notice>}
       {groups.map((g) => <Card key={g || 'all'} title={g || (inline ? 'Settings' : `${area.name} settings`)} subtitle={g ? undefined : cfg.intro}>{list(features.filter((f) => (f.group ?? '') === g))}</Card>)}
       <div className={`rv-savebar${dirty ? ' dirty' : ''}`} role="group" aria-label="Save settings">
@@ -90,7 +92,7 @@ export function AreaSettingsView({ areaId, inline }: { areaId: string; inline?: 
         <span className="rv-row">
           <s-button variant="tertiary" onClick={() => setDraft(Object.fromEntries(features.map((f) => [f.id, featureDefault(f)])))}>Restore defaults</s-button>
           <s-button disabled={!dirty} onClick={() => setDraft(saved)}>Discard</s-button>
-          <s-button variant="primary" disabled={!dirty} onClick={save}>Save</s-button>
+          <s-button variant="primary" disabled={!dirty || isLive} onClick={save}>Save</s-button>
         </span>
       </div>
       {!inline && <Card title="Frequently asked questions"><div className="rv-faq">{cfg.faq.map(([q, a]) => <details key={q}><summary>{q}<s-icon type="chevron-down" size="small" /></summary><div>{a}</div></details>)}</div></Card>}

@@ -1,15 +1,17 @@
-import { api } from '../lib/api';
+import { api, ApiError } from '../lib/api';
 import { isoDate } from '../fixtures/util';
 import { issueTypesFixture, subAreasFixture } from '../fixtures/pillars';
 import { integrationCatalog } from '../data/integrationCatalog';
 import { fetchDashboardData } from '../data/dashboard/dashboard.repository';
 import { fetchAnalyses, type AnalysisList } from '../data/reports.repository';
-import { fetchFindingRows } from '../data/findings.repository';
+import { fetchFindingRows, fetchFixVerdicts, type FixVerdicts } from '../data/findings.repository';
+import { addVerdict, withLiveFix } from './liveFix';
 import { fetchFixHistory, revertFix, type FixHistoryPage } from '../data/fixCenter.repository';
-import { fetchOnboarding, saveOnboardingStep, completeOnboarding, type OnboardingSnapshot } from '../data/onboarding.repository';
+import { fetchOnboarding, fetchOnboardingSuggestions, saveOnboardingStep, completeOnboarding, type OnboardingSnapshot, type OnboardingSuggestions } from '../data/onboarding.repository';
+import { buildStepPayloads, countryNameFor, pillarFor } from './onboardingMapping';
 import { fetchIntegrations, type IntegrationRecord } from '../data/integrations.repository';
-import { fetchGoogleStatus, fetchGooglePerformance, disconnectGoogle, type SearchConsoleStatus } from '../data/google.repository';
-import { fetchAnalyticsStatus, fetchAnalyticsPerformance, type AnalyticsStatus } from '../data/analytics.repository';
+import { fetchGoogleStatus, fetchGooglePerformance, disconnectGoogle, startGoogleConnect, selectGoogleSite, type SearchConsoleStatus } from '../data/google.repository';
+import { fetchAnalyticsStatus, fetchAnalyticsPerformance, selectAnalyticsProperty, type AnalyticsStatus } from '../data/analytics.repository';
 import { fetchPageSpeedStatus, runPageSpeedMeasurement, type PageSpeedStatus } from '../data/pagespeed.repository';
 import { fetchShopifyStatus, syncShopifyStore, disconnectShopify, type ShopifyStatus } from '../data/shopify.repository';
 import {
@@ -18,28 +20,32 @@ import {
   addPromptQuery,
   deletePromptQuery,
   runBotTest,
+  fetchProductReadiness,
+  fetchAiReferrals,
   type AiDiscoverySettings,
 } from '../data/aiDiscovery.repository';
 import { fetchVisibility, runPairs, type Visibility, type EngineId } from '../data/aiVisibility.repository';
-import { fetchIndexNow, fetchAgentFileStatus, type IndexNowOverview, type AgentFileStatus } from '../data/publishing.repository';
+import { fetchIndexNow, fetchAgentFileStatus, fetchAgentTemplates, verifyIndexNowKeyFile, type IndexNowOverview, type AgentFileStatus } from '../data/publishing.repository';
 import { fetchIndexCoverage, startIndexCheck, runIndexBatch, type CoverageView } from '../data/indexCoverage.repository';
 import { fetchTracked, fetchQueries, trackKeywords, untrackKeyword, type TrackedReport, type QueryReport } from '../data/keywords.repository';
 import { fetchDrafts, type DraftSummary } from '../data/contentStudio.repository';
 import { fetchProductFields, type ProductFieldsPage } from '../data/productFields.repository';
 import { fetchNotifications } from '../data/notifications.repository';
-import { saveSubPillarSettings } from '../data/pageSettings.repository';
-import type { PageSettingValue } from '../data/pageSettings.registry';
 import { startAuditRun, waitForAuditRun } from '../data/audits.repository';
 import type { DashboardData, PriorityIssue } from '../data/dashboard/dashboard.types';
 import type { FindingRow, StoreRow, UserRow } from '../data/api.types';
 import type {
+  AgentTemplateView,
   AiPrompt,
+  BotTest,
   ChangeBatch,
   Connection,
   ConnectionProvider,
   DemoState,
   IssueResult,
+  LiveFix,
   IssueType,
+  LiveReadinessView,
   PillarId,
   Product,
   ScanRun,
@@ -91,17 +97,6 @@ const BACKEND_SUBPILLAR_TO_UI: Record<string, string> = {
   'prompt-tracking': 'prompt-tracking',
 };
 
-const UI_SUBAREA_TO_SETTINGS_SLUG: Record<string, string> = {
-  'title-tags': 'title-tags',
-  'meta-descriptions': 'meta-descriptions',
-  'image-alt': 'image-alt-text',
-  canonicals: 'canonicals',
-  'handles-redirects': 'handles-redirects',
-  'sitemap-indexability': 'sitemap',
-  'internal-links': 'internal-links',
-  schema: 'schema',
-};
-
 const PROVIDER_MAP: Record<string, ConnectionProvider> = {
   shopify: 'Shopify',
   clarity: 'Microsoft Clarity',
@@ -120,10 +115,34 @@ const PROVIDER_MAP: Record<string, ConnectionProvider> = {
   google_business_profile: 'Google Business Profile',
   ai: 'AI assistants',
   kw: 'Keyword and backlink data',
+  // The ids the server and the integration catalog use.
+  'search-console': 'Google Search Console',
+  analytics: 'Google Analytics 4',
+  'merchant-center': 'Google Merchant Center',
+  'business-profile': 'Google Business Profile',
+  'keyword-data': 'Keyword and backlink data',
 };
 
-function mapConnectionProvider(key: string, fallbackName: string): ConnectionProvider {
-  return PROVIDER_MAP[key] ?? PROVIDER_MAP[fallbackName.toLowerCase()] ?? 'Shopify';
+/** The id the app's pages use for each connection, keyed by the id the server and the catalog use. */
+const CONNECTION_ID_MAP: Record<string, string> = {
+  'search-console': 'gsc',
+  google_search_console: 'gsc',
+  analytics: 'ga4',
+  google_analytics: 'ga4',
+  pagespeed: 'psi',
+  'merchant-center': 'gmc',
+  'business-profile': 'gbp',
+  'keyword-data': 'kw',
+};
+
+export const connectionIdFor = (serverId: string): string => CONNECTION_ID_MAP[serverId] ?? serverId;
+
+/**
+ * The provider's own name, or null when it is not one the app knows. Never another provider's name:
+ * a card that cannot be named is left out, not labelled "Shopify".
+ */
+export function mapConnectionProvider(key: string, fallbackName: string): ConnectionProvider | null {
+  return PROVIDER_MAP[key] ?? PROVIDER_MAP[fallbackName.toLowerCase()] ?? null;
 }
 
 function mapPillar(pillar: string): PillarId {
@@ -142,12 +161,9 @@ function mapAuditInterval(freq: string | null | undefined): DemoState['schedule'
   return 'on-demand';
 }
 
-function mapMarketList(countries: string[] | undefined): ('US' | 'CA')[] {
-  if (!countries || countries.length === 0) return ['US'];
-  const mapped: ('US' | 'CA')[] = [];
-  if (countries.includes('US')) mapped.push('US');
-  if (countries.includes('CA')) mapped.push('CA');
-  return mapped.length ? mapped : ['US'];
+/** The markets the merchant saved, as country names. None saved is none: no market is assumed for them. */
+function mapMarketList(countries: string[] | undefined): string[] {
+  return [...new Set((countries ?? []).map(countryNameFor))];
 }
 
 // ─── Empty Honest Live Baseline (no demo fixture content) ─────────────
@@ -174,15 +190,22 @@ export function createEmptyLiveState(user?: UserRow | null): DemoState {
     lastAssessedAt: null,
   }));
 
-  const connections: Connection[] = Object.values(integrationCatalog).map((cat) => ({
-    id: cat.provider,
-    provider: mapConnectionProvider(cat.provider, cat.name),
-    status: cat.available ? 'skipped' : 'disconnected',
-    builtIn: cat.provider === 'shopify' || cat.provider === 'pagespeed',
-    description: cat.data.join(', '),
-    dependentFeatures: cat.data,
-    availableProperties: [],
-  }));
+  const connections: Connection[] = [];
+  for (const cat of Object.values(integrationCatalog)) {
+    const provider = mapConnectionProvider(cat.provider, cat.name);
+    if (!provider) continue;
+    const id = connectionIdFor(cat.provider);
+    connections.push({
+      id,
+      provider,
+      status: cat.available ? 'skipped' : 'disconnected',
+      builtIn: id === 'shopify' || id === 'psi',
+      unavailable: !cat.available || undefined,
+      description: cat.data.join(', '),
+      dependentFeatures: cat.data,
+      availableProperties: [],
+    });
+  }
 
   return {
     version: STATE_VERSION,
@@ -415,12 +438,19 @@ function applyOnboarding(state: DemoState, snap: OnboardingSnapshot | null): voi
       brandName: a.brandName || a.organizationName || state.store.name,
       industries: a.industries ?? [],
       markets: mapMarketList(a.targetCountries),
-      language: p.contentLanguage === 'fr' ? 'fr' : 'en',
-      improveFirst: a.primaryGoal ? [a.primaryGoal] : ['search-snippets'],
+      // What the merchant answered, and nothing else: an unanswered question stays empty instead of showing a guess.
+      language: p.contentLanguage ?? '',
+      improveFirst: (a.priorityPillars ?? []).filter((pillar) => pillarFor(pillar) !== null),
       targetKeywords: a.targetKeywords ?? [],
       competitors: a.competitorDomains ?? [],
       customerQuestions: snap.trackedQuestions.map((q) => q.query),
       crawlerPolicy: state.onboarding.setup.crawlerPolicy,
+      automationConsent: a.automationConsent ?? '',
+    },
+    live: {
+      industryOptions: snap.options?.industries ?? [],
+      detection: { available: snap.detection?.available !== false, reason: snap.detection?.unavailableReason ?? null },
+      suggestions: null,
     },
   };
 
@@ -431,7 +461,49 @@ function applyOnboarding(state: DemoState, snap: OnboardingSnapshot | null): voi
   state.schedule.timezone = snap.schedule.timeZone || state.store.timezone || 'UTC';
 }
 
-function applyConnections(
+type LiveSuggestions = NonNullable<NonNullable<DemoState['onboarding']['live']>['suggestions']>;
+
+/** What the server derived from the merchant's own catalogue. Anything it did not return is left out, never filled in. */
+function toLiveSuggestions(raw: Partial<OnboardingSuggestions> | null): LiveSuggestions {
+  const available = raw?.available === true;
+  return {
+    available,
+    reason: available ? null : raw?.unavailableReason ?? 'The server could not read your catalogue.',
+    industry: raw?.industry?.value ? { value: raw.industry.value, basis: raw.industry.basis ?? '' } : null,
+    keywords: (Array.isArray(raw?.keywords) ? raw.keywords : []).filter((k) => k && typeof k.value === 'string').map((k) => ({ value: k.value, source: k.source ?? '' })),
+    languages: Array.isArray(raw?.languages) ? raw.languages.map((l) => ({ locale: l.locale, primary: Boolean(l.primary) })) : null,
+    detectedCountry: raw?.detectedCountry ?? null,
+  };
+}
+
+const SUGGESTIONS_TTL_MS = 5 * 60 * 1000;
+let suggestionsCache: { userId: number; at: number; value: LiveSuggestions } | null = null;
+export const clearOnboardingSuggestionsCache = (): void => { suggestionsCache = null; };
+
+/**
+ * Setup suggestions are read from Shopify on the server, so they are only asked for while setup is unfinished, and
+ * kept for a few minutes so the refresh that follows every action does not ask again. A failed read is shown as
+ * "unavailable" with the server's reason and is not kept.
+ */
+async function applyOnboardingSuggestions(state: DemoState, user: UserRow): Promise<void> {
+  const live = state.onboarding.live;
+  if (!live || state.onboarding.completed) return;
+  if (suggestionsCache && suggestionsCache.userId === user.id && Date.now() - suggestionsCache.at < SUGGESTIONS_TTL_MS) {
+    live.suggestions = suggestionsCache.value;
+    return;
+  }
+  try {
+    const value = toLiveSuggestions(await fetchOnboardingSuggestions());
+    suggestionsCache = { userId: user.id, at: Date.now(), value };
+    live.suggestions = value;
+  } catch (error) {
+    live.suggestions = { ...toLiveSuggestions(null), reason: describeFailure(error) };
+  }
+}
+
+const GOOGLE_NOT_CONFIGURED_NOTE = 'Google sign-in is not set up on this Rankvora server yet, so it cannot be connected here.';
+
+export function applyConnections(
   state: DemoState,
   integrations: IntegrationRecord[] | null,
   google: SearchConsoleStatus | null,
@@ -447,16 +519,21 @@ function applyConnections(
   };
 
   integrations?.forEach((rec) => {
-    const id = rec.id === 'google_search_console' ? 'gsc' : rec.id === 'google_analytics' ? 'ga4' : rec.id === 'pagespeed' ? 'psi' : rec.id;
+    const id = connectionIdFor(rec.id);
+    const provider = mapConnectionProvider(rec.id, rec.name);
+    if (!provider) return; // a provider the app has no name for is left out, never shown as another one
     const prev = byId.get(id);
+    // Shopify's own status (applyStoreAndShopify) is the authority on the store connection; its catalogue row is not.
+    if (id === 'shopify' && prev?.account) return;
     byId.set(id, {
       id,
-      provider: mapConnectionProvider(rec.id, rec.name),
-      status: mapIntStatus(rec.status),
-      account: rec.detail !== 'No account connected' ? rec.detail : undefined,
+      provider,
+      status: rec.available ? mapIntStatus(rec.status) : 'disconnected',
+      account: rec.available && rec.detail !== 'No account connected' ? rec.detail : undefined,
       lastSync: rec.lastSynced !== 'Never synced' ? rec.lastSynced : undefined,
       error: rec.notice,
       builtIn: id === 'shopify' || id === 'psi',
+      unavailable: !rec.available || undefined,
       description: prev?.description ?? rec.data.join(', '),
       dependentFeatures: rec.data,
       availableProperties: prev?.availableProperties ?? [],
@@ -468,11 +545,13 @@ function applyConnections(
     byId.set('gsc', {
       id: 'gsc',
       provider: 'Google Search Console',
-      status: google.lastError ? 'failed' : google.connected ? 'connected' : 'skipped',
+      // Connected means Google answers for a property the merchant chose. A signed-in account with no property yet is not.
+      status: google.lastError ? 'failed' : google.connected && google.siteUrl ? 'connected' : 'skipped',
       account: google.googleEmail ?? undefined,
       property: google.siteUrl ?? undefined,
       lastSync: google.lastSyncedAt ?? undefined,
       error: google.lastError ?? undefined,
+      connectBlockedReason: google.configured ? undefined : GOOGLE_NOT_CONFIGURED_NOTE,
       description: existing?.description ?? 'Organic search clicks, queries, and index coverage.',
       dependentFeatures: ['Organic search clicks', 'Index coverage', 'Keyword queries'],
       availableProperties: google.siteUrl ? [{ id: google.siteUrl, label: google.siteUrl }] : [],
@@ -484,8 +563,9 @@ function applyConnections(
     byId.set('ga4', {
       id: 'ga4',
       provider: 'Google Analytics 4',
-      status: ga4.lastError ? 'failed' : ga4.connected && ga4.scopeGranted ? 'connected' : ga4.connected ? 'expired' : 'skipped',
+      status: ga4.lastError ? 'failed' : ga4.connected && ga4.scopeGranted && ga4.propertyId ? 'connected' : ga4.connected && !ga4.scopeGranted ? 'expired' : 'skipped',
       account: ga4.googleEmail ?? undefined,
+      connectBlockedReason: ga4.configured ? undefined : GOOGLE_NOT_CONFIGURED_NOTE,
       property: ga4.propertyId ?? undefined,
       lastSync: ga4.lastSyncedAt ?? undefined,
       error: ga4.lastError ?? (!ga4.scopeGranted && ga4.connected ? 'Reconnect Google to grant Analytics scope.' : undefined),
@@ -616,6 +696,7 @@ function applyAuditAndFindings(
   analyses: AnalysisList | null,
   findingRows: FindingRow[] | null,
   fixHistory: FixHistoryPage | null,
+  fixVerdicts: FixVerdicts | null = null,
 ): void {
   if (dash) {
     state.scoreHistory = dash.history.map((h): ScoreSnapshot => ({
@@ -695,6 +776,8 @@ function applyAuditAndFindings(
 
     const rows = findingRows ?? [];
     const matchedResults = new Map<string, IssueResult>();
+    // What the server says about writing each issue's findings to the store; see liveFix.ts.
+    const liveFixByIssue = new Map<string, LiveFix>();
 
     for (const f of rows) {
       const uiSubArea = BACKEND_SUBPILLAR_TO_UI[f.subPillar] ?? f.subPillar;
@@ -719,6 +802,8 @@ function applyAuditAndFindings(
       }
 
       const open = f.status === 'open' || f.status === 'reviewed';
+      const verdict = open ? fixVerdicts?.byFinding.get(f.id) : undefined;
+      if (verdict && fixVerdicts) addVerdict(liveFixByIssue, def.id, verdict, fixVerdicts);
       matchedResults.set(def.id, {
         issueId: def.id,
         status: open ? 'open' : 'passed',
@@ -736,7 +821,7 @@ function applyAuditAndFindings(
 
     state.results = state.issueTypes.map((t) => {
       const m = matchedResults.get(t.id);
-      if (m) return m;
+      if (m) return withLiveFix(m, liveFixByIssue.get(t.id));
       const isMeasured = measuredKeys.has(t.subArea);
       return {
         issueId: t.id,
@@ -794,6 +879,15 @@ function mapEngineProvider(engine: EngineId): 'ChatGPT' | 'Claude' | 'Gemini' | 
   return 'Perplexity';
 }
 
+/** The assistant a recorded model name belongs to, for answers that arrive without the assistant's name. */
+function providerFromModel(model: string | null | undefined): 'ChatGPT' | 'Claude' | 'Gemini' | 'Perplexity' {
+  const m = (model ?? '').toLowerCase();
+  if (m.includes('claude')) return 'Claude';
+  if (m.includes('gemini')) return 'Gemini';
+  if (m.includes('sonar') || m.includes('perplexity')) return 'Perplexity';
+  return 'ChatGPT';
+}
+
 function applyAiAndSearch(
   state: DemoState,
   aiDiscovery: AiDiscoverySettings | null,
@@ -807,19 +901,34 @@ function applyAiAndSearch(
 ): void {
   if (aiDiscovery) {
     state.aiSettings.indexNowKey = aiDiscovery.indexNow.indexNowKey;
-    state.aiSettings.indexNowPublished = Boolean(aiDiscovery.indexNow.indexNowKey);
+    state.aiSettings.promptTracking = {
+      aiConfigured: aiDiscovery.promptTracking.aiConfigured,
+      maxQueries: aiDiscovery.promptTracking.maxQueries,
+      minSamples: aiDiscovery.promptTracking.minSamples,
+      model: aiDiscovery.promptTracking.model,
+    };
   }
   if (indexNow) {
     state.aiSettings.indexNowKey = indexNow.key;
-    state.aiSettings.indexNowPublished = Boolean(indexNow.key && indexNow.keyFileUrl);
+    state.aiSettings.indexNowKeyFileUrl = indexNow.keyFileUrl;
+  }
+  // A key file is only "published" once a check of the storefront found it there. Having a key saved proves nothing.
+  const key = state.aiSettings.indexNowKey;
+  state.aiSettings.indexNowCheck = key && sessionKeyCheck?.forKey === key ? sessionKeyCheck : null;
+  state.aiSettings.indexNowPublished = Boolean(state.aiSettings.indexNowCheck?.usable);
+  if (visibility) {
+    state.aiSettings.assistants = visibility.engines.map((e) => ({ id: e.id, label: e.label, configured: e.configured, selected: e.selected, model: e.model }));
   }
   if (agentFiles) {
-    const llms = agentFiles.files.find((f) => f.path.includes('llms.txt'));
-    const agents = agentFiles.files.find((f) => f.path.includes('agents.md'));
-    state.aiSettings.llmsPublished = llms?.state === 'generated' || llms?.state === 'customised';
-    state.aiSettings.agentsPublished = agents?.state === 'generated' || agents?.state === 'customised';
-    if (agentFiles.checkedAt) state.aiSettings.llmsGeneratedAt = agentFiles.checkedAt;
+    const served = (f?: { state: string }) => f?.state === 'generated' || f?.state === 'customised';
+    state.aiSettings.agentFiles = agentFiles.files.map((f) => ({ path: f.path, url: f.url, state: f.state, httpStatus: f.httpStatus, bytes: f.bytes, upToDate: f.upToDate, detail: f.detail }));
+    // "Live" means a Rankvora or merchant-written file is served, not Shopify's own default.
+    state.aiSettings.llmsPublished = served(agentFiles.files.find((f) => f.path.includes('llms.txt')));
+    state.aiSettings.agentsPublished = served(agentFiles.files.find((f) => f.path.includes('agents.md')));
+    state.aiSettings.llmsGeneratedAt = agentFiles.checkedAt || null;
   }
+  state.aiSettings.agentTemplates = sessionAgentTemplates;
+  state.productReadiness = { checkedAt: sessionReadiness?.checkedAt ?? null, live: sessionReadiness };
 
   const market: 'US' | 'CA' = state.store.country === 'CA' ? 'CA' : 'US';
 
@@ -873,8 +982,8 @@ function applyAiAndSearch(
       observations: q.observations.map((o, idx) => ({
         id: `${q.id}-${idx}`,
         date: o.checkedAt,
-        provider: 'ChatGPT' as const,
-        model: o.model || 'gpt-4o-mini',
+        provider: providerFromModel(o.model),
+        model: o.model || 'unknown model',
         surface: 'API sample' as const,
         market,
         language: 'en',
@@ -902,8 +1011,17 @@ function applyAiAndSearch(
   if (tracked) {
     state.trackedKeywords = tracked.keywords.map((k) => ({
       keyword: k.keyword,
-      addedAt: k.addedAt ?? new Date().toISOString(),
+      addedAt: k.addedAt ?? '',
+      live: {
+        position: k.current ? k.current.position : null,
+        previousPosition: k.previousPosition,
+        clicks: k.current?.clicks ?? 0,
+        impressions: k.current?.impressions ?? 0,
+        history: k.history.map((h) => ({ date: h.date, position: h.position })),
+        source: k.source,
+      },
     }));
+    state.keywordSuggestions = tracked.suggestions;
   }
 
   if (queries && queries.rows.length > 0) {
@@ -913,7 +1031,8 @@ function applyAiAndSearch(
       impressions: r.impressions,
       position: r.position,
       previous: r.previousPosition ?? r.position,
-      url: '/',
+      // The report does not say which page ranks for a query, so no page is claimed.
+      url: '',
     }));
   }
 
@@ -976,7 +1095,24 @@ function applyDrafts(state: DemoState, drafts: DraftSummary[] | null): void {
 
 // ─── Public Hydration Entry Point ─────────────────────────────────────
 
+export interface LiveHydration {
+  state: DemoState;
+  /**
+   * Set when the store itself, its setup answers or its Shopify connection could not be read because the server
+   * failed or could not be reached. A 404 or 409 from these means "nothing yet" and is not a problem. Without
+   * these three the app cannot tell an empty store from an unreachable server, so it must say so.
+   */
+  problem: string | null;
+}
+
+/** A refusal that means "not set up yet", as opposed to the server being down or the request never arriving. */
+const isNothingYet = (error: unknown): boolean => error instanceof ApiError && error.status >= 400 && error.status < 500;
+
 export async function hydrateLiveState(user: UserRow): Promise<DemoState> {
+  return (await hydrateLiveStateDetailed(user)).state;
+}
+
+export async function hydrateLiveStateDetailed(user: UserRow): Promise<LiveHydration> {
   const state = createEmptyLiveState(user);
 
   const [
@@ -987,6 +1123,7 @@ export async function hydrateLiveState(user: UserRow): Promise<DemoState> {
     analysesRes,
     findingRowsRes,
     fixHistoryRes,
+    fixVerdictsRes,
     integrationsRes,
     googleRes,
     ga4Res,
@@ -1009,6 +1146,7 @@ export async function hydrateLiveState(user: UserRow): Promise<DemoState> {
     fetchAnalyses(),
     fetchFindingRows(),
     fetchFixHistory({ status: 'all', page: 1 }),
+    fetchFixVerdicts(),
     fetchIntegrations(),
     fetchGoogleStatus(),
     fetchAnalyticsStatus(),
@@ -1027,6 +1165,7 @@ export async function hydrateLiveState(user: UserRow): Promise<DemoState> {
 
   applyStoreAndShopify(state, settled(storeRes), settled(shopifyRes));
   applyOnboarding(state, settled(onboardingRes));
+  await applyOnboardingSuggestions(state, user);
   applyConnections(state, settled(integrationsRes), settled(googleRes), settled(ga4Res), settled(psiRes));
   applyAuditAndFindings(
     state,
@@ -1034,6 +1173,7 @@ export async function hydrateLiveState(user: UserRow): Promise<DemoState> {
     settled(analysesRes),
     settled(findingRowsRes),
     settled(fixHistoryRes),
+    settled(fixVerdictsRes),
   );
   applyAiAndSearch(
     state,
@@ -1052,6 +1192,8 @@ export async function hydrateLiveState(user: UserRow): Promise<DemoState> {
   const ga4Status = settled(ga4Res);
   if (ga4Status?.connected && ga4Status.scopeGranted && ga4Status.propertyId) {
     const perf = await fetchAnalyticsPerformance(28).catch(() => null);
+    const referrals = await fetchAiReferrals(28).catch(() => null);
+    state.aiSettings.aiReferrals = referrals ? { sessions: referrals.totals.sessions, days: 28 } : null;
     if (perf) {
       state.traffic = [
         {
@@ -1092,159 +1234,312 @@ export async function hydrateLiveState(user: UserRow): Promise<DemoState> {
   }
 
   void settled(notifRes);
-  return state;
+  state.botTests = recentBotTests();
+
+  const core: Array<[string, PromiseSettledResult<unknown>]> = [['your store', storeRes], ['your setup answers', onboardingRes], ['your Shopify connection', shopifyRes]];
+  const down = core.filter(([, res]) => res.status === 'rejected' && !isNothingYet((res as PromiseRejectedResult).reason));
+  const problem = down.length > 0
+    ? `Rankvora could not read ${down.map(([name]) => name).join(' and ')} from the server. What you see may be incomplete, not an empty store.`
+    : null;
+  return { state, problem };
 }
 
 // ─── Outbound Mutation Synchronization ────────────────────────────────
+//
+// In a connected store the browser never decides an outcome on its own. An action either:
+//   • is a form-field edit that is only kept in the browser until it is submitted (`isLocalFormAction`),
+//   • has a server operation behind it (`backendActionFor` returns a function that performs it), or
+//   • has no server operation yet, in which case the store refuses it and says so, instead of changing the
+//     page and claiming it was saved.
+// The success message is produced from what the server actually answered.
 
-export function syncActionToBackend(action: Action, nextState: DemoState, onRefresh: () => void): void {
+/** The sentence shown when a connected store is asked to do something no server operation exists for yet. */
+export const NOT_CONNECTED_MESSAGE = 'This is not connected to your Shopify store yet, so nothing was changed.';
+
+/** Actions that only change what a form in the browser is showing. Nothing is claimed to be saved. */
+const LOCAL_FORM_ACTIONS: ReadonlySet<Action['type']> = new Set<Action['type']>([
+  'HYDRATE_LIVE',
+  'SET_FLAG',
+  'SETUP_SET',
+  'ONBOARDING_STEP',
+  'SET_PERMISSIONS',
+  'SET_SCHEDULE',
+  'SET_NOTIFICATIONS',
+]);
+export const isLocalFormAction = (action: Action): boolean => LOCAL_FORM_ACTIONS.has(action.type);
+
+/** Real bot-test answers from this session, kept so a refresh of the store data does not discard them. */
+const sessionBotTests: BotTest[] = [];
+/** The last real check of the IndexNow key file, the templates built on request and the last product-readiness read of this session. */
+let sessionKeyCheck: { forKey: string; usable: boolean; explanation: string; checkedAt: string } | null = null;
+let sessionAgentTemplates: AgentTemplateView[] | null = null;
+let sessionReadiness: LiveReadinessView | null = null;
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** What went wrong, in the server's own words when it gave any. */
+export function describeFailure(error: unknown): string {
+  if (error instanceof ApiError && error.message) return error.message;
+  if (error instanceof Error && error.message) return error.message;
+  return 'The request did not go through.';
+}
+
+export interface BackendOperation {
+  /** Shown while the server works, for the operations that take long enough to need it. */
+  pending?: string;
+  /** Whether the local reducer may show the expected result straight away. Reverted by the refresh if the call fails. */
+  optimistic?: boolean;
+  /** Performs the operation. Resolves with the success message, or with nothing for no message. Rejects on failure. */
+  run: () => Promise<string | void>;
+}
+
+/**
+ * Saves the setup answers through the step endpoint, steps 1, 2, 3 and 5 in order, with the values the server accepts.
+ * Rejects (before any request when an answer is missing or unsendable) so the store reports the real reason.
+ */
+async function saveOnboardingAnswers(form: DemoState): Promise<void> {
+  const payloads = buildStepPayloads({ setup: form.onboarding.setup, shopName: form.store.name, industryOptions: form.onboarding.live?.industryOptions });
+  for (const payload of payloads) await saveOnboardingStep(payload);
+}
+
+/** `nextState` is only called by the actions that need the browser's form answers, so the others never run the reducer. */
+export function backendActionFor(action: Action, nextState: () => DemoState): BackendOperation | null {
   switch (action.type) {
-    case 'START_SCAN': {
-      void startAuditRun()
-        .then((job) => waitForAuditRun(job.id))
-        .then(() => onRefresh())
-        .catch(() => {
-          onRefresh();
-        });
-      break;
-    }
+    case 'START_SCAN':
+      return {
+        pending: 'Audit started. This can take a few minutes.',
+        optimistic: true,
+        run: async () => {
+          const job = await startAuditRun();
+          const done = await waitForAuditRun(job.id);
+          if (done.status === 'failed') throw new Error(done.error || 'The audit did not finish.');
+          return 'Audit finished. Results are up to date.';
+        },
+      };
 
     case 'ONBOARDING_COMPLETE': {
-      const s = nextState.onboarding.setup;
-      void saveOnboardingStep({
-        step: 5,
-        organizationName: s.storeName || nextState.store.name,
-        brandName: s.brandName || nextState.store.name,
-        industries: s.industries,
-        targetCountries: s.markets,
-        contentLanguage: s.language || 'en',
-        primaryGoal: s.improveFirst[0] ?? 'search-snippets',
-        targetKeywords: s.targetKeywords,
-        competitorDomains: s.competitors,
-        automationConsent: nextState.permissions.mode === 'autopilot' ? 'low_risk' : 'ask',
-      })
-        .then(() => completeOnboarding())
-        .then(() => startAuditRun().catch(() => null))
-        .then((job) => (job ? waitForAuditRun(job.id) : null))
-        .then(() => onRefresh())
-        .catch(() => {});
-      break;
+      const next = nextState();
+      return {
+        pending: 'Saving your setup…',
+        run: async () => {
+          await saveOnboardingAnswers(next);
+          await completeOnboarding();
+          // The audit is only started here, not awaited: waiting would keep setup looking unfinished for minutes.
+          let trackNote = '';
+          const keywords = next.onboarding.setup.targetKeywords;
+          if (keywords.length > 0) {
+            try { await trackKeywords(keywords, 'setup'); } catch { trackNote = ' Your keywords could not be added to the rank tracker; add them under Keyword Research.'; }
+          }
+          try {
+            await startAuditRun();
+          } catch (error) {
+            throw new Error(`Your setup is saved, but the first audit could not be started: ${describeFailure(error).replace(/\.$/, '')}. Start it from the dashboard.${trackNote}`);
+          }
+          return `Setup saved. Your first audit has started and its results will appear on the dashboard when it finishes.${trackNote}`;
+        },
+      };
+    }
+
+    // A finished setup stays editable: changed answers are really saved, the setup is not completed a second time and no audit starts.
+    case 'ONBOARDING_SAVE': {
+      const next = nextState();
+      return { pending: 'Saving your answers…', run: async () => { await saveOnboardingAnswers(next); return 'Your answers are saved.'; } };
     }
 
     case 'KEYWORDS_TRACK': {
-      if (action.keywords.length === 0) break;
-      void trackKeywords(action.keywords, 'manual')
-        .then(() => onRefresh())
-        .catch(() => {});
-      break;
+      if (action.keywords.length === 0) return null;
+      return { run: async () => { await trackKeywords(action.keywords, 'manual'); return `${plural(action.keywords.length, 'keyword')} added to the rank tracker`; } };
     }
 
     case 'KEYWORDS_UNTRACK': {
-      if (action.keywords.length === 0) break;
-      void Promise.all(action.keywords.map((k) => untrackKeyword(k).catch(() => null)))
-        .then(() => onRefresh())
-        .catch(() => {});
-      break;
+      if (action.keywords.length === 0) return null;
+      return {
+        run: async () => {
+          const results = await Promise.allSettled(action.keywords.map((k) => untrackKeyword(k)));
+          const failed = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+          if (failed.length === results.length) throw failed[0].reason;
+          if (failed.length > 0) throw new Error(`${failed.length} of ${results.length} keywords could not be removed.`);
+          return `Stopped tracking ${plural(results.length, 'keyword')}`;
+        },
+      };
     }
 
-    case 'PROMPT_ADD': {
-      void addPromptQuery(action.question, action.brand)
-        .then(() => onRefresh())
-        .catch(() => {});
-      break;
-    }
+    case 'PROMPT_ADD':
+      return { run: async () => { await addPromptQuery(action.question, action.brand); return 'Question tracked'; } };
 
     case 'PROMPT_REMOVE': {
       const numId = Number(action.id);
-      if (!Number.isNaN(numId)) {
-        void deletePromptQuery(numId)
-          .then(() => onRefresh())
-          .catch(() => {});
-      }
-      break;
+      if (Number.isNaN(numId)) return null;
+      return { run: async () => { await deletePromptQuery(numId); return 'Stopped tracking this question'; } };
     }
 
     case 'PROMPT_RUN': {
       const numId = Number(action.id);
-      if (!Number.isNaN(numId)) {
-        const engines: EngineId[] = ['chatgpt', 'gemini', 'claude', 'perplexity'];
-        void runPairs(engines.map((engine) => ({ queryId: numId, engine })))
-          .then(() => onRefresh())
-          .catch(() => {});
-      }
-      break;
+      if (Number.isNaN(numId)) return null;
+      const everyEngine: EngineId[] = ['chatgpt', 'gemini', 'claude', 'perplexity'];
+      // Only the assistants the server says are set up and chosen are asked; the server's own report decides, not a fixed list.
+      const known = nextState().aiSettings.assistants;
+      const engines = known ? known.filter((a) => a.configured && a.selected).map((a) => a.id as EngineId) : everyEngine;
+      return {
+        pending: 'Asking the assistants…',
+        run: async () => {
+          if (engines.length === 0) throw new Error(known && known.some((a) => a.configured) ? 'No assistant is chosen for checks. Choose one under Integrations › AI assistants.' : 'No AI assistant is set up on this server, so nothing can be asked.');
+          const result = await runPairs(engines.map((engine) => ({ queryId: numId, engine })));
+          if (result.checked === 0) {
+            const why = result.failures[0]?.detail;
+            throw new Error(why || 'No assistant could be asked. Check which assistants are set up under AI Discovery.');
+          }
+          return `Asked ${plural(result.checked, 'assistant')}. ${result.mentioned} named your brand.${result.failures.length ? ` ${plural(result.failures.length, 'assistant')} could not be asked.` : ''}`;
+        },
+      };
     }
 
-    case 'AI_GENERATE_INDEXNOW_KEY': {
-      void saveIndexNowKey()
-        .then(() => onRefresh())
-        .catch(() => {});
-      break;
+    case 'AI_GENERATE_INDEXNOW_KEY':
+      return { run: async () => { await saveIndexNowKey(); return 'IndexNow key saved'; } };
+
+    case 'AI_SET_INDEXNOW_PUBLISHED': {
+      // Only "verify" is a real operation: it fetches the key file from the storefront. Marking it unpublished has no server meaning.
+      if (!action.published) return null;
+      const keyChecked = nextState().aiSettings.indexNowKey ?? '';
+      return {
+        pending: 'Looking for the key file on your storefront…',
+        run: async () => {
+          const check = await verifyIndexNowKeyFile();
+          sessionKeyCheck = { forKey: keyChecked, usable: check.usable, explanation: check.explanation, checkedAt: check.checkedAt };
+          if (!check.usable) throw new Error(check.explanation || 'The key file was not found on your storefront.');
+          return 'Key file found on your storefront';
+        },
+      };
     }
+
+    case 'AI_GENERATE_LLMS':
+      return {
+        pending: 'Building the files from your store…',
+        run: async () => {
+          const set = await fetchAgentTemplates();
+          sessionAgentTemplates = set.templates.map((t) => ({ filename: t.filename, path: t.path, content: t.content, includes: t.includes, omitted: t.omitted }));
+          return `Built ${plural(set.templates.length, 'file')} from ${plural(set.source.products, 'product')}. Paste them into your theme to publish them.`;
+        },
+      };
+
+    case 'AI_SET_LLMS_PUBLISHED': {
+      // Only "check" is a real operation: it reads what the storefront answers. Nothing here can mark a file as removed.
+      if (!action.published) return null;
+      return {
+        pending: 'Reading your storefront…',
+        run: async () => {
+          const status = await fetchAgentFileStatus();
+          const own = status.files.filter((f) => f.state === 'generated' || f.state === 'customised');
+          if (own.length === 0) throw new Error('Your storefront still serves Shopify’s default files, or none. Paste the Rankvora files into your theme first.');
+          return `${own.map((f) => f.path).join(' and ')} ${own.length === 1 ? 'is' : 'are'} served by your store`;
+        },
+      };
+    }
+
+    case 'CHECK_PRODUCT_READINESS':
+      return {
+        pending: 'Reading your catalogue…',
+        run: async () => {
+          const r = await fetchProductReadiness();
+          const signalLabels = [...new Set(r.products.flatMap((p) => p.signals.map((sg) => sg.label)))];
+          sessionReadiness = {
+            checkedAt: r.summary.capturedAt,
+            analyzed: r.summary.analyzed,
+            available: r.summary.available,
+            truncated: r.summary.truncated,
+            unpublished: r.summary.unpublished,
+            healthy: r.summary.healthy,
+            needsWork: r.summary.needsWork,
+            critical: r.summary.critical,
+            averageScore: r.summary.averageScore,
+            signals: signalLabels.map((label) => {
+              const all = r.products.flatMap((p) => p.signals.filter((sg) => sg.label === label));
+              const measured = all.filter((sg) => sg.measured !== false);
+              return { label, healthy: measured.filter((sg) => sg.status === 'Healthy').length, needsWork: measured.filter((sg) => sg.status === 'Needs Work').length, critical: measured.filter((sg) => sg.status === 'Critical').length, notMeasured: all.length - measured.length };
+            }),
+            worst: r.products.filter((p) => p.status !== 'Healthy').slice(0, 8).map((p) => ({ title: p.title, status: p.status, issue: p.signals.find((sg) => sg.issue)?.issue ?? '', url: p.url })),
+          };
+          return `Checked ${plural(r.summary.analyzed, 'product')}: ${r.summary.healthy} ready, ${r.summary.needsWork + r.summary.critical} need work`;
+        },
+      };
 
     case 'BOT_TEST': {
       const bot = action.crawler.split(' — ')[0];
-      void runBotTest(bot, action.path)
-        .then(() => onRefresh())
-        .catch(() => {});
-      break;
+      return {
+        run: async () => {
+          const r = await runBotTest(bot, action.path);
+          const status = r.response.status ?? 0;
+          sessionBotTests.unshift({
+            crawler: action.crawler,
+            path: action.path,
+            status,
+            allowed: r.robots.allowed && status >= 200 && status < 400,
+            title: r.content.title ?? '',
+            bytes: r.response.bytes,
+            note: r.summary,
+            at: r.checkedAt,
+          });
+          sessionBotTests.splice(20);
+          return r.summary;
+        },
+      };
     }
 
-    case 'RUN_SPEED_TEST': {
-      void runPageSpeedMeasurement()
-        .then(() => onRefresh())
-        .catch(() => {});
-      break;
-    }
+    case 'RUN_SPEED_TEST':
+      return { pending: 'Running the speed test. This can take a minute.', run: async () => { await runPageSpeedMeasurement(); return 'Speed test finished'; } };
 
-    case 'INSPECT_URLS': {
-      void startIndexCheck()
-        .catch(() => null)
-        .then(() => runIndexBatch())
-        .then(() => onRefresh())
-        .catch(() => {});
-      break;
-    }
+    case 'INSPECT_URLS':
+      return {
+        pending: 'Asking Google about your pages…',
+        run: async () => {
+          await startIndexCheck().catch(() => null); // a check already in progress is carried on, not an error
+          const outcome = await runIndexBatch();
+          if (outcome.stopped === 'google-limit') throw new Error('Google has paused index checks for now. Try again later.');
+          if (outcome.stopped === 'daily-limit') throw new Error('The daily limit of index checks has been reached. Try again tomorrow.');
+          if (outcome.stopped === 'no-answers') throw new Error('Google did not answer. Check the Search Console connection.');
+          return `Checked ${plural(outcome.checked, 'page')} with Google${outcome.remaining ? `. ${outcome.remaining} left.` : ''}`;
+        },
+      };
 
-    case 'SYNC_SHOPIFY': {
-      void syncShopifyStore()
-        .then(() => onRefresh())
-        .catch(() => {});
-      break;
+    case 'SYNC_SHOPIFY':
+      return { pending: 'Syncing your store…', run: async () => { await syncShopifyStore(); return 'Store synced'; } };
+
+    // Only Google (Search Console and Analytics share one grant) has a real connector besides Shopify.
+    // An empty property sends the merchant to Google's consent screen; a chosen one is recorded on the server,
+    // which checks it against what the signed-in account may actually read.
+    case 'CONNECT': {
+      if (action.id === 'gsc') {
+        if (!action.propertyId) return { pending: 'Opening Google…', run: async () => { await startGoogleConnect(); } };
+        return { run: async () => { await selectGoogleSite(action.propertyId); return 'Search Console property saved'; } };
+      }
+      if (action.id === 'ga4') {
+        if (!action.propertyId) return { pending: 'Opening Google…', run: async () => { await startGoogleConnect(); } };
+        return { run: async () => { await selectAnalyticsProperty(action.propertyId); return 'Analytics property saved'; } };
+      }
+      return null;
     }
 
     case 'DISCONNECT': {
-      if (action.id === 'shopify') {
-        void disconnectShopify().then(() => onRefresh()).catch(() => {});
-      } else if (action.id === 'gsc' || action.id === 'ga4') {
-        void disconnectGoogle().then(() => onRefresh()).catch(() => {});
-      }
-      break;
+      if (action.id === 'shopify') return { run: async () => { await disconnectShopify(); return 'Shopify disconnected'; } };
+      if (action.id === 'gsc' || action.id === 'ga4') return { run: async () => { await disconnectGoogle(); return 'Google disconnected'; } };
+      return null;
     }
 
     case 'UNDO': {
       const numId = Number(action.batchId);
-      if (!Number.isNaN(numId)) {
-        void revertFix(numId)
-          .then(() => onRefresh())
-          .catch(() => {});
-      }
-      break;
-    }
-
-    case 'AREA_SAVE': {
-      const slug = UI_SUBAREA_TO_SETTINGS_SLUG[action.areaId];
-      if (slug) {
-        const values: Record<string, PageSettingValue> = {};
-        for (const [k, f] of Object.entries(action.features)) {
-          values[`${k}.on`] = Boolean(f.on);
-        }
-        void saveSubPillarSettings(slug, values).catch(() => {});
-      }
-      break;
+      if (Number.isNaN(numId)) return null;
+      return {
+        run: async () => {
+          const r = await revertFix(numId);
+          return r.written ? 'Change undone. The previous value is back in your store.' : 'Nothing to undo: your store already had the previous value.';
+        },
+      };
     }
 
     default:
-      break;
+      return null;
   }
 }
+
+/** Real bot-test answers from this session, for the hydration to put back after a refresh. */
+export const recentBotTests = (): BotTest[] => [...sessionBotTests];

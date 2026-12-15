@@ -84,3 +84,32 @@ export interface RevertFixResult {
 export function revertFix(proposalId: number): Promise<RevertFixResult> {
   return api.post<RevertFixResult>(`/ai-fixes/${proposalId}/revert`);
 }
+
+// ─── What a fix is about ─────────────────────────────────────────────
+
+export interface FixTargetInfo {
+  /** The names the audit recorded for the flagged resources, by evidence-row ref (`product:123`). */
+  names: Map<string, string>;
+  /** How many characters the theme adds after an SEO title, which the title field has less room for. */
+  titleSuffixLength: number;
+}
+
+interface SubPillarEvidencePayload {
+  evidenceRows?: Array<{ id?: unknown; cells?: { name?: unknown; title?: unknown } }>;
+  titleSuffix?: { value?: unknown } | null;
+}
+
+/**
+ * Names and the title budget for one fixable sub-pillar, read from the latest analysis. Free to call (no model). Names
+ * are for display only; if they cannot be read the review still works, with the resource type and id instead.
+ */
+export async function fetchFixTargetInfo(subPillar: string): Promise<FixTargetInfo> {
+  const data = await api.get<SubPillarEvidencePayload>(`/audits/latest/seo/${encodeURIComponent(subPillar)}`);
+  const names = new Map<string, string>();
+  for (const row of data.evidenceRows ?? []) {
+    const name = [row.cells?.name, row.cells?.title].find((v): v is string => typeof v === 'string' && v.trim() !== '');
+    if (typeof row.id === 'string' && name) names.set(row.id, name.trim());
+  }
+  const suffix = data.titleSuffix?.value;
+  return { names, titleSuffixLength: typeof suffix === 'string' ? suffix.length : 0 };
+}

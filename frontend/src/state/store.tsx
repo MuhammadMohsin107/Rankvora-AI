@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { useOptionalAuth } from '../context/AuthContext';
-import { createEmptyLiveState, hydrateLiveState, syncActionToBackend } from './backendSync';
+import { createEmptyLiveState, hydrateLiveStateDetailed, backendActionFor, isLocalFormAction, describeFailure, NOT_CONNECTED_MESSAGE } from './backendSync';
+import { suppressSuccessToastsThisTick, useOptionalToast } from '../host/Toast';
 import type { DemoState, ScenarioId, ActionCategory, ChangeLine, ChangeBatch, ApprovalItem, GuidedSetup, Permissions, Schedule, NotificationPrefs, BillingState, ArticleTopic, ResourceType, ScoreSnapshot, IssueResult, PillarId, FeatureState, StudioAutomation, QaItem } from './types';
 import { buildInitialState, STATE_VERSION, measuredAreas } from './initial';
 import { affectedFor } from '../fixtures/results';
@@ -23,6 +24,7 @@ export type Action =
   | { type: 'SETUP_SET'; patch: Partial<GuidedSetup> }
   | { type: 'ONBOARDING_STEP'; step: number }
   | { type: 'ONBOARDING_COMPLETE' }
+  | { type: 'ONBOARDING_SAVE' }
   | { type: 'SET_PERMISSIONS'; patch: Partial<Permissions> }
   | { type: 'SET_SCHEDULE'; patch: Partial<Schedule> }
   | { type: 'SET_NOTIFICATIONS'; patch: Partial<NotificationPrefs> }
@@ -253,6 +255,7 @@ export function reducer(prev: DemoState, action: Action): DemoState {
     case 'SETUP_SET': Object.assign(state.onboarding.setup, action.patch); break;
     case 'ONBOARDING_STEP': state.onboarding.step = action.step; break;
     case 'ONBOARDING_COMPLETE': state.onboarding.completed = true; state.onboarding.completedAt = t; state.onboarding.step = 5; break;
+    case 'ONBOARDING_SAVE': break; // Connected store only: re-saves the answers of a finished setup on the server. The demo keeps them in the browser already.
     case 'SET_PERMISSIONS': Object.assign(state.permissions, action.patch); break;
     case 'SET_SCHEDULE': Object.assign(state.schedule, action.patch); break;
     case 'SET_NOTIFICATIONS': Object.assign(state.notifications, action.patch); break;
@@ -432,16 +435,16 @@ export function reducer(prev: DemoState, action: Action): DemoState {
       p.observations = [...fresh, ...p.observations]; p.lastRunAt = t; p.runs += 1;
       const rate = Math.round((fresh.filter((o) => o.brandMentioned).length / fresh.length) * 100);
       p.trend.push({ date: isoDate(t), mentionRate: rate, citations: fresh.reduce((a, o) => a + o.citedUrls.filter((u) => u.includes('northline')).length, 0) });
-      state.billing.allowances.find((a) => a.key === 'prompts')!.used += fresh.length;
+      const allowance = state.billing.allowances.find((a) => a.key === 'prompts'); if (allowance) allowance.used += fresh.length;
       state.subAreas = measuredAreas(state);
       break;
     }
-    case 'RUN_SPEED_TEST': { const latest = state.speedTests.filter((s) => s.templateId === action.templateId && s.device === 'mobile')[0]; if (!latest) break; state.speedTests.unshift({ ...latest, id: uid('st'), runAt: t, lab: { ...latest.lab, lcp: +(latest.lab.lcp - 0.1).toFixed(1), tbt: latest.lab.tbt - 15 } }); state.billing.allowances.find((a) => a.key === 'speed')!.used += 1; break; }
+    case 'RUN_SPEED_TEST': { const latest = state.speedTests.filter((s) => s.templateId === action.templateId && s.device === 'mobile')[0]; if (!latest) break; state.speedTests.unshift({ ...latest, id: uid('st'), runAt: t, lab: { ...latest.lab, lcp: +(latest.lab.lcp - 0.1).toFixed(1), tbt: latest.lab.tbt - 15 } }); const allowance = state.billing.allowances.find((a) => a.key === 'speed'); if (allowance) allowance.used += 1; break; }
     case 'INSPECT_URLS': {
       const known = new Set(state.indexInspections.map((i) => i.url));
       const candidates = [...state.products.slice(0, 40).map((p) => `/products/${p.handle}`), ...state.collections.map((c) => `/collections/${c.handle}`)].filter((u) => !known.has(u)).slice(0, action.count);
       candidates.forEach((url, i) => state.indexInspections.unshift({ url, verdict: i % 7 === 3 ? 'Crawled, not indexed' : 'Indexed', lastCrawl: new Date(Date.now() - (i + 1) * 86400000 * 2).toISOString(), canonical: url }));
-      state.billing.allowances.find((a) => a.key === 'inspections')!.used += candidates.length;
+      const allowance = state.billing.allowances.find((a) => a.key === 'inspections'); if (allowance) allowance.used += candidates.length;
       break;
     }
     case 'BOT_TEST': { const off = blockedCrawlers(state.aiSettings.blockedCrawlers, state.onboarding.setup.crawlerPolicy).includes(action.crawler.split(' — ')[0]); const blocked = off || (state.results.find((r) => r.issueId === 'crawler-blocked')?.status === 'open' && action.path.startsWith('/products')); state.botTests.unshift({ crawler: action.crawler, path: action.path, status: blocked ? 403 : 200, allowed: !blocked, title: blocked ? '' : 'Northline Home', bytes: blocked ? 1_200 : 140_000 + Math.round(Math.random() * 20000), note: blocked ? 'robots.txt disallows this path for the crawler.' : 'Full page returned, including Product markup.', at: t }); break; }
@@ -463,18 +466,35 @@ export function reducer(prev: DemoState, action: Action): DemoState {
 }
 
 type SyncStatus = 'idle' | 'loading' | 'ready' | 'error';
-interface Ctx { state: DemoState; dispatch: (a: Action) => void; isLive: boolean; syncStatus: SyncStatus; refreshLive: () => void }
+/** `silent` keeps the store from announcing the outcome, for an action the merchant did not ask for by name. */
+export interface DispatchOptions { silent?: boolean }
+interface Ctx {
+  state: DemoState;
+  dispatch: (a: Action, opts?: DispatchOptions) => void;
+  isLive: boolean;
+  syncStatus: SyncStatus;
+  /** Why what is on screen may not be the whole store, or null. Only set for a connected store. */
+  loadProblem: string | null;
+  refreshLive: () => void;
+}
 const StoreContext = createContext<Ctx | null>(null);
 function load(): DemoState | null { try { const raw = localStorage.getItem(STORAGE_KEY); if (!raw) return null; const parsed = JSON.parse(raw) as DemoState; return parsed.version === STATE_VERSION ? parsed : null; } catch { return null; } }
 
 export function StoreProvider({ children }: { children: ReactNode }) {
   const auth = useOptionalAuth();
+  const toast = useOptionalToast();
   const isLive = auth?.status === 'authenticated' && !!auth.user;
   const [syncStatus, setSyncStatus] = useState<SyncStatus>(isLive ? 'loading' : 'idle');
+  const [loadProblem, setLoadProblem] = useState<string | null>(null);
   const [refreshTick, setRefreshTick] = useState(0);
   const [state, rawDispatch] = useReducer(reducer, null, () => (isLive ? createEmptyLiveState(auth?.user) : (load() ?? buildInitialState('returning'))));
   const stateRef = useRef(state);
   stateRef.current = state;
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
+  /** Whose data is on screen. A refresh for the same merchant keeps it there while the new data loads. */
+  const loadedFor = useRef<number | null>(null);
+  const userId = auth?.user?.id ?? null;
 
   const refreshLive = useCallback(() => {
     setRefreshTick((n) => n + 1);
@@ -483,38 +503,69 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!isLive || !auth?.user) return;
     let active = true;
-    setSyncStatus('loading');
-    rawDispatch({ type: 'HYDRATE_LIVE', state: createEmptyLiveState(auth.user) });
-    hydrateLiveState(auth.user)
-      .then((live) => {
+    const first = loadedFor.current !== auth.user.id;
+    if (first) {
+      setSyncStatus('loading');
+      rawDispatch({ type: 'HYDRATE_LIVE', state: createEmptyLiveState(auth.user) });
+    }
+    hydrateLiveStateDetailed(auth.user)
+      .then(({ state: live, problem }) => {
         if (!active) return;
+        // A refresh that could not read the store must not replace what is already shown with an empty store.
+        if (problem && !first) { setLoadProblem(problem); return; }
+        // Only a successful first load counts as having the merchant's data on screen; a failed one is retried from scratch.
+        if (!problem) loadedFor.current = auth.user!.id;
         rawDispatch({ type: 'HYDRATE_LIVE', state: live });
-        setSyncStatus('ready');
+        setLoadProblem(problem);
+        setSyncStatus(problem ? 'error' : 'ready');
       })
-      .catch(() => {
+      .catch((error) => {
         if (!active) return;
-        setSyncStatus('error');
+        setLoadProblem(`Rankvora could not load your store: ${describeFailure(error)}`);
+        if (first) setSyncStatus('error');
       });
     return () => { active = false; };
-  }, [isLive, auth?.user, refreshTick]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isLive, userId, refreshTick]);
 
   useEffect(() => {
     if (isLive) return;
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch { /* storage unavailable */ }
   }, [state, isLive]);
 
-  const dispatch = useCallback((action: Action) => {
-    const predicted = reducer(stateRef.current, action);
-    rawDispatch(action);
-    if (isLive && action.type !== 'HYDRATE_LIVE' && action.type !== 'TICK') {
-      syncActionToBackend(action, predicted, refreshLive);
+  const dispatch = useCallback((action: Action, opts?: DispatchOptions) => {
+    // The demo (no connected store) is a self-contained simulation: the reducer is the whole truth.
+    if (!isLive) { rawDispatch(action); return; }
+    if (isLocalFormAction(action)) { rawDispatch(action); return; }
+    if (action.type === 'TICK') return;
+
+    // A connected store: the server decides. Anything the page says about the outcome in the same event handler is
+    // dropped, and the outcome is reported here once it is known.
+    suppressSuccessToastsThisTick();
+    const say = (text: string, error = false) => { if (!opts?.silent || error) toastRef.current?.(text, { error, force: true }); };
+    const op = backendActionFor(action, () => reducer(stateRef.current, action));
+    if (!op) {
+      if (!unsupportedReportedThisTick) {
+        unsupportedReportedThisTick = true;
+        window.setTimeout(() => { unsupportedReportedThisTick = false; }, 0);
+        say(NOT_CONNECTED_MESSAGE, true);
+      }
+      return;
     }
+    if (op.optimistic) rawDispatch(action);
+    if (op.pending) say(op.pending);
+    op.run()
+      .then((message) => { if (message) say(message); })
+      .catch((error) => { say(describeFailure(error), true); })
+      .finally(() => { refreshLive(); });
   }, [isLive, refreshLive]);
 
   const active = !isLive && (state.batches.some((b) => b.transitionAt) || state.scans.some((s) => s.status === 'running'));
   useEffect(() => { if (!active) return; const id = window.setInterval(() => rawDispatch({ type: 'TICK', now: new Date().toISOString() }), 450); return () => window.clearInterval(id); }, [active]);
-  const value = useMemo(() => ({ state, dispatch, isLive, syncStatus, refreshLive }), [state, dispatch, isLive, syncStatus, refreshLive]);
+  const value = useMemo(() => ({ state, dispatch, isLive, syncStatus, loadProblem, refreshLive }), [state, dispatch, isLive, syncStatus, loadProblem, refreshLive]);
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }
+/** One "not connected yet" notice per event handler, however many actions it dispatches. */
+let unsupportedReportedThisTick = false;
 export function useStore(): Ctx { const ctx = useContext(StoreContext); if (!ctx) throw new Error('useStore outside StoreProvider'); return ctx; }
 export type { IssueResult };

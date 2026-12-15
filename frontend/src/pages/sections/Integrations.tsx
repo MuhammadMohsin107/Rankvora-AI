@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { SRC } from '../../state/sources';
-import { useParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router-dom';
 import { Dialog } from '../../components/Dialog';
 import { ModelLogo } from '../../components/ModelLogo';
 import { OptionFields } from '../../components/OptionFields';
@@ -13,6 +13,9 @@ import { SECTION_TABS } from '../../routes';
 import { useToast } from '../../host/Toast';
 import { fmtRelative, fmtNum, fmtMoney } from '../../fixtures/util';
 import type { Connection } from '../../state/types';
+import { describeGoogleOutcome } from '../../data/google.repository';
+import { loadConnectableProperties, type ConnectableProperty } from '../../data/connectionProperties';
+import { describeFailure } from '../../state/backendSync';
 
 
 function ClarityData() {
@@ -49,7 +52,7 @@ function ClarityData() {
 }
 
 function GscData() {
-  const { state, dispatch } = useStore(); const toast = useToast(); const d = state.traffic.slice(-28); const prev = state.traffic.slice(-56, -28);
+  const { state, dispatch, isLive } = useStore(); const toast = useToast(); const d = state.traffic.slice(-28); const prev = state.traffic.slice(-56, -28);
   const clicks = d.reduce((a, x) => a + x.organicClicks, 0); const imps = d.reduce((a, x) => a + x.impressions, 0); const pClicks = prev.reduce((a, x) => a + x.organicClicks, 0);
   const q = state.queries; const pos = q.reduce((a, x) => a + x.position * x.impressions, 0) / (q.reduce((a, x) => a + x.impressions, 0) || 1);
   return (
@@ -66,7 +69,7 @@ function GscData() {
       </div>
       <Card source={SRC.gsc} title="Top queries" subtitle="Position now against the previous 28 days. Lower is better." flush>
         <ListTable rows={q} getId={(x) => x.query} noun="queries" exportName="search-queries" search={(x) => `${x.query} ${x.url}`} placeholder="Search queries or pages"
-          bulkActions={[{ label: 'Add to content plan', icon: 'plus', onAction: (ids, clear) => { const fresh = ids.filter((k) => !state.plans.some((p) => p.keyword === k)); fresh.forEach((k) => dispatch({ type: 'PLAN_CREATE', keyword: k })); toast(fresh.length ? `${fresh.length} content plan${fresh.length === 1 ? '' : 's'} built in AI Content Studio` : 'Each selected query already has a content plan.'); clear(); } }]}
+          bulkActions={isLive ? undefined : [{ label: 'Add to content plan', icon: 'plus', onAction: (ids, clear) => { const fresh = ids.filter((k) => !state.plans.some((p) => p.keyword === k)); fresh.forEach((k) => dispatch({ type: 'PLAN_CREATE', keyword: k })); toast(fresh.length ? `${fresh.length} content plan${fresh.length === 1 ? '' : 's'} built in AI Content Studio` : 'Each selected query already has a content plan.'); clear(); } }]}
           columns={[
             { key: 'query', title: 'Query', listSlot: 'primary', render: (x) => x.query },
             { key: 'url', title: 'Landing page', listSlot: 'secondary', render: (x) => x.url },
@@ -141,7 +144,7 @@ function GbpData() {
         <StatTile icon="cursor" tone="accent" label="Website clicks (28 d)" value={412} />
         <StatTile icon="chat" tone="warning" label="Reviews without a reply" value={9} valueTone="warning" />
       </div>
-      <Card source={SRC.gbp} title="Listings" subtitle="What each profile shows"><KV items={[['Manhattan', '214 Mercer Street · open today 10 to 7 · 4.8 from 131 reviews'], ['Brooklyn', '88 Wythe Avenue · open today 11 to 6 · 4.6 from 81 reviews'], ['Categories', 'Furniture store, Home goods store'], ['Checks', <s-link href="/seo/local-seo">Open Local SEO</s-link>]]} /></Card>
+      <Card source={SRC.gbp} title="Listings" subtitle="What each profile shows"><KV items={[['Manhattan', '214 Mercer Street · open today 10 to 7 · 4.8 from 131 reviews'], ['Brooklyn', '88 Wythe Avenue · open today 11 to 6 · 4.6 from 81 reviews'], ['Categories', 'Furniture store, Home goods store'], ['Checks', <s-link key="local" href="/seo/local-seo">Open Local SEO</s-link>]]} /></Card>
     </>
   );
 }
@@ -162,11 +165,61 @@ const SETTINGS: Record<string, OptionDef[]> = {
   ai: [sel('frequency', 'Ask the assistants', [['weekly', 'Every week'], ['daily', 'Every day'], ['monthly', 'Every month']], 'weekly'), sw('chatgpt', 'ChatGPT'), sw('gemini', 'Gemini'), sw('perplexity', 'Perplexity'), sw('claude', 'Claude'), sw('copilot', 'Copilot', false)],
   kw: [sel('country', 'Country', [['US', 'United States'], ['CA', 'Canada']], 'US'), sel('language', 'Language', [['en', 'English'], ['fr', 'French']], 'en'), sel('device', 'Track rankings on', [['mobile', 'Mobile'], ['desktop', 'Desktop'], ['both', 'Mobile and desktop']], 'mobile'), sel('rank', 'Check rankings', [['daily', 'Every day'], ['weekly', 'Every week']], 'daily')],
 };
-const stateOf = (c: Connection): [Tone, string] => (c.builtIn ? ['info', 'Included'] : c.status === 'connected' ? ['success', 'Connected'] : c.paused ? ['neutral', 'Disabled'] : c.status === 'expired' ? ['warning', 'Needs reconnecting'] : c.status === 'failed' ? ['critical', 'Failed'] : ['neutral', 'Not connected']);
-const needsConnect = (c: Connection) => !c.builtIn && c.status !== 'connected' && !c.paused;
+/** A Google account is signed in but no property has been chosen yet: Search Console and Analytics read nothing until one is. */
+const needsProperty = (c: Connection) => (c.id === 'gsc' || c.id === 'ga4') && !!c.account && !c.property && c.status === 'skipped';
+const stateOf = (c: Connection): [Tone, string] => (c.unavailable ? ['neutral', 'Not available yet'] : needsProperty(c) ? ['warning', 'Choose a property'] : c.builtIn ? ['info', 'Included'] : c.status === 'connected' ? ['success', 'Connected'] : c.paused ? ['neutral', 'Disabled'] : c.status === 'expired' ? ['warning', 'Needs reconnecting'] : c.status === 'failed' ? ['critical', 'Failed'] : ['neutral', 'Not connected']);
+const needsConnect = (c: Connection) => !c.builtIn && !c.unavailable && c.status !== 'connected' && !c.paused;
 
-/** Simulated account step: choose the property, then connect. No sign-in window is opened and no credentials are asked for. */
+/** What the signed-in Google account can read: null while asking, a message when Google refused. */
+function useConnectableProperties(id: string, enabled: boolean) {
+  const [options, setOptions] = useState<ConnectableProperty[] | null>(null); const [problem, setProblem] = useState<string | null>(null);
+  useEffect(() => {
+    if (!enabled) return;
+    let active = true;
+    loadConnectableProperties(id).then((list) => { if (active) setOptions(list); }).catch((e: unknown) => { if (active) setProblem(describeFailure(e)); });
+    return () => { active = false; };
+  }, [id, enabled]);
+  return { options, problem };
+}
+
+/**
+ * Connecting a real Google account (Search Console and Analytics share one grant).
+ *  - No account yet: the merchant goes to Google's consent screen and comes back here (the outcome is read by the page).
+ *  - Account signed in, no property chosen: the properties that account can read are loaded and one is saved.
+ * Every outcome is reported by the store from the server's answer; nothing is claimed here.
+ */
+function LiveConnectDialog({ c, onClose }: { c: Connection; onClose: () => void }) {
+  const { dispatch } = useStore();
+  const picking = needsProperty(c); const { options, problem } = useConnectableProperties(c.id, picking); const [chosen, setProp] = useState('');
+  const prop = chosen || options?.[0]?.id || '';
+  const blocked = c.connectBlockedReason;
+  const reconnect = c.status === 'expired' || c.status === 'failed';
+  const confirm = () => { dispatch({ type: 'CONNECT', id: c.id, propertyId: picking ? prop : '' }); onClose(); };
+  const footer = blocked
+    ? <s-button variant="primary" onClick={onClose}>Close</s-button>
+    : <><s-button onClick={onClose}>Cancel</s-button><s-button variant="primary" disabled={picking && !prop} onClick={confirm}>{picking ? 'Use this property' : 'Continue to Google'}</s-button></>;
+  return (
+    <Dialog open onClose={onClose} heading={picking ? 'Choose a property' : `${reconnect ? 'Reconnect' : 'Connect'} ${c.provider}`} footer={footer}>
+      <p style={{ margin: 0 }}>{c.description}</p>
+      {blocked ? <Notice tone="warning" heading="Not available on this server"><s-paragraph>{blocked}</s-paragraph></Notice>
+        : picking ? (<>
+          <p style={{ margin: 0 }} className="rv-muted">Signed in as {c.account}. Rankvora only reads from the property you choose. Nothing is changed there.</p>
+          {problem ? <Notice tone="critical" heading="Google did not list your properties"><s-paragraph>{problem}</s-paragraph></Notice>
+            : options === null ? <p style={{ margin: 0 }} className="rv-muted">Asking Google which properties this account can read…</p>
+              : options.length === 0 ? <Notice tone="warning" heading="No properties found"><s-paragraph>{c.account} has no {c.id === 'gsc' ? 'Search Console' : 'Google Analytics 4'} property Rankvora can read. Add one in Google, or reconnect with another account.</s-paragraph></Notice>
+                : <s-select label="Property" value={prop} onChange={(e) => setProp(e.currentTarget.value)}>{options.map((p) => <s-option key={p.id} value={p.id}>{p.label}</s-option>)}</s-select>}
+        </>)
+          : <p style={{ margin: 0 }} className="rv-muted">You will go to Google to sign in and allow read-only access, then come back here to choose a property. Search Console and Analytics use the same Google sign-in. Nothing is connected until Google confirms it.</p>}
+    </Dialog>
+  );
+}
+
+/** Simulated account step (demo only): choose the property, then connect. No sign-in window is opened and no credentials are asked for. */
 function ConnectDialog({ c, onClose }: { c: Connection | null; onClose: () => void }) {
+  const { isLive } = useStore();
+  return c && isLive ? <LiveConnectDialog key={c.id} c={c} onClose={onClose} /> : <DemoConnectDialog c={c} onClose={onClose} />;
+}
+function DemoConnectDialog({ c, onClose }: { c: Connection | null; onClose: () => void }) {
   const { dispatch } = useStore(); const toast = useToast(); const [prop, setProp] = useState('');
   const value = prop || c?.availableProperties[0]?.id || '';
   return (
@@ -186,7 +239,45 @@ const HAS_DATA = ['gsc', 'ga4', 'gmc', 'gbp', 'bing', 'clarity'];
  * Settings of one integration in a pop-up on the Integrations page: its connection, its options and Disconnect.
  * Nothing is saved until Save; the merchant never leaves the list.
  */
-function SettingsDialog({ c, onClose }: { c: Connection | null; onClose: () => void }) { return c ? <SettingsBody key={c.id} c={c} onClose={onClose} /> : null; }
+function SettingsDialog({ c, onClose }: { c: Connection | null; onClose: () => void }) {
+  const { isLive } = useStore();
+  if (!c) return null;
+  return isLive ? <LiveSettingsBody key={c.id} c={c} onClose={onClose} /> : <SettingsBody key={c.id} c={c} onClose={onClose} />;
+}
+/**
+ * Settings of a real connection. Only what the server can do is offered: which Google property is read, Sync now for the
+ * store, and Disconnect. The per-integration option switches are not shown, because nothing stores them yet.
+ */
+function LiveSettingsBody({ c, onClose }: { c: Connection; onClose: () => void }) {
+  const { state, dispatch } = useStore(); const [confirm, setConfirm] = useState(false); const [tone, label] = stateOf(c);
+  const google = c.id === 'gsc' || c.id === 'ga4'; const on = c.status === 'connected';
+  const { options, problem } = useConnectableProperties(c.id, google && on); const [chosen, setProp] = useState<string | null>(null);
+  const value = chosen ?? c.property ?? ''; const changed = chosen !== null && chosen !== c.property;
+  if (confirm) return (
+    <Dialog open onClose={onClose} heading={`Disconnect ${c.provider}?`} footer={<><s-button onClick={() => setConfirm(false)}>Back</s-button><s-button variant="primary" tone="critical" onClick={() => { dispatch({ type: 'DISCONNECT', id: c.id }); onClose(); }}>Disconnect</s-button></>}>
+      <p style={{ margin: 0 }}>Rankvora stops reading from Google and removes the saved sign-in. {google ? 'Search Console and Analytics share this sign-in, so both are disconnected. ' : ''}{c.dependentFeatures.join(', ')} will show no data until you connect again.</p>
+    </Dialog>
+  );
+  return (
+    <Dialog open onClose={onClose} wide heading={`${c.provider} settings`} footer={<>
+      <span className="rv-dialog-note">{!c.builtIn && google && <s-button variant="tertiary" tone="critical" onClick={() => setConfirm(true)}>Disconnect</s-button>}{c.id === 'shopify' && <s-button variant="tertiary" icon="refresh" onClick={() => { dispatch({ type: 'SYNC_SHOPIFY' }); onClose(); }}>Sync now</s-button>}</span>
+      <s-button onClick={onClose}>{google ? 'Cancel' : 'Close'}</s-button>{google && <s-button variant="primary" disabled={!changed} onClick={() => { dispatch({ type: 'CONNECT', id: c.id, propertyId: value }); onClose(); }}>Save property</s-button>}
+    </>}>
+      <div className="rv-int flat">
+        <ModelLogo company={c.provider} size={44} />
+        <div className="rv-col" style={{ gap: 4, minWidth: 0 }}>
+          <span className="rv-row" style={{ gap: 8 }}><span className="rv-strong" style={{ fontSize: 14 }}>{c.provider}</span><Pill tone={tone}>{label}</Pill></span>
+          <span className="rv-muted">{[c.account, c.property].filter(Boolean).join(' · ') || 'Included with Rankvora.'}{c.lastSync && on ? ` · updated ${fmtRelative(c.lastSync)}` : ''}</span>
+          {c.id === 'shopify' && <span className="rv-muted">{state.store.myshopifyDomain}. Rankvora saves only the fixes and edits you confirm.</span>}
+        </div>
+      </div>
+      <div className="rv-row" style={{ gap: 6 }}><span className="rv-muted" style={{ fontSize: 12 }}>Used for</span>{c.dependentFeatures.map((f) => <Pill key={f} tone={on ? 'info' : 'neutral'}>{f}</Pill>)}</div>
+      {google && on && (problem ? <Notice tone="critical" heading="Google did not list your properties"><s-paragraph>{problem}</s-paragraph></Notice>
+        : options === null ? <p style={{ margin: 0 }} className="rv-muted">Asking Google which properties this account can read…</p>
+          : <s-select label="Property" value={value} details="Rankvora only reads from it. Nothing is changed there." onChange={(e) => setProp(e.currentTarget.value)}>{options.some((p) => p.id === value) ? null : <s-option value={value}>{value}</s-option>}{options.map((p) => <s-option key={p.id} value={p.id}>{p.label}</s-option>)}</s-select>)}
+    </Dialog>
+  );
+}
 function SettingsBody({ c, onClose }: { c: Connection; onClose: () => void }) {
   const { state, dispatch } = useStore(); const toast = useToast(); const [confirm, setConfirm] = useState(false);
   const defs = SETTINGS[c.id] ?? []; const on = c.status === 'connected'; const [tone, label] = stateOf(c);
@@ -223,7 +314,9 @@ function SettingsBody({ c, onClose }: { c: Connection; onClose: () => void }) {
 
 /** One integration as its own card: mark, name, what it does, then the control that fits its state. */
 function IntegrationCard({ c, onConnect, onSettings }: { c: Connection; onConnect: (c: Connection) => void; onSettings: (c: Connection) => void }) {
-  const { dispatch } = useStore(); const toast = useToast(); const [tone, label] = stateOf(c); const on = c.status === 'connected';
+  const { dispatch, isLive } = useStore(); const toast = useToast(); const [tone, label] = stateOf(c); const on = c.status === 'connected';
+  // In a connected store only what the server can do is offered: no enable switch, and Settings only where it has something real to change.
+  const liveSettings = c.id === 'shopify' || c.id === 'gsc' || c.id === 'ga4';
   return (
     <div className={`rv-int${on || c.builtIn ? '' : ' off'}`}>
       <ModelLogo company={c.provider} size={44} />
@@ -231,12 +324,15 @@ function IntegrationCard({ c, onConnect, onSettings }: { c: Connection; onConnec
         <span className="rv-row" style={{ gap: 8 }}><span className="rv-strong" style={{ fontSize: 14 }}>{c.provider}</span><Pill tone={tone}>{label}</Pill></span>
         <span className="rv-muted">{c.description}</span>
         {c.account && !needsConnect(c) && <span className="rv-muted" style={{ fontSize: 12 }}>{c.property}{c.lastSync && on ? ` · updated ${fmtRelative(c.lastSync)}` : ''}{on && HAS_DATA.includes(c.id) ? <> · <s-link href={`/integrations/${c.id}`}>View data</s-link></> : null}</span>}
+        {c.account && needsProperty(c) && <span className="rv-muted" style={{ fontSize: 12 }}>Signed in as {c.account}. Choose which property to read.</span>}
+        {c.unavailable && <span className="rv-muted" style={{ fontSize: 12 }}>There is no way to connect this yet.</span>}
+        {c.connectBlockedReason && needsConnect(c) && <span className="rv-muted" style={{ fontSize: 12 }}>{c.connectBlockedReason}</span>}
         {c.error && <span className="rv-t-critical" style={{ fontSize: 12 }}>{c.error}</span>}
       </div>
       <div className="rv-int-actions">
-        {needsConnect(c) ? <s-button variant="primary" onClick={() => onConnect(c)}>{c.status === 'expired' || c.status === 'failed' ? 'Reconnect' : 'Connect'}</s-button> : (<>
-          {!c.builtIn && <span className="rv-row" style={{ gap: 8, flexWrap: 'nowrap' }}><span className="rv-muted" style={{ fontSize: 12 }}>{on ? 'Enabled' : 'Disabled'}</span><s-switch label={`${c.provider}: ${on ? 'enabled' : 'disabled'}`} labelAccessibilityVisibility="exclusive" checked={on} onChange={(e) => { const enabled = e.currentTarget.checked; dispatch({ type: 'CONNECTION_ENABLE', id: c.id, enabled }); toast(`${c.provider} ${enabled ? 'enabled' : 'disabled'}`); }} /></span>}
-          <s-button icon="settings" onClick={() => onSettings(c)} accessibilityLabel={`${c.provider} settings`}>Settings</s-button>
+        {c.unavailable ? null : needsConnect(c) ? (c.connectBlockedReason ? null : <s-button variant="primary" onClick={() => onConnect(c)}>{needsProperty(c) ? 'Choose property' : c.status === 'expired' || c.status === 'failed' ? 'Reconnect' : 'Connect'}</s-button>) : (<>
+          {!c.builtIn && !isLive && <span className="rv-row" style={{ gap: 8, flexWrap: 'nowrap' }}><span className="rv-muted" style={{ fontSize: 12 }}>{on ? 'Enabled' : 'Disabled'}</span><s-switch label={`${c.provider}: ${on ? 'enabled' : 'disabled'}`} labelAccessibilityVisibility="exclusive" checked={on} onChange={(e) => { const enabled = e.currentTarget.checked; dispatch({ type: 'CONNECTION_ENABLE', id: c.id, enabled }); toast(`${c.provider} ${enabled ? 'enabled' : 'disabled'}`); }} /></span>}
+          {(!isLive || liveSettings) && <s-button icon="settings" onClick={() => onSettings(c)} accessibilityLabel={`${c.provider} settings`}>Settings</s-button>}
         </>)}
       </div>
     </div>
@@ -245,16 +341,20 @@ function IntegrationCard({ c, onConnect, onSettings }: { c: Connection; onConnec
 
 /** Data an integration brings in. Opened from "View data"; its settings stay in the pop-up. */
 function IntegrationData({ c }: { c: Connection }) {
-  const [connect, setConnect] = useState<Connection | null>(null); const [settings, setSettings] = useState<Connection | null>(null);
+  const { isLive } = useStore(); const [connect, setConnect] = useState<Connection | null>(null); const [settings, setSettings] = useState<Connection | null>(null);
   const on = c.status === 'connected'; const [tone, label] = stateOf(c);
+  const settingsOffered = !isLive || c.id === 'shopify' || c.id === 'gsc' || c.id === 'ga4';
+  const canConnect = needsConnect(c) && !c.connectBlockedReason;
   const data = c.id === 'clarity' ? <ClarityData /> : c.id === 'gmc' ? <GmcData /> : c.id === 'gbp' ? <GbpData /> : c.id === 'gsc' ? <GscData /> : c.id === 'ga4' ? <Ga4Data /> : c.id === 'bing' ? <BingData /> : null;
   return (
-    <Page heading={c.provider} description={c.description} actions={needsConnect(c) ? <s-button variant="primary" onClick={() => setConnect(c)}>Connect</s-button> : <s-button icon="settings" onClick={() => setSettings(c)}>Settings</s-button>}>
+    <Page heading={c.provider} description={c.description} actions={c.unavailable ? undefined : needsConnect(c) ? (canConnect ? <s-button variant="primary" onClick={() => setConnect(c)}>{needsProperty(c) ? 'Choose property' : 'Connect'}</s-button> : undefined) : settingsOffered ? <s-button icon="settings" onClick={() => setSettings(c)}>Settings</s-button> : undefined}>
       <div className="rv-row" style={{ gap: 8 }}><Pill tone={tone}>{label}</Pill>{c.account && !needsConnect(c) && <span className="rv-muted">{c.property}{c.lastSync && on ? ` · updated ${fmtRelative(c.lastSync)}` : ''}</span>}</div>
       {c.error && <Notice tone={c.status === 'failed' ? 'critical' : 'warning'} heading={c.status === 'failed' ? 'The last update did not complete' : 'This connection needs reconnecting'}><s-paragraph>{c.error}</s-paragraph></Notice>}
       {on && data}
       {on && !data && <Card><div className="rv-empty" style={{ padding: '28px 16px' }}>{c.provider} has no report of its own. Its data appears across the app: {c.dependentFeatures.join(', ').toLowerCase()}.</div></Card>}
-      {!on && <Card><div className="rv-empty" style={{ padding: '28px 16px' }}><div className="rv-h3" style={{ color: '#303030' }}>{c.paused ? `${c.provider} is disabled` : `Connect ${c.provider} to see its data here`}</div><p style={{ margin: '6px auto 0', maxWidth: '60ch' }}>{c.paused ? 'Enable it on the Integrations page to see its data again.' : `Until then, ${c.dependentFeatures.join(', ').toLowerCase()} stay empty. Nothing is estimated in their place.`}</p></div></Card>}
+      {c.unavailable && <Card><div className="rv-empty" style={{ padding: '28px 16px' }}><div className="rv-h3" style={{ color: '#303030' }}>{c.provider} is not available yet</div><p style={{ margin: '6px auto 0', maxWidth: '60ch' }}>There is no way to connect it from Rankvora today, so nothing is shown here and nothing is estimated in its place.</p></div></Card>}
+      {c.connectBlockedReason && needsConnect(c) && <Notice tone="warning" heading="Not available on this server"><s-paragraph>{c.connectBlockedReason}</s-paragraph></Notice>}
+      {!on && !c.unavailable && <Card><div className="rv-empty" style={{ padding: '28px 16px' }}><div className="rv-h3" style={{ color: '#303030' }}>{c.paused ? `${c.provider} is disabled` : `Connect ${c.provider} to see its data here`}</div><p style={{ margin: '6px auto 0', maxWidth: '60ch' }}>{c.paused ? 'Enable it on the Integrations page to see its data again.' : `Until then, ${c.dependentFeatures.join(', ').toLowerCase()} stay empty. Nothing is estimated in their place.`}</p></div></Card>}
       <ConnectDialog c={connect} onClose={() => setConnect(null)} />
       <SettingsDialog c={settings} onClose={() => setSettings(null)} />
     </Page>
@@ -262,23 +362,31 @@ function IntegrationData({ c }: { c: Connection }) {
 }
 
 export function Integrations() {
-  const { state } = useStore(); const { tab } = useParams(); const [connect, setConnect] = useState<Connection | null>(null); const [settingsId, setSettingsId] = useState<string | null>(null);
+  const { state, isLive } = useStore(); const { tab } = useParams(); const [connect, setConnect] = useState<Connection | null>(null); const [settingsId, setSettingsId] = useState<string | null>(null);
+  const [params, setParams] = useSearchParams(); const [outcome, setOutcome] = useState<ReturnType<typeof describeGoogleOutcome>>(null);
+  // Google sends the merchant back here with the result in the address. Read it once, then take it out of the address.
+  useEffect(() => {
+    if (!params.has('google')) return;
+    if (isLive) setOutcome(describeGoogleOutcome(params.get('google'), params.get('reason')));
+    const next = new URLSearchParams(params); next.delete('google'); next.delete('reason'); setParams(next, { replace: true });
+  }, [params, setParams, isLive]);
   const conns = state.connections; const current = conns.find((x) => x.id === tab);
   if (current) return <IntegrationData key={current.id} c={current} />;
   const order = SECTION_TABS.integrations.map((t) => t.id); const sorted = [...conns].sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
-  const yours = sorted.filter((c) => !c.builtIn); const included = sorted.filter((c) => c.builtIn); const live = yours.filter((c) => c.status === 'connected').length;
+  const yours = sorted.filter((c) => !c.builtIn); const included = sorted.filter((c) => c.builtIn); const connectable = yours.filter((c) => !c.unavailable); const live = connectable.filter((c) => c.status === 'connected').length;
   const open = (c: Connection) => setSettingsId(c.id);
   return (
-    <Page heading="Integrations" description="The data sources Rankvora works from. Connect the ones you use, switch any of them off, and open Settings to adjust how each one is used.">
+    <Page heading="Integrations" description={isLive ? 'The data sources Rankvora works from. Connect the ones you use. Providers marked "Not available yet" cannot be connected from Rankvora today.' : 'The data sources Rankvora works from. Connect the ones you use, switch any of them off, and open Settings to adjust how each one is used.'}>
+      {outcome && <Notice tone={outcome.tone === 'error' ? 'critical' : outcome.tone === 'success' ? 'success' : 'info'} heading={outcome.tone === 'error' ? 'Google was not connected' : 'Google'}><s-paragraph>{outcome.message}</s-paragraph></Notice>}
       <section className="rv-stack" aria-labelledby="int-yours">
-        <div className="rv-row rv-between"><h2 id="int-yours" className="rv-h3">Your accounts</h2><span className="rv-muted">{live} of {yours.length} connected</span></div>
+        <div className="rv-row rv-between"><h2 id="int-yours" className="rv-h3">Your accounts</h2><span className="rv-muted">{live} of {connectable.length} connected{connectable.length < yours.length ? `, ${yours.length - connectable.length} not available yet` : ''}</span></div>
         <div className="rv-ints">{yours.map((c) => <IntegrationCard key={c.id} c={c} onConnect={setConnect} onSettings={open} />)}</div>
       </section>
       <section className="rv-stack" aria-labelledby="int-included">
         <div className="rv-row rv-between"><h2 id="int-included" className="rv-h3">Included with Rankvora</h2><span className="rv-muted">Always on. Nothing to connect.</span></div>
         <div className="rv-ints">{included.map((c) => <IntegrationCard key={c.id} c={c} onConnect={setConnect} onSettings={open} />)}</div>
       </section>
-      <div className="rv-banner-soft">Connections are simulated in this preview. No sign-in window opens and no account is reached.</div>
+      {!isLive && <div className="rv-banner-soft">Connections are simulated in this preview. No sign-in window opens and no account is reached.</div>}
       <ConnectDialog c={connect} onClose={() => setConnect(null)} />
       <SettingsDialog c={conns.find((c) => c.id === settingsId) ?? null} onClose={() => setSettingsId(null)} />
     </Page>

@@ -45,7 +45,7 @@ export const canFixNow = (f: Finding) => f.result.status === 'open' && f.result.
  * step: Fix (confirm, then saved), Turn on in settings, or Open details when it has to be changed by hand.
  */
 export function FindingsList({ items, showPassed = true, emptyText = 'No checks in this area yet.', currentArea }: { items: Finding[]; showPassed?: boolean; emptyText?: string; currentArea?: string }) {
-  const { state } = useStore(); const [fix, setFix] = useState<FixItem[] | null>(null);
+  const { state, isLive } = useStore(); const [fix, setFix] = useState<FixItem[] | null>(null);
   const open = items.filter((f) => f.result.status === 'open'); const critical = open.filter((f) => f.severity === 'critical'); const improve = open.filter((f) => f.severity !== 'critical');
   const good = items.filter((f) => f.result.status === 'passed'); const unknown = items.filter((f) => f.result.status === 'unknown');
   const first = critical.length ? 'critical' : improve.length ? 'improve' : 'good';
@@ -63,9 +63,9 @@ export function FindingsList({ items, showPassed = true, emptyText = 'No checks 
             <AccRow key={f.issue.id} icon={isOpen ? sevIcon[f.severity] : f.result.status === 'passed' ? 'check-circle' : 'question-circle'} tone={isOpen ? sevTone[f.severity] : f.result.status === 'passed' ? 'success' : 'neutral'} area={area?.name ?? ''} title={f.issue.title}
               description={isOpen ? f.issue.summary.replace('{n}', String(f.result.affectedCount)) : f.result.observed}
               meta={isOpen ? <span className="rv-row" style={{ gap: 6 }}>{st && <Pill tone={st[1]}>{st[0]}</Pill>}{!st && fixNow && <Pill tone="info">Can be fixed here</Pill>}{!st && setting && <Pill tone="info">Fixed by a setting</Pill>}<Pill>{fmtNum(f.result.affectedCount)} {f.issue.unit}</Pill></span> : undefined}>
-              <KV items={[['Why it matters', f.issue.why], ['Observed', f.result.observed], ['Recommendation', setting ? `Switch on “${setting.feature.title}” in ${state.subAreas.find((a) => a.id === setting.areaId)?.name ?? 'the area'} settings.` : f.issue.recommendation], ...(isOpen ? [['Severity', <SeverityBadge severity={f.severity} />] as [string, ReactNode]] : [])]} />
+              <KV items={[['Why it matters', f.issue.why], ['Observed', f.result.observed], ['Recommendation', setting ? `Switch on “${setting.feature.title}” in ${state.subAreas.find((a) => a.id === setting.areaId)?.name ?? 'the area'} settings.` : f.issue.recommendation], ...(isOpen && isLive && !fixNow && f.result.liveFix?.note ? [['Fixing it here', f.result.liveFix.note] as [string, ReactNode]] : []), ...(isOpen ? [['Severity', <SeverityBadge severity={f.severity} />] as [string, ReactNode]] : [])]} />
               <div className="rv-row">
-                {fixNow && <s-button variant="primary" onClick={() => setFix([{ issueId: f.issue.id }])}>Fix {fmtNum(f.result.affectedCount)} {f.issue.unit}</s-button>}
+                {fixNow && <s-button variant="primary" onClick={() => setFix([{ issueId: f.issue.id }])}>{isLive ? 'Review and fix' : `Fix ${fmtNum(f.result.affectedCount)} ${f.issue.unit}`}</s-button>}
                 {setting && (here ? <s-button variant="primary" onClick={() => { const el = document.getElementById('area-settings'); if (el instanceof HTMLDetailsElement) el.open = true; el?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}>Turn on in settings</s-button> : <s-button variant="primary" href={settingsHref(setting.areaId)}>Turn on in settings</s-button>)}
                 <s-button variant={fixNow || setting ? 'tertiary' : undefined} href={`/issue/${f.issue.id}`}>Open details</s-button>
                 {area && area.id !== currentArea && <s-button variant="tertiary" href={areaHref(area.id)}>Open {area.name}</s-button>}

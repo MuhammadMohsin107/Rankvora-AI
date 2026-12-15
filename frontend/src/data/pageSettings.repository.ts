@@ -22,6 +22,13 @@ export async function fetchSubPillarSettings(slug: string): Promise<Record<strin
   return { ...getDefaultSubPillarSettings(slug), ...values };
 }
 
+/**
+ * Changes the given settings and leaves every other stored setting as it was.
+ *
+ * The API REPLACES the whole stored object on a PUT, so sending only the changed keys would erase every other one
+ * (a saved `titleBrand`, say). The stored values are read first and the change is laid over them.
+ */
 export async function saveSubPillarSettings(slug: string, values: Record<string, PageSettingValue>): Promise<void> {
-  await api.put(settingsPath(slug), { values });
+  const stored = await api.get<{ slug: string; values: Record<string, PageSettingValue> | null }>(settingsPath(slug));
+  await api.put(settingsPath(slug), { values: { ...(stored.values ?? {}), ...values } });
 }

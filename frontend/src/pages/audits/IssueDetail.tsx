@@ -17,7 +17,7 @@ import { fmtDateTime, thumb } from '../../fixtures/util';
 
 export function IssueDetail() {
   const { issueId } = useParams();
-  const { state } = useStore();
+  const { state, isLive } = useStore();
   const issue = state.issueTypes.find((r) => r.id === issueId);
   const result = state.results.find((r) => r.issueId === issueId);
   const [limitToSelection, setLimitToSelection] = useState(false); const [fix, setFix] = useState<FixItem[] | null>(null);
@@ -32,13 +32,15 @@ export function IssueDetail() {
   const preview = open && issue.supportedAction !== 'none' && !setting ? buildChangeLines(state, issue, result, limitToSelection && t.selected.size ? [...t.selected] : undefined) : null;
   const canFix = open && !setting && result.fixAvailable && ['open', 'failed'].includes(result.findingStatus) && !(batch && ['awaiting-approval', 'approved', 'applying', 'verifying'].includes(batch.status));
   const count = preview?.lines.length ?? 0;
+  // A connected store is told by the server which findings can be written; the demo's issue catalogue says it for itself.
+  const rankvoraCanFix = isLive ? (result.liveFix?.findingIds.length ?? 0) > 0 : issue.supportedAction !== 'none';
   const verification = result.findingStatus === 'resolved' && result.verifiedAt ? `Verified ${fmtDateTime(result.verifiedAt)}` : result.findingStatus === 'verifying' ? 'Checking now' : result.findingStatus === 'applying' ? 'Saving now' : result.findingStatus === 'failed' ? 'Last save could not be confirmed' : result.findingStatus === 'awaiting-approval' ? 'Waiting in Approvals' : result.status === 'passed' ? 'Passed on the last audit' : result.status === 'unknown' ? 'Not measured' : 'Open: nothing changed yet';
   return (
     <Page heading={issue.title}>
       <Crumb href={def.href}>{def.label}</Crumb>
       <Crumb href={areaHref(area.id)}>{area.name}</Crumb>
       <PageSub>{`${def.label}${issue.alsoIn.length ? ` · also ${issue.alsoIn.map((p) => PILLARS.find((x) => x.id === p)?.label).join(', ')}` : ''} · ${area.name} · ${result.affectedCount} ${issue.unit} affected`}</PageSub>
-      {canFix && count > 0 && <s-button slot="primary-action" variant="primary" onClick={() => setFix([{ issueId: issue.id, resourceIds: limitToSelection && t.selected.size ? [...t.selected] : undefined }])}>Fix {count} {issue.unit}</s-button>}
+      {canFix && (isLive || count > 0) && <s-button slot="primary-action" variant="primary" onClick={() => setFix([{ issueId: issue.id, resourceIds: isLive ? undefined : limitToSelection && t.selected.size ? [...t.selected] : undefined }])}>{isLive ? 'Review and fix' : `Fix ${count} ${issue.unit}`}</s-button>}
       {setting && <s-button slot="primary-action" variant="primary" href={settingsHref(setting.areaId)}>Turn on in settings</s-button>}
       {approval && approval.status === 'waiting' && <s-button slot="primary-action" variant="primary" href={`/content/approvals/${approval.id}`}>Review approval</s-button>}
       {batch && ['applying', 'verifying', 'failed', 'approved'].includes(batch.status) && <s-button slot="primary-action" variant="primary" href={`/content/history/${batch.id}`}>{batch.status === 'failed' ? 'See failed batch' : 'Track change'}</s-button>}
@@ -66,7 +68,7 @@ export function IssueDetail() {
                 filters={<FilterBar><s-search-field label="Search affected" labelAccessibilityVisibility="exclusive" placeholder="Search affected resources" value={t.query} onInput={(e) => t.setQuery(e.currentTarget.value)} />{preview && <s-checkbox label={`Fix only the selected rows (${t.selected.size})`} checked={limitToSelection} onChange={(e) => setLimitToSelection(e.currentTarget.checked)} />}<PageInfo page={t.page} pageCount={t.pageCount} total={t.filtered.length} pageSize={t.pageSize} /></FilterBar>} />
             </Section>
           )}
-          <Section heading="Recommendation"><s-paragraph>{issue.recommendation}</s-paragraph>{issue.supportedAction === 'none' && open && <s-box paddingBlockStart="small"><PolicyNote>Rankvora cannot change this in your store. What to change is described above; it is re-measured on every audit.</PolicyNote></s-box>}</Section>
+          <Section heading="Recommendation"><s-paragraph>{issue.recommendation}</s-paragraph>{!rankvoraCanFix && open && <s-box paddingBlockStart="small"><PolicyNote>{result.liveFix?.note ?? 'Rankvora cannot change this in your store.'} What to change is described above; it is re-measured on every audit.</PolicyNote></s-box>}</Section>
           {preview && preview.lines.length > 0 && (
             <Section heading="What the fix will change" subheading={preview.title}>
               <s-stack direction="block" gap="base">
@@ -79,7 +81,7 @@ export function IssueDetail() {
         </s-stack>
         <s-stack direction="block" gap="base">
           <Section heading="Summary"><KeyValue items={[['Severity', <SeverityBadge severity={severity} />], ['Pillars', [def.label, ...issue.alsoIn.map((p) => PILLARS.find((x) => x.id === p)?.label)].join(', ')], ['Area', <s-link href={areaHref(area.id)}>{area.name}</s-link>], ['Affected', `${result.affectedCount} ${issue.unit}`], ['Finding status', result.findingStatus.replace('-', ' ')], ['Verification', verification]]} /></Section>
-          <Section heading="How fixing works"><s-paragraph>{setting ? 'This check is controlled by a setting. Switch the setting on and it passes; switch it off and it opens again.' : issue.supportedAction !== 'none' ? 'Press Fix, check the new values in the dialog and confirm with Save. The values are written to your store straight away. Undo appears right after saving, and later under Content Optimization › History.' : 'Rankvora cannot change this for you. Change it in your theme or Shopify admin, then re-analyze.'}</s-paragraph></Section>
+          <Section heading="How fixing works"><s-paragraph>{setting ? 'This check is controlled by a setting. Switch the setting on and it passes; switch it off and it opens again.' : rankvoraCanFix ? (isLive ? 'Press Review and fix. Rankvora AI drafts the values only when you ask, you check and edit them, and nothing is written to your store until you press Save. Undo is offered right after saving, and later under Content Optimization › History.' : 'Press Fix, check the new values in the dialog and confirm with Save. The values are written to your store straight away. Undo appears right after saving, and later under Content Optimization › History.') : 'Rankvora cannot change this for you. Change it in your theme or Shopify admin, then re-analyze.'}</s-paragraph></Section>
         </s-stack>
       </RGrid>
       <FixDialog items={fix} onClose={() => setFix(null)} />

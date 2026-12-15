@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { createEmptyLiveState, hydrateLiveState, syncActionToBackend } from './backendSync';
+import { createEmptyLiveState, hydrateLiveState, backendActionFor, isLocalFormAction } from './backendSync';
 import * as apiMod from '../lib/api';
 import * as shopifyRepo from '../data/shopify.repository';
 import * as onboardingRepo from '../data/onboarding.repository';
@@ -151,6 +151,7 @@ describe('backendSync', () => {
       },
     ]);
     vi.spyOn(fixCenterRepo, 'fetchFixHistory').mockResolvedValue({ items: [], pagination: { page: 1, limit: 10, total: 0, totalPages: 0 } });
+    vi.spyOn(findingsRepo, 'fetchFixVerdicts').mockResolvedValue({ byFinding: new Map([[55, { findingId: 55, subPillar: 'title-tags', fixability: 'ai', reason: 'ok', field: 'seo.title' }]]), fields: [{ subPillar: 'title-tags', field: 'seo.title', label: 'SEO title', minLength: 30, maxLength: 60, generator: 'ai' }] });
     vi.spyOn(integrationsRepo, 'fetchIntegrations').mockResolvedValue([]);
     vi.spyOn(googleRepo, 'fetchGoogleStatus').mockResolvedValue({ configured: true, connected: false, googleEmail: null, siteUrl: null, lastSyncedAt: null, lastError: null });
     vi.spyOn(analyticsRepo, 'fetchAnalyticsStatus').mockResolvedValue({ configured: true, connected: false, scopeGranted: false, googleEmail: null, propertyId: null, lastSyncedAt: null, lastError: null });
@@ -230,50 +231,59 @@ describe('backendSync', () => {
     expect(live.onboarding.completed).toBe(true);
     expect(live.trackedKeywords.map((k) => k.keyword)).toEqual(['linen throw']);
     expect(live.aiSettings.indexNowKey).toBe('abc123');
-    expect(live.aiSettings.indexNowPublished).toBe(true);
+    // A saved key proves nothing about the key file: it is only "published" after a real check of the storefront.
+    expect(live.aiSettings.indexNowPublished).toBe(false);
+    expect(live.aiSettings.indexNowCheck).toBeNull();
     expect(live.scans).toHaveLength(1);
     const titleIssue = live.results.find((r) => r.issueId === 'title-long');
     expect(titleIssue?.status).toBe('open');
     expect(titleIssue?.affectedCount).toBe(2);
+    // A Fix is offered because the server said it can write this finding, and only for the findings it said so about.
+    expect(titleIssue?.fixAvailable).toBe(true);
+    expect(titleIssue?.liveFix?.findingIds).toEqual([55]);
+    expect(live.results.filter((r) => r.fixAvailable).map((r) => r.issueId)).toEqual(['title-long']);
   });
 
-  it('syncActionToBackend forwards START_SCAN and KEYWORDS_TRACK to real repositories', () => {
-    const startAuditSpy = vi.spyOn(auditsRepo, 'startAuditRun').mockResolvedValue({
-      id: 99,
-      storeId: 7,
-      type: 'audit',
-      status: 'succeeded',
-      progress: 100,
-      stage: null,
-      error: null,
-      auditId: 101,
-      startedAt: null,
-      finishedAt: null,
-      createdAt: '',
-    });
-    vi.spyOn(auditsRepo, 'waitForAuditRun').mockResolvedValue({
-      id: 99,
-      storeId: 7,
-      type: 'audit',
-      status: 'succeeded',
-      progress: 100,
-      stage: null,
-      error: null,
-      auditId: 101,
-      startedAt: null,
-      finishedAt: null,
-      createdAt: '',
-    });
+  it('backendActionFor maps START_SCAN and KEYWORDS_TRACK to real repositories and reports the server outcome', async () => {
+    const job = { id: 99, storeId: 7, type: 'audit', status: 'succeeded', progress: 100, stage: null, error: null, auditId: 101, startedAt: null, finishedAt: null, createdAt: '' } as const;
+    const startAuditSpy = vi.spyOn(auditsRepo, 'startAuditRun').mockResolvedValue(job);
+    vi.spyOn(auditsRepo, 'waitForAuditRun').mockResolvedValue(job);
     const trackSpy = vi.spyOn(kwRepo, 'trackKeywords').mockResolvedValue({});
-
     const state = createEmptyLiveState();
-    const refresh = vi.fn();
 
-    syncActionToBackend({ type: 'START_SCAN', trigger: 'manual' }, state, refresh);
-    syncActionToBackend({ type: 'KEYWORDS_TRACK', keywords: ['linen bedding'] }, state, refresh);
-
+    const scan = backendActionFor({ type: 'START_SCAN', trigger: 'manual' }, () => state);
+    const track = backendActionFor({ type: 'KEYWORDS_TRACK', keywords: ['linen bedding'] }, () => state);
+    expect(startAuditSpy).not.toHaveBeenCalled(); // building the operation does not run it
+    expect(await scan?.run()).toMatch(/Audit finished/);
+    expect(await track?.run()).toBe('1 keyword added to the rank tracker');
     expect(startAuditSpy).toHaveBeenCalledTimes(1);
     expect(trackSpy).toHaveBeenCalledWith(['linen bedding'], 'manual');
   });
-});
 
+  it('a failed audit job is a failure, not a success message', async () => {
+    const failed = { id: 5, storeId: 7, type: 'audit', status: 'failed', progress: 10, stage: null, error: 'Shopify refused the request', auditId: null, startedAt: null, finishedAt: null, createdAt: '' } as const;
+    vi.spyOn(auditsRepo, 'startAuditRun').mockResolvedValue(failed);
+    vi.spyOn(auditsRepo, 'waitForAuditRun').mockResolvedValue(failed);
+    await expect(backendActionFor({ type: 'START_SCAN', trigger: 'manual' }, () => createEmptyLiveState())?.run()).rejects.toThrow('Shopify refused the request');
+  });
+
+  it('actions with no server operation return null, so a connected store refuses them', () => {
+    const state = createEmptyLiveState();
+    const noServer: Parameters<typeof backendActionFor>[0][] = [
+      { type: 'RESOURCE_SAVE', resourceType: 'product', id: 'p1', patch: { title: 'x' } },
+      { type: 'ARTICLE_PUBLISH', ids: ['a1'] },
+      { type: 'CONNECT', id: 'clarity', propertyId: 'x' },
+      { type: 'CONFIRM_PLAN' },
+      { type: 'AREA_SAVE', areaId: 'title-tags', features: {} },
+      { type: 'DISCONNECT', id: 'clarity' },
+      { type: 'PROMPT_RUN', id: 'not-a-number' },
+    ];
+    for (const action of noServer) expect(backendActionFor(action, () => state)).toBeNull();
+  });
+
+  it('only form-field edits are applied in the browser for a connected store', () => {
+    expect(isLocalFormAction({ type: 'SETUP_SET', patch: {} })).toBe(true);
+    expect(isLocalFormAction({ type: 'RESOURCE_SAVE', resourceType: 'product', id: 'p1', patch: {} })).toBe(false);
+    expect(isLocalFormAction({ type: 'CONNECT', id: 'gsc', propertyId: '' })).toBe(false);
+  });
+});

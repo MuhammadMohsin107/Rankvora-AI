@@ -27,9 +27,10 @@ const LINK_GAP = [{ domain: 'design-milk-like.test', links: ['oakandlinen.test',
 
 /** Which page each keyword belongs to, and where two pages compete for the same one. */
 function Mapping() {
-  const { state } = useStore(); const { plan } = useKeywordActions();
+  const { state, isLive } = useStore(); const { plan } = useKeywordActions();
   const rows = useMemo(() => { const tracked = state.trackedKeywords.map((k) => k.keyword); const all = [...new Set([...state.queries.map((q) => q.query), ...tracked])]; return all.map((k, i) => { const q = state.queries.find((x) => x.query === k); const rival = q && i % 5 === 1 ? (q.url.startsWith('/products') ? '/collections/dining' : '/blogs/journal/oak-vs-walnut-which-wood-is-right-for-your-home') : ''; return { keyword: k, page: q?.url ?? '', rival, inTitle: !!q && i % 3 !== 2, status: !q ? 'No page' : rival ? 'Two pages compete' : 'Mapped' }; }); }, [state.queries, state.trackedKeywords]);
   const count = (st: string) => rows.filter((r) => r.status === st).length;
+  if (isLive) return <Card source={`${SRC.gsc} and your Shopify pages`} title="Keyword mapping" subtitle="One keyword, one page. When two pages rank for the same keyword they split clicks."><div className="rv-empty">Not measured yet. Search Console reports have not been matched to your pages for a connected store, so Rankvora cannot say which page a keyword belongs to, which pages compete, or whether the keyword is in the title. It lists nothing rather than guess.</div></Card>;
   return (
     <>
       <div className="rv-tiles">
@@ -55,13 +56,15 @@ function Mapping() {
 }
 
 function Tracker() {
-  const { state, dispatch } = useStore(); const toast = useToast(); const navigate = useNavigate(); const { plan } = useKeywordActions();
+  const { state, dispatch, isLive } = useStore(); const toast = useToast(); const navigate = useNavigate(); const { plan } = useKeywordActions();
   const [view, setView] = useState('all'); const gsc = state.connections.find((c) => c.id === 'gsc')?.status === 'connected';
-  const rows: Tracked[] = useMemo(() => state.trackedKeywords.map((k) => { const q = gsc ? state.queries.find((x) => x.query === k.keyword) : undefined; const trend = q ? Array.from({ length: 8 }, (_, i) => +(q.previous + ((q.position - q.previous) * i) / 7 + Math.sin(i * 1.7 + q.query.length) * 0.5).toFixed(1)) : []; return { keyword: k.keyword, addedAt: k.addedAt, position: q?.position ?? null, previous: q?.previous ?? null, clicks: q?.clicks ?? 0, impressions: q?.impressions ?? 0, url: q?.url ?? '', trend }; }), [state.trackedKeywords, state.queries, gsc]);
+  const rows: Tracked[] = useMemo(() => state.trackedKeywords.map((k) => { if (isLive) { const l = k.live; return { keyword: k.keyword, addedAt: k.addedAt, position: l?.position ?? null, previous: l?.previousPosition ?? null, clicks: l?.clicks ?? 0, impressions: l?.impressions ?? 0, url: '', trend: (l?.history ?? []).map((h) => h.position) }; } const q = gsc ? state.queries.find((x) => x.query === k.keyword) : undefined; const trend = q ? Array.from({ length: 8 }, (_, i) => +(q.previous + ((q.position - q.previous) * i) / 7 + Math.sin(i * 1.7 + q.query.length) * 0.5).toFixed(1)) : []; return { keyword: k.keyword, addedAt: k.addedAt, position: q?.position ?? null, previous: q?.previous ?? null, clicks: q?.clicks ?? 0, impressions: q?.impressions ?? 0, url: q?.url ?? '', trend }; }), [state.trackedKeywords, state.queries, gsc, isLive]);
   const covered = rows.filter((r) => r.position !== null); const shown = view === 'covered' ? covered : view === 'uncovered' ? rows.filter((r) => r.position === null) : rows;
-  const improved = covered.filter((r) => r.position! < r.previous!).length; const avg = covered.length ? +(covered.reduce((a, r) => a + r.position!, 0) / covered.length).toFixed(1) : null;
+  const improved = covered.filter((r) => r.previous !== null && r.position! < r.previous).length; const avg = covered.length ? +(covered.reduce((a, r) => a + r.position!, 0) / covered.length).toFixed(1) : null;
   const weeks = Array.from({ length: 8 }, (_, i) => isoDate(daysAgo((7 - i) * 7)));
-  const bulk: BulkAction[] = [{ label: 'Build content plans', icon: 'wand', onAction: (ids, clear) => { plan(ids); clear(); } }, { label: 'Stop tracking', tone: 'critical', onAction: (ids, clear) => { dispatch({ type: 'KEYWORDS_UNTRACK', keywords: ids }); toast(`Stopped tracking ${ids.length} keyword${ids.length === 1 ? '' : 's'}`); clear(); } }];
+  // For a connected store the chart is the mean of the positions Search Console reported on each date, nothing smoothed or filled in.
+  const livePoints = useMemo(() => { const by = new Map<string, number[]>(); state.trackedKeywords.forEach((k) => k.live?.history.forEach((h) => by.set(h.date, [...(by.get(h.date) ?? []), h.position]))); return [...by.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([date, ps]) => ({ x: date, y: +(ps.reduce((a, v) => a + v, 0) / ps.length).toFixed(1) })); }, [state.trackedKeywords]);
+  const bulk: BulkAction[] = [...(isLive ? [] : [{ label: 'Build content plans', icon: 'wand', onAction: (ids: string[], clear: () => void) => { plan(ids); clear(); } }]), { label: 'Stop tracking', tone: 'critical', onAction: (ids, clear) => { dispatch({ type: 'KEYWORDS_UNTRACK', keywords: ids }); toast(`Stopped tracking ${ids.length} keyword${ids.length === 1 ? '' : 's'}`); clear(); } }];
   return (
     <>
       {!gsc && <Notice tone="warning" heading="Search Console is not connected"><s-paragraph>Keywords are saved, but positions and clicks stay empty until the property is connected.</s-paragraph><s-button slot="secondary-actions" href="/integrations/gsc">Connect Search Console</s-button></Notice>}
@@ -69,40 +72,62 @@ function Tracker() {
         <StatTile icon="hashtag" tone="info" label="Keywords tracked" value={rows.length} />
         <StatTile icon="star" tone="success" label="In the top 3" value={covered.filter((r) => r.position! <= 3).length} valueTone="success" />
         <StatTile icon="target" tone="accent" label="In the top 10" value={covered.filter((r) => r.position! <= 10).length} />
-        <StatTile icon="arrow-up" tone="success" label="Improved (28 d)" value={improved} sub={`${covered.length - improved} flat or down`} />
+        <StatTile icon="arrow-up" tone="success" label={isLive ? 'Improved' : 'Improved (28 d)'} value={improved} sub={isLive ? `${covered.filter((r) => r.previous !== null).length - improved} flat or down · against the period before` : `${covered.length - improved} flat or down`} />
         <StatTile icon="sort" tone="warning" label="Average position" value={avg} />
       </div>
       <div className="rv-grid rv-split">
         <Card source={SRC.gsc} title="Average position" subtitle="Across tracked keywords with ranking data. Lower is better.">
-          {covered.length ? <LineChart area invertY title="Average position per week" xLabel="Week" yLabel="Position" height={210} yMin={1} series={[{ name: 'Average position', points: weeks.map((w, i) => ({ x: w, y: +(covered.reduce((a, r) => a + r.trend[i], 0) / covered.length).toFixed(1) })) }]} summary={`Average position moved from ${(covered.reduce((a, r) => a + r.trend[0], 0) / covered.length).toFixed(1)} to ${avg} in 8 weeks.`} /> : <div className="rv-empty">No ranking data yet.</div>}
+          {isLive ? (livePoints.length > 1 ? <LineChart area invertY title="Average position per day" xLabel="Day" yLabel="Position" height={210} yMin={1} series={[{ name: 'Average position', points: livePoints }]} summary={`Average position went from ${livePoints[0].y} to ${livePoints[livePoints.length - 1].y} over the dates Search Console reported.`} /> : <div className="rv-empty">Search Console has not reported enough days to draw a trend yet.</div>) : covered.length ? <LineChart area invertY title="Average position per week" xLabel="Week" yLabel="Position" height={210} yMin={1} series={[{ name: 'Average position', points: weeks.map((w, i) => ({ x: w, y: +(covered.reduce((a, r) => a + r.trend[i], 0) / covered.length).toFixed(1) })) }]} summary={`Average position moved from ${(covered.reduce((a, r) => a + r.trend[0], 0) / covered.length).toFixed(1)} to ${avg} in 8 weeks.`} /> : <div className="rv-empty">No ranking data yet.</div>}
         </Card>
         <Card title="What to do with this">
           <ul className="rv-list">
-            <li><span className="rv-col" style={{ gap: 2 }}><span className="rv-strong">Turn rankings into content</span><span className="rv-muted" style={{ fontSize: 12 }}>Build a topic cluster from a keyword that sits on page two.</span></span><s-button onClick={() => navigate('/studio/planner')}>Keyword strategy</s-button></li>
+            {!isLive && <li><span className="rv-col" style={{ gap: 2 }}><span className="rv-strong">Turn rankings into content</span><span className="rv-muted" style={{ fontSize: 12 }}>Build a topic cluster from a keyword that sits on page two.</span></span><s-button onClick={() => navigate('/studio/planner')}>Keyword strategy</s-button></li>}
             <li><span className="rv-col" style={{ gap: 2 }}><span className="rv-strong">Write for an uncovered keyword</span><span className="rv-muted" style={{ fontSize: 12 }}>{rows.length - covered.length} tracked keyword{rows.length - covered.length === 1 ? ' has' : 's have'} no ranking page.</span></span><s-button onClick={() => navigate('/studio/generator')}>Generate a blog post</s-button></li>
             <li><span className="rv-col" style={{ gap: 2 }}><span className="rv-strong">Find more keywords</span><span className="rv-muted" style={{ fontSize: 12 }}>Ideas from a seed keyword or from competitors.</span></span><s-button onClick={() => navigate('/keywords/suggestions')}>Suggestions</s-button></li>
           </ul>
         </Card>
       </div>
-      <Card source={`Positions and clicks: ${SRC.gsc}. Search volume and difficulty: ${SRC.keywords}`} title="Tracked keywords" subtitle="Positions are averages over the last 28 days" flush>
+      <Card source={`Positions and clicks: ${SRC.gsc}. Search volume and difficulty: ${SRC.keywords}`} title="Tracked keywords" subtitle={isLive ? 'Positions, clicks and impressions as Search Console reported them for the last 90 days' : 'Positions are averages over the last 28 days'} flush>
         <div style={{ padding: '0 14px 4px' }}><Tabs inCard label="Coverage" active={view} onChange={setView} tabs={[{ id: 'all', label: 'All', count: rows.length }, { id: 'covered', label: 'Covered', count: covered.length }, { id: 'uncovered', label: 'Uncovered', count: rows.length - covered.length }]} /></div>
         <ListTable<Tracked> key={view} rows={shown} getId={(r) => r.keyword} noun="keywords" exportName="tracked-keywords" search={(r) => `${r.keyword} ${r.url}`} placeholder="Search keywords or pages" bulkActions={bulk} emptyHeading="No keywords here" emptyBody="Track keywords from Suggestions, Competitor Analysis or GSC Data Analysis."
           columns={[
             { key: 'keyword', title: 'Keyword', listSlot: 'primary', render: (r) => r.keyword },
             { key: 'position', title: 'Position', format: 'numeric', render: (r) => (r.position === null ? '—' : r.position.toFixed(1)) },
-            { key: 'change', title: 'Change', listSlot: 'inline', text: (r) => (r.position === null ? '' : String(+(r.previous! - r.position).toFixed(1))), render: (r) => { if (r.position === null) return <s-badge tone="neutral">Not ranking</s-badge>; const ch = +(r.previous! - r.position).toFixed(1); return ch === 0 ? <s-badge tone="neutral">No change</s-badge> : <s-badge tone={ch > 0 ? 'success' : 'critical'}>{ch > 0 ? `▲ ${ch}` : `▼ ${Math.abs(ch)}`}</s-badge>; } },
-            { key: 'trend', title: 'Trend', listSlot: 'labeled', text: (r) => r.trend.join(' '), render: (r) => (r.trend.length ? <Spark points={r.trend} invert tone={r.position! <= r.previous! ? 'success' : 'critical'} width={90} height={26} label={`Position trend for ${r.keyword}`} /> : <s-text color="subdued">No data</s-text>) },
+            { key: 'change', title: 'Change', listSlot: 'inline', text: (r) => (r.position === null || r.previous === null ? '' : String(+(r.previous - r.position).toFixed(1))), render: (r) => { if (r.position === null) return <s-badge tone="neutral">{isLive ? 'No search data' : 'Not ranking'}</s-badge>; if (r.previous === null) return <s-badge tone="neutral">No earlier data</s-badge>; const ch = +(r.previous - r.position).toFixed(1); return ch === 0 ? <s-badge tone="neutral">No change</s-badge> : <s-badge tone={ch > 0 ? 'success' : 'critical'}>{ch > 0 ? `▲ ${ch}` : `▼ ${Math.abs(ch)}`}</s-badge>; } },
+            { key: 'trend', title: 'Trend', listSlot: 'labeled', text: (r) => r.trend.join(' '), render: (r) => (r.trend.length ? <Spark points={r.trend} invert tone={r.previous === null || r.position! <= r.previous ? 'success' : 'critical'} width={90} height={26} label={`Position trend for ${r.keyword}`} /> : <s-text color="subdued">No data</s-text>) },
             { key: 'clicks', title: 'Clicks', format: 'numeric', render: (r) => fmtNum(r.clicks) },
             { key: 'imps', title: 'Impressions', format: 'numeric', render: (r) => fmtNum(r.impressions) },
-            { key: 'serp', title: 'Search features', listSlot: 'inline', text: (r) => serpFeature(r), render: (r) => { const f = serpFeature(r); return f ? <s-badge tone={f.startsWith('Won') ? 'success' : 'info'}>{f}</s-badge> : '—'; } },
-            { key: 'url', title: 'Ranking page', listSlot: 'secondary', render: (r) => (r.url ? <s-link href={`/seo/url${r.url === '/' ? '' : r.url}`}>{r.url}</s-link> : <s-text color="subdued">None</s-text>) },
+            ...(isLive ? [] : [{ key: 'serp', title: 'Search features', listSlot: 'inline' as const, text: (r: Tracked) => serpFeature(r), render: (r: Tracked) => { const f = serpFeature(r); return f ? <s-badge tone={f.startsWith('Won') ? 'success' : 'info'}>{f}</s-badge> : '—'; } }]),
+            ...(isLive ? [] : [{ key: 'url', title: 'Ranking page', listSlot: 'secondary' as const, render: (r: Tracked) => (r.url ? <s-link href={`/seo/url${r.url === '/' ? '' : r.url}`}>{r.url}</s-link> : <s-text color="subdued">None</s-text>) }]),
           ]} />
       </Card>
     </>
   );
 }
 
+/** For a connected store: only the keywords the merchant gave in Setup that are not tracked yet. Volume, trend and competition are not available, so none is shown. */
+function LiveSuggestions() {
+  const { state } = useStore(); const { track } = useKeywordActions();
+  const rows = (state.keywordSuggestions ?? []).filter((k) => !state.trackedKeywords.some((x) => x.keyword === k)).map((keyword) => ({ keyword }));
+  return (
+    <Card title="Keywords to track" subtitle="Keywords you gave in Setup that are not in the rank tracker yet. Rankvora has no search-volume or competition data, so it does not suggest new ones or show estimates." flush>
+      <ListTable rows={rows} getId={(r) => r.keyword} noun="keywords" exportName="keyword-suggestions" search={(r) => r.keyword} placeholder="Filter keywords"
+        emptyHeading="Nothing to add" emptyBody="Every keyword from your Setup is already tracked. You can add more from the Tracker or Search Console data."
+        bulkActions={[{ label: 'Track selected', icon: 'plus', onAction: (ids, clear) => { track(ids); clear(); } }]}
+        columns={[
+          { key: 'keyword', title: 'Keyword', listSlot: 'primary', render: (r) => r.keyword },
+          { key: 'collect', title: 'Collect', listSlot: 'inline', text: () => '', render: (r) => <s-button icon="plus" accessibilityLabel={`Track ${r.keyword}`} onClick={() => track([r.keyword])} /> },
+        ]} />
+    </Card>
+  );
+}
+
 function Suggestions() {
+  const { isLive } = useStore();
+  return isLive ? <LiveSuggestions /> : <DemoSuggestions />;
+}
+
+function DemoSuggestions() {
   const { state } = useStore(); const { track, plan } = useKeywordActions();
   const [input, setInput] = useState(''); const [seed, setSeed] = useState(''); const [market, setMarket] = useState('US'); const [comp, setComp] = useState('all'); const [error, setError] = useState('');
   const ideas = useMemo(() => (seed ? ideasFor(seed).filter((i) => comp === 'all' || i.competition === comp) : []), [seed, comp]);
@@ -148,6 +173,11 @@ function Suggestions() {
 }
 
 function Competitors() {
+  const { isLive } = useStore();
+  return isLive ? <Card title="Competitors" subtitle="Which keywords competitors rank for that you do not, and which sites link to them but not to you"><div className="rv-empty">Not measured. Rankvora has no keyword or link data for other sites, so it shows no competitors, no keyword gap and no link gap. To see how assistants name your competitors, open AI visibility.<div style={{ marginTop: 12 }}><s-button href="/ai/visibility">Open AI visibility</s-button></div></div></Card> : <DemoCompetitors />;
+}
+
+function DemoCompetitors() {
   const { track, plan } = useKeywordActions(); const [domain, setDomain] = useState('all');
   const gap = keywordGapFixture.filter((g) => domain === 'all' || g.domain === domain);
   return (
@@ -179,7 +209,41 @@ function Competitors() {
 }
 
 const METRICS = [{ id: 'clicks', label: 'Total clicks' }, { id: 'impressions', label: 'Total impressions' }, { id: 'ctr', label: 'Average CTR' }, { id: 'position', label: 'Average position' }] as const;
+/** Real Search Console query rows only. The page, country and device breakdowns, the daily chart and the sitemap list are not read for a connected store, so they are not drawn. */
+function LiveGsc() {
+  const { state } = useStore(); const { track } = useKeywordActions(); const gsc = state.connections.find((c) => c.id === 'gsc'); const q = state.queries;
+  if (gsc?.status !== 'connected') return <Card><div className="rv-col" style={{ gap: 10 }}><h2 className="rv-h3" style={{ fontSize: 18 }}>Connect Google Search Console</h2><p className="rv-muted" style={{ margin: 0 }}>Connecting syncs clicks, impressions and positions for your own site, so you can see which queries earn traffic.{gsc?.error ? ` ${gsc.error}` : ''}</p><div className="rv-row"><s-button variant="primary" href="/integrations/gsc">{gsc?.status === 'expired' ? 'Reconnect' : 'Connect'} Search Console</s-button></div></div></Card>;
+  const clicks = q.reduce((a, x) => a + x.clicks, 0), imps = q.reduce((a, x) => a + x.impressions, 0); const pos = imps ? q.reduce((a, x) => a + x.position * x.impressions, 0) / imps : null;
+  return (
+    <>
+      <div className="rv-tiles">
+        <StatTile icon="cursor" tone="info" label="Clicks" value={q.length ? clicks : null} sub={`From the ${q.length} queries below, last 90 days`} />
+        <StatTile icon="view" tone="accent" label="Impressions" value={q.length ? imps : null} />
+        <StatTile icon="target" tone="success" label="Click-through rate" value={imps ? +((clicks / imps) * 100).toFixed(1) : null} unit={imps ? '%' : undefined} />
+        <StatTile icon="sort" tone="warning" label="Average position" value={pos === null ? null : +pos.toFixed(1)} />
+      </div>
+      <Card source={SRC.gsc} title="Search queries" subtitle={`${gsc.property ?? 'Search Console property'} · web search · last 90 days`} flush>
+        <ListTable rows={q} getId={(r) => r.query} noun="queries" exportName="search-console-queries" search={(r) => r.query} placeholder="Search queries"
+          emptyHeading="No queries yet" emptyBody="Search Console has not reported any queries for this property in the last 90 days."
+          bulkActions={[{ label: 'Track selected', icon: 'plus', onAction: (ids, clear) => { track(ids); clear(); } }]}
+          columns={[
+            { key: 'key', title: 'Query', listSlot: 'primary', render: (r) => r.query },
+            { key: 'clicks', title: 'Clicks', format: 'numeric', render: (r) => fmtNum(r.clicks) },
+            { key: 'imps', title: 'Impressions', format: 'numeric', render: (r) => fmtNum(r.impressions) },
+            { key: 'ctr', title: 'CTR', format: 'numeric', render: (r) => `${((r.clicks / (r.impressions || 1)) * 100).toFixed(1)}%` },
+            { key: 'pos', title: 'Position', format: 'numeric', render: (r) => r.position.toFixed(1) },
+          ]} />
+      </Card>
+    </>
+  );
+}
+
 function GscAnalysis() {
+  const { isLive } = useStore();
+  return isLive ? <LiveGsc /> : <DemoGsc />;
+}
+
+function DemoGsc() {
   const { state } = useStore(); const toast = useToast(); const { track, plan } = useKeywordActions();
   const gsc = state.connections.find((c) => c.id === 'gsc'); const [days, setDays] = useState('28'); const [metric, setMetric] = useState<(typeof METRICS)[number]['id']>('clicks'); const [dim, setDim] = useState('queries');
   if (gsc?.status !== 'connected') return (

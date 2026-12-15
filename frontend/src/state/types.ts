@@ -25,6 +25,14 @@ export interface IssueResult {
   issueId: string; status: 'open' | 'passed' | 'unknown'; affectedIds: string[]; affectedCount: number;
   observed: string; expected: string; evidence: string[]; findingStatus: FindingStatus; fixAvailable: boolean;
   lastAssessedAt: string | null; verifiedAt?: string | null; severityOverride?: Severity;
+  /** Connected store only: what the server says about fixing this issue, and which of its findings a fix is run on. */
+  liveFix?: LiveFix;
+}
+/** The server's verdict on the findings behind one issue. `findingIds` is empty when none of them can be written to the store. */
+export interface LiveFix {
+  findingIds: number[]; subPillar: string; generator: 'ai' | 'template' | null; fieldLabel: string;
+  /** Why it cannot be fixed here, in the server's words, when `findingIds` is empty. */
+  note: string | null;
 }
 
 export interface Variant { id: string; title: string; sku: string; price: number; available: number; }
@@ -133,6 +141,8 @@ export interface Connection {
   /** Connected but switched off by the merchant: the account is kept, its data is not used. */ paused?: boolean;
   /** Per-integration settings saved from its settings page. */ settings?: Record<string, string | boolean>;
   description: string; dependentFeatures: string[]; availableProperties: { id: string; label: string }[]; error?: string; builtIn?: boolean;
+  /** Live only: no connector exists for this provider yet, so there is nothing to connect. */ unavailable?: boolean;
+  /** Live only: why Connect cannot be used right now (for example, Google sign-in is not set up on the server). */ connectBlockedReason?: string;
 }
 
 export interface Schedule {
@@ -155,15 +165,32 @@ export interface Permissions {
 }
 
 export interface GuidedSetup {
-  storeName: string; brandName: string; industries: string[]; markets: ('US' | 'CA')[]; language: 'en' | 'fr' | '';
+  storeName: string; brandName: string; industries: string[]; markets: string[]; language: string;
   improveFirst: string[]; targetKeywords: string[]; priorityPageIds: string[]; leaveAloneIds: string[];
   audience: 'consumers' | 'business' | 'both' | 'not-sure' | ''; tone: 'clear' | 'friendly' | 'expert' | 'premium' | 'match-existing' | '';
   shippingSource: string; returnsSource: string; articleTopics: string[];
   brandDescription: string; brandVariants: string[]; socialProfiles: string[]; sellsFrom: 'online' | 'showrooms' | ''; locations: string[];
   competitors: string[]; customerQuestions: string[]; assistants: string[]; crawlerPolicy: 'allow-all' | 'search-only' | 'block-all' | ''; publishAiFiles: boolean;
   factSource: 'metafields' | 'attributes' | 'description' | ''; warrantySource: string; claims: string[];
+  /** Connected store only: how changes are approved. Empty means not answered yet, which is never consent. */
+  automationConsent?: 'none' | 'ask' | 'low_risk' | '';
 }
-export interface Onboarding { completed: boolean; step: number; setup: GuidedSetup; completedAt?: string; }
+/** What the server said about a connected store during setup. Absent in the demo. */
+export interface OnboardingLive {
+  /** The industry labels the server accepts. Empty when the server did not say. */
+  industryOptions: string[];
+  /** False when the server could not read the shop's details; `reason` says why. */
+  detection: { available: boolean; reason: string | null };
+  /** Derived from the merchant's own catalogue. Null when not read; `available: false` when the server could not derive them. */
+  suggestions: {
+    available: boolean; reason: string | null;
+    industry: { value: string; basis: string } | null;
+    keywords: { value: string; source: string }[];
+    languages: { locale: string; primary: boolean }[] | null;
+    detectedCountry: string | null;
+  } | null;
+}
+export interface Onboarding { completed: boolean; step: number; setup: GuidedSetup; completedAt?: string; live?: OnboardingLive; }
 
 export interface BillingState {
   planId: 'free' | 'growth' | 'scale';
@@ -188,7 +215,23 @@ export interface StoreProfile {
 export interface AiDiscoverySettings {
   indexNowKey: string | null; indexNowPublished: boolean; llmsGeneratedAt: string | null; llmsPublished: boolean; agentsPublished: boolean;
   /** AI crawlers switched off in robots.txt. Unset until the merchant saves a choice; the onboarding answer applies until then. */ blockedCrawlers?: string[];
+  // The fields below are only filled for a connected store, from what the server really reported.
+  /** What each of /agents.md, /llms.txt and /llms-full.txt really answers on the storefront. */ agentFiles?: LiveAgentFileView[];
+  /** The Rankvora templates built on request in this session, ready to paste into the theme. */ agentTemplates?: AgentTemplateView[] | null;
+  /** The address the IndexNow key file must answer at. */ indexNowKeyFileUrl?: string | null;
+  /** The last check of that file made in this session, for the key it was made for. */ indexNowCheck?: { forKey: string; usable: boolean; explanation: string; checkedAt: string } | null;
+  /** The AI assistants the server can ask, and whether each is set up. */ assistants?: { id: string; label: string; configured: boolean; selected: boolean; model: string | null }[];
+  /** Sessions from AI assistants over the last `days` days, as Google Analytics counted them. Null when it could not be read. */ aiReferrals?: { sessions: number; days: number } | null;
+  /** Limits and state of question tracking as the server reports them. */ promptTracking?: { aiConfigured: boolean; maxQueries: number; minSamples: number; model: string | null };
 }
+export interface LiveAgentFileView { path: string; url: string; state: string; httpStatus: number | null; bytes: number | null; upToDate: boolean | null; detail: string }
+export interface AgentTemplateView { filename: string; path: string; content: string; includes: string[]; omitted: string[] }
+/** One signal of the product-readiness check, counted over the products the server assessed. */
+export interface ReadinessSignalView { label: string; healthy: number; needsWork: number; critical: number; notMeasured: number }
+export interface ReadinessWorstView { title: string; status: string; issue: string; url: string | null }
+export interface LiveReadinessView { checkedAt: string; analyzed: number; available: number | null; truncated: boolean; unpublished: number; healthy: number; needsWork: number; critical: number; averageScore: number | null; signals: ReadinessSignalView[]; worst: ReadinessWorstView[] }
+/** What the server knows about one tracked keyword. Positions are Search Console averages; null means no data. */
+export interface TrackedKeywordLive { position: number | null; previousPosition: number | null; clicks: number; impressions: number; history: { date: string; position: number }[]; source: string }
 
 export interface DemoState {
   version: number;
@@ -216,7 +259,7 @@ export interface DemoState {
   speedTests: SpeedTest[];
   indexInspections: IndexInspection[];
   botTests: BotTest[];
-  productReadiness: { checkedAt: string | null };
+  productReadiness: { checkedAt: string | null; live?: LiveReadinessView | null };
   backlinks: BacklinkSnapshot | null;
   clarity: ClarityData;
   queries: SearchQuery[];
@@ -228,7 +271,9 @@ export interface DemoState {
   focusKeywords: Record<string, string>;
   studio: StudioAutomation;
   qa: QaItem[];
-  trackedKeywords: { keyword: string; addedAt: string }[];
+  trackedKeywords: { keyword: string; addedAt: string; live?: TrackedKeywordLive }[];
+  /** Keywords from the merchant's setup that are not tracked yet. Only filled for a connected store. */
+  keywordSuggestions?: string[];
   areaSettings: Record<string, AreaSettingsState>;
   areaHistory: HistoryEntry[];
   connections: Connection[];

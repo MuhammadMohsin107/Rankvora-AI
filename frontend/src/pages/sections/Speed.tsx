@@ -18,40 +18,62 @@ const WEIGHT = [{ label: 'Images', value: 2300, color: '#3b63d6' }, { label: 'Ja
 const IMAGES = [{ label: 'Product main image', value: 1900 }, { label: 'Home hero image', value: 1400 }, { label: 'Collection banner', value: 760 }, { label: 'Collection tile', value: 420 }, { label: 'Article cover', value: 310 }];
 
 function Vitals() {
-  const { state, dispatch } = useStore(); const toast = useToast();
-  const [tpl, setTpl] = useState('tpl-product'); const [device, setDevice] = useState<'mobile' | 'desktop'>('mobile');
+  const { state, dispatch, isLive } = useStore(); const toast = useToast();
+  const withReports = state.speedTemplates.filter((x) => state.speedTests.some((s) => s.templateId === x.id));
+  const templates = isLive ? withReports : state.speedTemplates;
+  const [pickedTpl, setTpl] = useState('tpl-product'); const tpl = templates.some((x) => x.id === pickedTpl) ? pickedTpl : (templates[0]?.id ?? pickedTpl); const [device, setDevice] = useState<'mobile' | 'desktop'>('mobile');
   const cwv = state.subAreas.find((a) => a.id === 'core-web-vitals'); const psi = state.connections.find((c) => c.id === 'psi');
   const runs = state.speedTests.filter((t) => t.templateId === tpl && t.device === device).sort((a, b) => b.runAt.localeCompare(a.runAt)); const t = runs[0];
-  const latestBy = state.speedTemplates.map((x) => ({ x, t: state.speedTests.filter((s) => s.templateId === x.id && s.device === 'mobile').sort((a, b) => b.runAt.localeCompare(a.runAt))[0] })).filter((r) => r.t);
-  if (cwv?.status !== 'measured' || !t) return <Card source={`${SRC.psi}: lab test and real-visitor data`} title="Core Web Vitals" actions={<Pill tone={cwv?.status === 'error' ? 'warning' : 'neutral'}>{cwv?.status === 'error' ? 'Measurement failed' : 'Not measured'}</Pill>}><div className="rv-empty">{psi?.error ?? cwv?.statusNote ?? 'No speed test has run yet.'} Speed is left out of the score until a test completes; it is never counted as a failure.<div style={{ marginTop: 12 }}><ReanalyzeButton label="Retry measurement" /></div></div></Card>;
-  const lcp = rate(t.lab.lcp, 2.5, 4), cls = rate(t.lab.cls, 0.1, 0.25), tbt = rate(t.lab.tbt, 200, 600), inp = t.field ? rate(t.field.inp, 200, 500) : 'neutral' as Tone, fcp = rate(t.lab.fcp, 1.8, 3);
-  const maxSave = Math.max(...t.opportunities.map((o) => o.savingsMs));
+  // A metric the test did not return arrives as 0 for a connected store; no real loading time, paint or server response is 0.
+  const z = (v: number): number | null => (isLive && v === 0 ? null : v);
+  const latestBy = templates.map((x) => ({ x, t: state.speedTests.filter((s) => s.templateId === x.id && s.device === 'mobile').sort((a, b) => b.runAt.localeCompare(a.runAt))[0] })).filter((r) => r.t);
+  if (!t || (!isLive && cwv?.status !== 'measured')) return <Card source={`${SRC.psi}: lab test and real-visitor data`} title="Core Web Vitals" actions={<Pill tone={cwv?.status === 'error' ? 'warning' : 'neutral'}>{cwv?.status === 'error' ? 'Measurement failed' : 'Not measured'}</Pill>}><div className="rv-empty">{psi?.error ?? (isLive ? 'No speed test has been recorded for this store yet.' : cwv?.statusNote) ?? 'No speed test has run yet.'} Speed is left out of the score until a test completes; it is never counted as a failure.<div style={{ marginTop: 12 }}><ReanalyzeButton label="Retry measurement" /></div></div></Card>;
+  const lcpV = z(t.lab.lcp), fcpV = z(t.lab.fcp), ttfbV = z(t.lab.ttfb), inpV = t.field ? z(t.field.inp) : null;
+  const lcp = lcpV === null ? 'neutral' as Tone : rate(lcpV, 2.5, 4), cls = rate(t.lab.cls, 0.1, 0.25), tbt = rate(t.lab.tbt, 200, 600), inp = inpV === null ? 'neutral' as Tone : rate(inpV, 200, 500), fcp = fcpV === null ? 'neutral' as Tone : rate(fcpV, 1.8, 3);
+  const maxSave = Math.max(1, ...t.opportunities.map((o) => o.savingsMs));
   return (
-    <Card source={`${SRC.psi}: lab test and real-visitor data`} title="Core Web Vitals" subtitle={`PageSpeed Insights lab test · ${t.url} · run ${fmtRelative(t.runAt)}`} actions={<><s-button href="/area/core-web-vitals">Findings</s-button><s-button icon="bolt" onClick={() => { dispatch({ type: 'RUN_SPEED_TEST', templateId: tpl }); toast('Speed test complete'); }}>Run speed test</s-button></>}>
+    <Card source={`${SRC.psi}: lab test and real-visitor data`} title="Core Web Vitals" subtitle={`PageSpeed Insights lab test · ${t.url} · run ${fmtRelative(t.runAt)}`} actions={<><s-button href="/area/core-web-vitals">Findings</s-button><s-button icon="bolt" onClick={() => { dispatch({ type: 'RUN_SPEED_TEST', templateId: tpl }); toast('Speed test complete'); }}>{isLive ? 'Test my home page again' : 'Run speed test'}</s-button></>}>
       <div className="rv-col" style={{ gap: 16 }}>
         <div className="rv-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 260px))' }}>
-          <s-select label="Template" value={tpl} onChange={(e) => setTpl(e.currentTarget.value)}>{state.speedTemplates.map((x) => <s-option key={x.id} value={x.id}>{x.name} · {x.urlsRepresented} URL{x.urlsRepresented === 1 ? '' : 's'}</s-option>)}</s-select>
+          <s-select label="Template" value={tpl} onChange={(e) => setTpl(e.currentTarget.value)}>{templates.map((x) => <s-option key={x.id} value={x.id}>{isLive ? x.name : `${x.name} · ${x.urlsRepresented} URL${x.urlsRepresented === 1 ? '' : 's'}`}</s-option>)}</s-select>
           <s-select label="Device" value={device} onChange={(e) => setDevice(e.currentTarget.value as 'mobile' | 'desktop')}><s-option value="mobile">Mobile</s-option><s-option value="desktop">Desktop</s-option></s-select>
         </div>
         <div className="rv-tiles">
-          <StatTile icon="image" tone={lcp} label="Largest Contentful Paint" value={t.lab.lcp} unit="s" valueTone={lcp} sub={`${word(lcp)} · good is 2.5 s or less`} spark={[...runs].reverse().map((r) => r.lab.lcp)} />
-          <StatTile icon="cursor" tone={inp} label="Interaction to Next Paint" value={t.field ? t.field.inp : null} unit={t.field ? 'ms' : undefined} valueTone={t.field ? inp : undefined} sub={t.field ? `${word(inp)} · field data, ${t.field.sampleSize} visits` : 'Not enough real-visitor data'} />
+          <StatTile icon="image" tone={lcp} label="Largest Contentful Paint" value={lcpV} unit={lcpV === null ? undefined : 's'} valueTone={lcp} sub={lcpV === null ? 'Not returned by the test' : `${word(lcp)} · good is 2.5 s or less`} spark={[...runs].reverse().map((r) => r.lab.lcp)} />
+          <StatTile icon="cursor" tone={inp} label="Interaction to Next Paint" value={inpV} unit={inpV !== null ? 'ms' : undefined} valueTone={inpV !== null ? inp : undefined} sub={inpV !== null ? `${word(inp)} · field data${t.field && t.field.sampleSize ? `, ${t.field.sampleSize} visits` : ''}` : 'Not enough real-visitor data'} />
           <StatTile icon="duplicate" tone={cls} label="Cumulative Layout Shift" value={t.lab.cls} valueTone={cls} sub={`${word(cls)} · good is 0.1 or less`} />
           <StatTile icon="clock" tone={tbt} label="Total Blocking Time" value={t.lab.tbt} unit="ms" valueTone={tbt} sub={`${word(tbt)} · good is 200 ms or less`} />
-          <StatTile icon="view" tone={fcp} label="First Contentful Paint" value={t.lab.fcp} unit="s" valueTone={fcp} sub={word(fcp)} />
-          <StatTile icon="database" tone="info" label="Server response" value={t.lab.ttfb} unit="ms" sub="Time to first byte" />
+          <StatTile icon="view" tone={fcp} label="First Contentful Paint" value={fcpV} unit={fcpV === null ? undefined : 's'} valueTone={fcp} sub={fcpV === null ? 'Not returned by the test' : word(fcp)} />
+          <StatTile icon="database" tone="info" label="Server response" value={ttfbV} unit={ttfbV === null ? undefined : 'ms'} sub={ttfbV === null ? 'Not returned by the test' : 'Time to first byte'} />
         </div>
         <div className="rv-grid rv-split-even">
-          <div className="rv-col" style={{ gap: 8 }}><span className="rv-strong">Mobile LCP by template</span><BarChart title="Mobile LCP by template" unit=" s" valueLabel="LCP" max={5} items={latestBy.map((r) => ({ label: r.x.name, value: r.t.lab.lcp, tone: r.t.lab.lcp <= 2.5 ? 1 : r.t.lab.lcp <= 4 ? 2 : 0 }))} summary={`Slowest: ${[...latestBy].sort((a, b) => b.t.lab.lcp - a.t.lab.lcp)[0].x.name}. Good is 2.5 s or less.`} /></div>
+          <div className="rv-col" style={{ gap: 8 }}><span className="rv-strong">Mobile LCP by template</span><BarChart title="Mobile LCP by template" unit=" s" valueLabel="LCP" max={5} items={latestBy.filter((r) => z(r.t.lab.lcp) !== null).map((r) => ({ label: r.x.name, value: r.t.lab.lcp, tone: r.t.lab.lcp <= 2.5 ? 1 : r.t.lab.lcp <= 4 ? 2 : 0 }))} summary={`Slowest: ${[...latestBy].sort((a, b) => b.t.lab.lcp - a.t.lab.lcp)[0].x.name}. Good is 2.5 s or less.`} /></div>
         </div>
-        <div className="rv-col" style={{ gap: 10 }}><span className="rv-strong">Biggest opportunities</span><div className="rv-meters">{t.opportunities.map((o) => <Meter key={o.id} label={o.title} value={o.savingsMs} max={maxSave} tone="warning" suffix={`saves about ${(o.savingsMs / 1000).toFixed(1)} s`} hint={o.detail} />)}</div></div>
+        <div className="rv-col" style={{ gap: 10 }}><span className="rv-strong">Biggest opportunities</span><div className="rv-meters">{t.opportunities.length === 0 && <span className="rv-muted">The test reported no opportunities.</span>}{t.opportunities.map((o) => <Meter key={o.id} label={o.title} value={o.savingsMs} max={maxSave} tone="warning" suffix={`saves about ${(o.savingsMs / 1000).toFixed(1)} s`} hint={o.detail} />)}</div></div>
       </div>
     </Card>
   );
 }
 
-function Extra({ tab }: { tab: string }) {
+/** For a connected store: only what the PageSpeed reports really contain. Nothing about image formats, app embeds or page weight is invented. */
+function LiveExtra({ tab }: { tab: string }) {
   const { state } = useStore();
+  const latest = state.speedTests.filter((s) => s.device === 'mobile').sort((a, b) => b.runAt.localeCompare(a.runAt));
+  const ops = latest.flatMap((t) => t.opportunities.map((o) => ({ ...o, page: state.speedTemplates.find((x) => x.id === t.templateId)?.name ?? 'Page' })));
+  const focus: Record<string, RegExp> = { 'image-optimization': /image|png|jpeg|webp|avif|offscreen|responsive/i, 'app-script-bloat': /script|javascript|render-blocking|third|unused-js|main-thread|bootup/i };
+  const rx = focus[tab]; const mine = rx ? ops.filter((o) => rx.test(`${o.id} ${o.title}`)) : ops;
+  return (
+    <Card source={SRC.psi} title={rx ? 'What Google reported for this area' : 'What Google reported'} subtitle="Opportunities from your latest mobile PageSpeed tests, with the time each could save">
+      {latest.length === 0 ? <div className="rv-empty">No speed test has been recorded yet, so nothing is measured for this area. Run a speed test from the Speed page.</div>
+        : mine.length === 0 ? <div className="rv-empty">The latest tests reported nothing for this area. That is all Rankvora measures here: it does not read your theme files, app embeds or page weight yet.</div>
+        : <div className="rv-meters">{mine.slice(0, 10).map((o) => <Meter key={`${o.page}-${o.id}`} label={`${o.page}: ${o.title}`} value={o.savingsMs} max={Math.max(...mine.map((m) => m.savingsMs), 1)} tone="warning" suffix={`saves about ${(o.savingsMs / 1000).toFixed(1)} s`} hint={o.detail || undefined} />)}</div>}
+    </Card>
+  );
+}
+
+function Extra({ tab }: { tab: string }) {
+  const { state, isLive } = useStore();
+  if (isLive) return <LiveExtra tab={tab} />;
   const t = state.speedTests.filter((s) => s.templateId === 'tpl-product' && s.device === 'mobile').sort((a, b) => b.runAt.localeCompare(a.runAt))[0];
   if (tab === 'image-optimization') return (
     <div className="rv-grid rv-split-even">

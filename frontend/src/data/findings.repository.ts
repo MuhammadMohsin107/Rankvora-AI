@@ -176,8 +176,10 @@ export function fetchAiFixProposals(findingId: string): Promise<AiFixProposal[]>
  * the finding's own evidence is ignored by the backend — that is the authorization anchor, not a
  * convenience.
  */
-export function planAiFixes(findingId: string, resourceIds: string[]): Promise<PlanAiFixesResult> {
-  return api.post<PlanAiFixesResult>(`/findings/${findingId}/ai-fix-plan`, { resourceIds });
+export function planAiFixes(findingId: string, resourceIds?: string[]): Promise<PlanAiFixesResult> {
+  // Left out, the server plans for everything the finding flagged, up to its own per-request cap. An empty list is
+  // refused by the server (it must name at least one), so it is never sent.
+  return api.post<PlanAiFixesResult>(`/findings/${findingId}/ai-fix-plan`, resourceIds && resourceIds.length > 0 ? { resourceIds } : {});
 }
 
 /** What one resource's write actually did. */
@@ -258,4 +260,84 @@ export interface AiFixStatus {
 
 export function fetchAiFixStatus(): Promise<AiFixStatus> {
   return api.get<AiFixStatus>('/findings/ai-fix-status');
+}
+
+/**
+ * Saves any number of fixes, in requests of at most APPLY_BATCH_SIZE, and reports what the server answered for each.
+ *
+ * A re-audit is asked for only on the last request, so one save queues one audit. If a later request is refused
+ * outright (permission, Shopify unreachable), the results of the earlier ones are not lost: they are returned with
+ * `stoppedBecause` holding the server's reason, and the fixes that were never sent are listed in `notSent`.
+ */
+export interface ApplyAllResult extends ApplyFixesResult {
+  stoppedBecause: string | null;
+  notSent: ApplyFixInput[];
+}
+
+export async function applyFixesInBatches(fixes: ApplyFixInput[]): Promise<ApplyAllResult> {
+  const total: ApplyAllResult = { applied: 0, failed: 0, skipped: 0, results: [], reaudit: 'not-needed', reauditJobId: null, stoppedBecause: null, notSent: [] };
+  for (let start = 0; start < fixes.length; start += APPLY_BATCH_SIZE) {
+    const batch = fixes.slice(start, start + APPLY_BATCH_SIZE);
+    const last = start + APPLY_BATCH_SIZE >= fixes.length;
+    try {
+      const answer = await applyFixes(batch, { reaudit: last });
+      total.applied += answer.applied;
+      total.failed += answer.failed;
+      total.skipped += answer.skipped;
+      total.results.push(...answer.results);
+      if (last) { total.reaudit = answer.reaudit; total.reauditJobId = answer.reauditJobId ?? null; }
+    } catch (error) {
+      // Nothing was saved by this request; an earlier one may have been. The caller needs both facts.
+      if (total.results.length === 0) throw error;
+      total.stoppedBecause = error instanceof Error && error.message ? error.message : 'The request did not go through.';
+      total.notSent = fixes.slice(start);
+      return total;
+    }
+  }
+  return total;
+}
+
+// ─── Which findings Rankvora AI can fix ──────────────────────────────
+
+/** What the server says it can do about one finding (audit.service.ts → classifyFixability). */
+export interface FindingFixVerdict {
+  findingId: number;
+  subPillar: string;
+  /** auto = written from the merchant's template; ai = a model drafts, a person approves; the rest cannot be written. */
+  fixability: 'auto' | 'ai' | 'needs_access' | 'manual';
+  /** The server's merchant-facing sentence. */
+  reason: string;
+  field: string | null;
+}
+
+export interface FixVerdicts {
+  /** By finding id, for the findings of the sub-pillars that have a writable field. */
+  byFinding: Map<number, FindingFixVerdict>;
+  fields: FixFieldInfo[];
+}
+
+interface SubPillarFixPayload {
+  findings: Array<{ id: string; fix?: { fixability: FindingFixVerdict['fixability']; reason: string; field: string | null } }>;
+}
+
+/**
+ * The server's own verdict, per finding, for every sub-pillar that has a field Rankvora AI can write.
+ *
+ * Asked of the server rather than worked out here: whether a field may be written depends on the write permission
+ * the merchant actually granted and on whether a model is configured, neither of which the browser can know. A
+ * sub-pillar whose analysis cannot be read contributes nothing, so its findings are not offered a Fix.
+ */
+export async function fetchFixVerdicts(): Promise<FixVerdicts> {
+  const status = await fetchAiFixStatus();
+  const byFinding = new Map<number, FindingFixVerdict>();
+  const reads = await Promise.allSettled(status.fixableSubPillars.map((subPillar) => api.get<SubPillarFixPayload>(`/audits/latest/seo/${encodeURIComponent(subPillar)}`).then((data) => ({ subPillar, data }))));
+  for (const read of reads) {
+    if (read.status !== 'fulfilled') continue;
+    for (const finding of read.value.data.findings ?? []) {
+      const id = Number(finding.id);
+      if (!finding.fix || !Number.isFinite(id)) continue;
+      byFinding.set(id, { findingId: id, subPillar: read.value.subPillar, fixability: finding.fix.fixability, reason: finding.fix.reason, field: finding.fix.field });
+    }
+  }
+  return { byFinding, fields: status.fields ?? [] };
 }

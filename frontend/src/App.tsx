@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { StoreProvider, useStore } from './state/store';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import RequireAuth from './components/auth/RequireAuth';
@@ -11,6 +11,8 @@ import { ToastProvider } from './host/Toast';
 import { HostFrame } from './host/HostFrame';
 import { useAppLinkInterception, useSlotAssignmentFix, usePolarisChangeOnce, usePolarisTableBorders, ScrollToTop } from './components/nav';
 import { routeElements } from './pages/routeElements';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { Notice } from './components/viz';
 
 function PolarisGate({ children }: { children: React.ReactNode }) {
   const [status, setStatus] = useState<'loading' | 'ready' | 'missing'>(customElements.get('s-page') ? 'ready' : 'loading');
@@ -48,16 +50,37 @@ function AppRoutes() {
   useSlotAssignmentFix('app-main');
   usePolarisChangeOnce('app-main');
   usePolarisTableBorders();
-  const { state, syncStatus, isLive } = useStore();
+  const { state, syncStatus, isLive, loadProblem, refreshLive } = useStore();
+  const location = useLocation();
   if (isLive && syncStatus === 'loading' && !state.store.name) {
     return <div className="host-loading">Loading store data…</div>;
   }
+  // Without the store and the setup answers, an unreachable server looks exactly like a store that is not set up.
+  // Say so, rather than sending the merchant through setup again.
+  if (isLive && syncStatus === 'error') {
+    return (
+      <div className="host-loading" role="alert">
+        <p>{loadProblem ?? 'Rankvora could not load your store.'}</p>
+        <s-button variant="primary" onClick={refreshLive}>Try again</s-button>
+      </div>
+    );
+  }
   const completed = state.onboarding.completed;
   return (
-    <Routes>
-      <Route path="/" element={<Navigate to={completed ? '/dashboard' : '/onboarding'} replace />} />
-      {routeElements()}
-    </Routes>
+    <>
+      {isLive && loadProblem && (
+        <Notice tone="warning" heading="Some of your data could not be loaded">
+          <s-paragraph>{loadProblem}</s-paragraph>
+          <s-button slot="primary-action" onClick={refreshLive}>Try again</s-button>
+        </Notice>
+      )}
+      <ErrorBoundary resetKey={location.pathname}>
+        <Routes>
+          <Route path="/" element={<Navigate to={completed ? '/dashboard' : '/onboarding'} replace />} />
+          {routeElements()}
+        </Routes>
+      </ErrorBoundary>
+    </>
   );
 }
 
@@ -65,8 +88,8 @@ export default function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
-        <StoreProvider>
-          <ToastProvider>
+        <ToastProvider>
+          <StoreProvider>
             <PolarisGate>
               <ScrollToTop />
               <Routes>
@@ -83,8 +106,8 @@ export default function App() {
                 />
               </Routes>
             </PolarisGate>
-          </ToastProvider>
-        </StoreProvider>
+          </StoreProvider>
+        </ToastProvider>
       </AuthProvider>
     </BrowserRouter>
   );

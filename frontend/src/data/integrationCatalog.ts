@@ -77,6 +77,28 @@ export const integrationCatalog: Record<string, IntegrationCatalogEntry> = {
     data: ['Product feed status', 'Availability and price', 'Identifier coverage'],
     available: false,
   },
+  // Listed so the roadmap is honest, never connectable: no connector or route exists for any of these.
+  bing: {
+    provider: 'bing',
+    group: 'Analytics',
+    name: 'Bing Webmaster Tools',
+    data: ['Bing clicks and impressions', 'Pages indexed by Bing', 'Crawl errors'],
+    available: false,
+  },
+  'business-profile': {
+    provider: 'business-profile',
+    group: 'AI / Discovery',
+    name: 'Google Business Profile',
+    data: ['Ratings and reviews', 'Profile views', 'Listing details'],
+    available: false,
+  },
+  'keyword-data': {
+    provider: 'keyword-data',
+    group: 'Analytics',
+    name: 'Keyword and backlink data',
+    data: ['Keyword volumes and difficulty', 'Referring domains', 'Backlink changes'],
+    available: false,
+  },
 };
 
 export function catalogEntryFor(provider: string): IntegrationCatalogEntry {

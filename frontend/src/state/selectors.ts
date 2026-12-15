@@ -117,7 +117,8 @@ export function areaEligible(state: Pick<DemoState, 'areaSettings' | 'subAreas' 
   const out: { issueId: string; ids: string[] | undefined; count: number }[] = [];
   for (const issue of state.issueTypes.filter((i) => i.subArea === areaId)) {
     const r = state.results.find((x) => x.issueId === issue.id);
-    if (!r || r.status !== 'open' || !r.fixAvailable || !['open', 'failed'].includes(r.findingStatus)) continue;
+    // A connected store's fixes are reviewed and saved in the Fix dialog, never by saving a setting.
+    if (!r || r.status !== 'open' || !r.fixAvailable || r.liveFix || !['open', 'failed'].includes(r.findingStatus)) continue;
     if (state.batches.some((b) => b.issueId === issue.id && ['awaiting-approval', 'approved', 'applying', 'verifying'].includes(b.status))) continue;
     let ids: string[] | undefined;
     if (en.types && !opts.ignoreSwitch) { const typeOf = (id: string): ResourceType => (state.products.some((x) => x.id === id) ? 'product' : state.collections.some((x) => x.id === id) ? 'collection' : state.articles.some((x) => x.id === id) ? 'article' : state.pages.some((x) => x.id === id) ? 'page' : 'store'); ids = r.affectedIds.filter((id) => en.types!.includes(typeOf(id))); if (!ids.length) continue; }

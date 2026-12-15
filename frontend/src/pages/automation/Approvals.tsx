@@ -8,8 +8,15 @@ import { useTableState, DataTable, PageInfo, FilterBar } from '../../components/
 import { useToast } from '../../host/Toast';
 import type { ApprovalItem } from '../../state/types';
 import { fmtDateTime, fmtRelative } from '../../fixtures/util';
+import { LiveApprovals } from './LiveApprovals';
 
+/** A connected store has no simulated queue: it shows only the drafts the server holds. */
 export function Approvals() {
+  const { isLive } = useStore();
+  return isLive ? <LiveApprovals /> : <DemoApprovals />;
+}
+
+function DemoApprovals() {
   const { state, dispatch } = useStore();
   const toast = useToast();
   const t = useTableState<ApprovalItem>(state.approvals, {
