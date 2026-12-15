@@ -90,6 +90,28 @@ describe('ONBOARDING_COMPLETE for a connected store', () => {
     expect(message).not.toMatch(/has run|finished/);
   });
 
+  it('does not start a second "first" audit for a store that already has one', async () => {
+    vi.spyOn(onboardingRepo, 'saveOnboardingStep').mockResolvedValue({} as never);
+    const complete = vi.spyOn(onboardingRepo, 'completeOnboarding').mockResolvedValue({} as never);
+    vi.spyOn(kwRepo, 'trackKeywords').mockResolvedValue({});
+    const audit = vi.spyOn(auditsRepo, 'startAuditRun').mockResolvedValue(job);
+    const state = answered();
+    state.onboarding.audit = { firstAuditAt: '2026-12-14T10:40:17.000Z', running: false, stage: null };
+    const message = await backendActionFor({ type: 'ONBOARDING_COMPLETE' }, () => state)?.run();
+    expect(complete).toHaveBeenCalledTimes(1);
+    expect(audit).not.toHaveBeenCalled();
+    expect(message).toMatch(/Setup saved/);
+  });
+
+  it('counts an audit that is already running as the first audit, not as a failure', async () => {
+    vi.spyOn(onboardingRepo, 'saveOnboardingStep').mockResolvedValue({} as never);
+    vi.spyOn(onboardingRepo, 'completeOnboarding').mockResolvedValue({} as never);
+    vi.spyOn(kwRepo, 'trackKeywords').mockResolvedValue({});
+    vi.spyOn(auditsRepo, 'startAuditRun').mockRejectedValue(new apiMod.ApiError('An audit run is already in progress for this store', 409, 'AUDIT_RUN_IN_PROGRESS'));
+    const message = await backendActionFor({ type: 'ONBOARDING_COMPLETE' }, () => answered())?.run();
+    expect(message).toMatch(/already running/);
+  });
+
   it('rejects, and does not complete setup, when the server refuses a step', async () => {
     vi.spyOn(onboardingRepo, 'saveOnboardingStep').mockImplementation(async (payload) => {
       if (payload.step === 3) throw new Error('Priority pillars are not valid');

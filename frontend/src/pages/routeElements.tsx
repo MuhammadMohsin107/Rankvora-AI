@@ -10,6 +10,7 @@ import { Integrations } from './sections/Integrations';
 import { Billing } from './sections/Billing';
 import { Support } from './sections/Support';
 import { Onboarding } from './sections/Onboarding';
+import { AuditStore } from './sections/AuditStore';
 import { AreaDetail } from './sections/shared';
 import { ScoreExplanation } from './home/ScoreExplanation';
 import { ScanDetail } from './home/ScanDetail';
@@ -22,6 +23,7 @@ import { History, BatchDetail } from './automation/History';
 /** Ten top-level sections; sub-areas are tabs on /section/:tab. Detail pages sit under the section they belong to. */
 export function routeElements() {
   return [
+    <Route key="audit-store" path="/audit-store" element={<AuditStore />} />,
     <Route key="onboarding" path="/onboarding/:tab?" element={<Onboarding />} />,
     <Route key="dashboard" path="/dashboard" element={<Dashboard />} />,
     <Route key="scores" path="/dashboard/scores" element={<ScoreExplanation />} />,

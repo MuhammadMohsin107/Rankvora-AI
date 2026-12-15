@@ -101,7 +101,7 @@ export function Onboarding() {
     if (isLive) {
       // The server does the work and the store reports the real outcome: one operation saves the answers, finishes setup and starts the first audit.
       if (done) { dispatch({ type: 'ONBOARDING_SAVE' }); return; }
-      dispatch({ type: 'ONBOARDING_COMPLETE' }); navigate('/dashboard'); return;
+      dispatch({ type: 'ONBOARDING_COMPLETE' }); navigate(state.onboarding.audit?.firstAuditAt ? '/dashboard' : '/audit-store'); return;
     }
     if (done) { toast('Onboarding answers saved'); navigate('/dashboard'); return; }
     dispatch({ type: 'KEYWORDS_TRACK', keywords: s.targetKeywords });

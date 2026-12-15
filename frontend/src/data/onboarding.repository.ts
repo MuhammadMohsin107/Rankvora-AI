@@ -280,6 +280,30 @@ export function completeOnboarding(): Promise<OnboardingSnapshot> {
   return api.post<OnboardingSnapshot>('/onboarding/complete');
 }
 
+/**
+ * Where the store's first analysis stands, as the SERVER records it — never inferred from which page
+ * the merchant visited or what they clicked.
+ *
+ *  - `firstAuditAt` is the time of the store's earliest real (engine) audit. It is set only once an
+ *    audit has finished and been saved: the runner writes nothing for a failed or running one.
+ *  - `running` is true while an audit job for the store is queued or running. The API reports that
+ *    only as the `first_audit` capability's detail text ("Running now — <stage>"); there is no job id
+ *    to follow, which is why the audit page polls this snapshot rather than the job.
+ */
+export interface FirstAuditStatus {
+  firstAuditAt: string | null;
+  running: boolean;
+  /** What the running audit says it is doing, or null before it has said. */
+  stage: string | null;
+}
+
+export function firstAuditStatusOf(snapshot: Pick<OnboardingSnapshot, 'firstAuditAt' | 'capabilities'>): FirstAuditStatus {
+  const detail = snapshot.capabilities?.find((capability) => capability.key === 'first_audit')?.detail ?? '';
+  const running = /^Running now/i.test(detail);
+  const stage = running ? detail.replace(/^Running now\s*[—–-]?\s*/i, '').trim() : '';
+  return { firstAuditAt: snapshot.firstAuditAt ?? null, running, stage: running && stage && stage.toLowerCase() !== 'starting' ? stage : null };
+}
+
 // ─── What every step requires ────────────────────────────────────────
 
 /**

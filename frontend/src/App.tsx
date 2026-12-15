@@ -11,6 +11,7 @@ import { ToastProvider } from './host/Toast';
 import { HostFrame } from './host/HostFrame';
 import { useAppLinkInterception, useSlotAssignmentFix, usePolarisChangeOnce, usePolarisTableBorders, ScrollToTop } from './components/nav';
 import { routeElements } from './pages/routeElements';
+import { AUDIT_STORE_PATH, allowedBeforeFirstAudit, hasFirstAudit, needsFirstAudit } from './state/firstAudit';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Notice } from './components/viz';
 
@@ -66,6 +67,11 @@ function AppRoutes() {
     );
   }
   const completed = state.onboarding.completed;
+  // A connected store whose first analysis has not finished goes to the page that runs it, whatever it asked for.
+  // The decision is the server's (firstAuditAt); until the server has answered, nothing is decided from it.
+  const awaitingAudit = needsFirstAudit(state, isLive);
+  if (awaitingAudit && !allowedBeforeFirstAudit(location.pathname, location.search)) return <Navigate to={AUDIT_STORE_PATH} replace />;
+  const home = isLive && state.onboarding.audit ? (hasFirstAudit(state) ? '/dashboard' : AUDIT_STORE_PATH) : completed ? '/dashboard' : '/onboarding';
   return (
     <>
       {isLive && loadProblem && (
@@ -76,7 +82,7 @@ function AppRoutes() {
       )}
       <ErrorBoundary resetKey={location.pathname}>
         <Routes>
-          <Route path="/" element={<Navigate to={completed ? '/dashboard' : '/onboarding'} replace />} />
+          <Route path="/" element={<Navigate to={home} replace />} />
           {routeElements()}
         </Routes>
       </ErrorBoundary>

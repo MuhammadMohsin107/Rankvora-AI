@@ -54,8 +54,17 @@ describe('Onboarding for a connected store', () => {
     expect(screen.getByText('Read from Shopify. Nothing in your store is changed.')).toBeTruthy();
   });
 
+  it('finishing before the first audit has run goes on to the audit page, not a dashboard with nothing in it', () => {
+    store.state = liveState(false);
+    store.state.onboarding.audit = { firstAuditAt: null, running: false, stage: null };
+    mount('finish');
+    fireEvent.click(screen.getByText('Finish and start first audit'));
+    expect(screen.getByTestId('where').textContent).toBe('/audit-store');
+  });
+
   it('finishing dispatches only ONBOARDING_COMPLETE and goes to the dashboard, not a fixture route', () => {
     store.state = liveState(false);
+    store.state.onboarding.audit = { firstAuditAt: '2026-12-14T10:40:17.000Z', running: false, stage: null };
     const { container } = mount('finish');
     expect(container.textContent).not.toMatch(/Simulated/);
     fireEvent.click(screen.getByText('Finish and start first audit'));

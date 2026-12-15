@@ -12,11 +12,13 @@ import { FindingsList, ReanalyzeButton, sevCounts, bandTone } from './shared';
 import { areaHref, SECTION_TABS } from '../../routes';
 import { fmtDateTime, fmtRelative, fmtNum } from '../../fixtures/util';
 import { useToast } from '../../host/Toast';
+import { hasFirstAudit } from '../../state/firstAudit';
 
 export function Dashboard() {
   const { state, isLive } = useStore(); const toast = useToast();
   if (state.flags.loadingDemo) return <Page heading="Dashboard"><Loading label="Loading store health" /></Page>;
-  if (!state.onboarding.completed) {
+  // A connected store with a finished audit shows it, whether or not the setup answers are complete: results are never held behind setup.
+  if (!state.onboarding.completed && !(isLive && hasFirstAudit(state))) {
     return (
       <Page heading="Welcome to Rankvora AI" description={`${state.store.name} is connected. Finish onboarding to run the first audit. Nothing changes in the store unless you choose it.`}>
         <Card tint>
@@ -54,6 +56,7 @@ export function Dashboard() {
   const goodAreas = measuredAreas.filter((a) => (a.score ?? 0) >= 75).length;
   return (
     <Page heading="Dashboard" description={`What is healthy, what changed and what to fix next for ${state.store.name} (${state.store.domain}). ${scan ? `Analyzed ${fmtRelative(scan.startedAt)}.` : 'Not analyzed yet.'}`} actions={<s-button icon="settings" href="/onboarding">Setup and preferences</s-button>}>
+      {isLive && !state.onboarding.completed && <Notice tone="info" heading="Finish setting up Rankvora"><s-paragraph>Your first audit is done. Answer a few questions about your business so the next audits and fixes fit your store.</s-paragraph><s-button slot="primary-action" href="/onboarding">Continue setup</s-button></Notice>}
       {critical.length > 0 && <Notice tone="critical" heading={`${critical.length} critical issue${critical.length === 1 ? '' : 's'} open`}><s-paragraph>{critical[0].issue.title}: {critical[0].result.observed}</s-paragraph><s-button slot="primary-action" href={`/issue/${critical[0].issue.id}`}>Review</s-button></Notice>}
       {expired.length > 0 && critical.length === 0 && <Notice tone="warning" heading={`${expired.map((c) => c.provider).join(', ')} need${expired.length === 1 ? 's' : ''} attention`}><s-paragraph>Measurements that depend on these sources are paused until they are reconnected.</s-paragraph><s-button slot="primary-action" href="/integrations">Open integrations</s-button></Notice>}
       {o.provisional && critical.length === 0 && expired.length === 0 && <Notice tone="warning" heading="Scores are provisional"><s-paragraph>Only {o.measured} of {o.total} sub-areas were measured in the last audit. Unmeasured areas earn no score and are left out, so numbers can move when they are measured.</s-paragraph>{scan && <s-button slot="primary-action" href={`/dashboard/audits/${scan.id}`}>See audit notes</s-button>}</Notice>}

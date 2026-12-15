@@ -229,6 +229,8 @@ describe('backendSync', () => {
     expect(live.store.myshopifyDomain).toBe('cedar-loom.myshopify.com');
     expect(live.store.counts.products).toBe(42);
     expect(live.onboarding.completed).toBe(true);
+    // The first audit is the server's word (firstAuditAt), not anything the page did.
+    expect(live.onboarding.audit).toEqual({ firstAuditAt: '2026-01-02T00:00:00.000Z', running: false, stage: null });
     expect(live.trackedKeywords.map((k) => k.keyword)).toEqual(['linen throw']);
     expect(live.aiSettings.indexNowKey).toBe('abc123');
     // A saved key proves nothing about the key file: it is only "published" after a real check of the storefront.

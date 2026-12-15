@@ -7,7 +7,7 @@ import { fetchAnalyses, type AnalysisList } from '../data/reports.repository';
 import { fetchFindingRows, fetchFixVerdicts, type FixVerdicts } from '../data/findings.repository';
 import { addVerdict, withLiveFix } from './liveFix';
 import { fetchFixHistory, revertFix, type FixHistoryPage } from '../data/fixCenter.repository';
-import { fetchOnboarding, fetchOnboardingSuggestions, saveOnboardingStep, completeOnboarding, type OnboardingSnapshot, type OnboardingSuggestions } from '../data/onboarding.repository';
+import { fetchOnboarding, fetchOnboardingSuggestions, saveOnboardingStep, completeOnboarding, firstAuditStatusOf, type OnboardingSnapshot, type OnboardingSuggestions } from '../data/onboarding.repository';
 import { buildStepPayloads, countryNameFor, pillarFor } from './onboardingMapping';
 import { fetchIntegrations, type IntegrationRecord } from '../data/integrations.repository';
 import { fetchGoogleStatus, fetchGooglePerformance, disconnectGoogle, startGoogleConnect, selectGoogleSite, type SearchConsoleStatus } from '../data/google.repository';
@@ -454,6 +454,7 @@ function applyOnboarding(state: DemoState, snap: OnboardingSnapshot | null): voi
     completed: Boolean(snap.completedAt),
     step: snap.currentStep || (snap.completedAt ? 5 : 1),
     completedAt: snap.completedAt ?? undefined,
+    audit: firstAuditStatusOf(snap),
     setup: {
       ...state.onboarding.setup,
       storeName: a.organizationName || a.brandName || state.store.name,
@@ -1403,9 +1404,13 @@ export function backendActionFor(action: Action, nextState: () => DemoState): Ba
           if (keywords.length > 0) {
             try { await trackKeywords(keywords, 'setup'); } catch { trackNote = ' Your keywords could not be added to the rank tracker; add them under Keyword Research.'; }
           }
+          // A store that already has an analysis is not given a second "first" one: the answers are used by the next audit.
+          if (next.onboarding.audit?.firstAuditAt) return `Setup saved. Your answers will be used by the next audit.${trackNote}`;
           try {
             await startAuditRun();
           } catch (error) {
+            // A run already going (started from the audit page a moment ago) is the audit this wanted, not a failure.
+            if (error instanceof ApiError && error.code === 'AUDIT_RUN_IN_PROGRESS') return `Setup saved. Your first audit is already running and its results will appear on the dashboard when it finishes.${trackNote}`;
             throw new Error(`Your setup is saved, but the first audit could not be started: ${describeFailure(error).replace(/\.$/, '')}. Start it from the dashboard.${trackNote}`);
           }
           return `Setup saved. Your first audit has started and its results will appear on the dashboard when it finishes.${trackNote}`;

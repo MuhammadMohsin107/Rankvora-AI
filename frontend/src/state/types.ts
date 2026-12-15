@@ -211,7 +211,14 @@ export interface OnboardingLive {
     detectedCountry: string | null;
   } | null;
 }
-export interface Onboarding { completed: boolean; step: number; setup: GuidedSetup; completedAt?: string; live?: OnboardingLive; }
+export interface Onboarding {
+  completed: boolean; step: number; setup: GuidedSetup; completedAt?: string; live?: OnboardingLive;
+  /**
+   * Connected store only: where the first analysis stands, from the server. Absent until the server has
+   * answered — "unknown" is not "not analysed yet", and nothing may be decided from it while absent.
+   */
+  audit?: { firstAuditAt: string | null; running: boolean; stage: string | null };
+}
 
 export interface BillingState {
   planId: 'free' | 'growth' | 'scale';
