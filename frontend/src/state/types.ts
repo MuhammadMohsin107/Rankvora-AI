@@ -13,6 +13,25 @@ export type OperatingMode = 'analysis' | 'autopilot' | 'hybrid';
 export interface SubArea {
   id: string; pillar: PillarId; name: string; description: string; unit: string;
   analyzed: number; status: MeasureStatus; statusNote?: string; dependsOn?: string; related: string[];
+  /**
+   * Connected store only. The audit engine has no check for this area, so it cannot be measured
+   * today. It stays listed, but counts neither for nor against coverage: a score is not "too low
+   * on coverage" because of an area nothing measures yet.
+   */
+  unsupported?: boolean;
+  /** Connected store only: the engine's own score for this area (null when it was not measured). */
+  liveScore?: number | null;
+  /** Connected store only: items the engine analyzed, and found healthy, in this area. */
+  analyzedCount?: number;
+  healthyCount?: number;
+}
+
+/** Connected store only: the scores the audit engine saved, shown as they are. */
+export interface LiveScores {
+  /** null when the audit measured nothing. */
+  overall: number | null;
+  /** A pillar's engine score; null or absent when the audit measured nothing in it. */
+  pillars: Partial<Record<PillarId, number | null>>;
 }
 
 export interface IssueType {
@@ -90,6 +109,8 @@ export interface ScanRun {
   id: string; startedAt: string; finishedAt: string | null; status: 'running' | 'complete' | 'partial' | 'failed';
   trigger: 'manual' | 'scheduled' | 'onboarding'; urlsPlanned: number; urlsCrawled: number; phases: ScanPhase[];
   areasMeasured: number; areasTotal: number; notes: string[]; scoresAfter?: Partial<Record<PillarId | 'overall', number | null>>;
+  /** Connected store only: why the storefront crawl read fewer pages than were planned, when it did. */
+  crawlNote?: string;
 }
 
 export type AiProvider = 'ChatGPT' | 'Claude' | 'Gemini' | 'Perplexity';
@@ -241,6 +262,8 @@ export interface DemoState {
   permissions: Permissions;
   schedule: Schedule;
   subAreas: SubArea[];
+  /** Set only for a connected store. Absent in the demo, whose scores are worked out from its sample data. */
+  liveScores?: LiveScores;
   issueTypes: IssueType[];
   results: IssueResult[];
   resolvedIssueIds: string[];

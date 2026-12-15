@@ -46,6 +46,7 @@ import type {
   LiveFix,
   IssueType,
   LiveReadinessView,
+  LiveScores,
   PillarId,
   Product,
   ScanRun,
@@ -63,7 +64,16 @@ function settled<T>(res: PromiseSettledResult<T> | undefined): T | null {
   return res && res.status === 'fulfilled' ? res.value : null;
 }
 
-const BACKEND_SUBPILLAR_TO_UI: Record<string, string> = {
+/**
+ * The audit engine's sub-pillar slug (audit_scores.sub_pillar, findings.sub_pillar) → the id of the
+ * area the app's pages show it under. It lists EVERY check the engine registers
+ * (backend/src/audit-engine/index.ts), keyed by the slug the check writes. The keys used to be the
+ * app's own ids for six renamed areas (image-optimization, app-script-bloat, agents-llms,
+ * agentic-attributes, realtime-indexing, copy-uniqueness), which no audit ever contains, so six
+ * measured areas never reached the page. Areas with no key here have no check yet.
+ */
+export const BACKEND_SUBPILLAR_TO_UI: Record<string, string> = {
+  // SEO
   'title-tags': 'title-tags',
   'meta-descriptions': 'meta-descriptions',
   'image-alt-text': 'image-alt',
@@ -72,30 +82,30 @@ const BACKEND_SUBPILLAR_TO_UI: Record<string, string> = {
   sitemap: 'sitemap-indexability',
   'internal-links': 'internal-links',
   schema: 'schema',
-  headings: 'headings',
-  'social-previews': 'social-previews',
-  international: 'international',
-  'local-seo': 'local-seo',
-  backlinks: 'backlinks',
+  // Content
   'product-descriptions': 'product-descriptions',
   'collection-descriptions': 'collection-descriptions',
-  'copy-uniqueness': 'copy-uniqueness',
+  'dup-templated': 'copy-uniqueness',
   'media-richness': 'media-richness',
   'blog-freshness': 'blog-freshness',
   metafields: 'metafields',
+  // Speed
   cwv: 'core-web-vitals',
-  'image-optimization': 'image-optimization',
-  'app-script-bloat': 'app-script-bloat',
+  'image-weight': 'image-optimization',
+  'app-bloat': 'app-script-bloat',
   'theme-weight': 'theme-weight',
-  'mobile-usability': 'mobile-usability',
-  'agents-llms': 'agents-llms',
-  'agentic-attributes': 'agentic-attributes',
+  // AI Discovery
+  'agents-md': 'agents-llms',
+  'agentic-attrs': 'agentic-attributes',
   'answerable-qa': 'answerable-qa',
   feed: 'catalog-feed',
-  'realtime-indexing': 'realtime-indexing',
+  'indexing-freshness': 'realtime-indexing',
   indexnow: 'indexnow',
   'prompt-tracking': 'prompt-tracking',
 };
+
+/** The areas the audit engine has a check for. Every other area on the pages cannot be measured yet. */
+const SUPPORTED_UI_AREAS: ReadonlySet<string> = new Set(Object.values(BACKEND_SUBPILLAR_TO_UI));
 
 const PROVIDER_MAP: Record<string, ConnectionProvider> = {
   shopify: 'Shopify',
@@ -145,6 +155,17 @@ export function mapConnectionProvider(key: string, fallbackName: string): Connec
   return PROVIDER_MAP[key] ?? PROVIDER_MAP[fallbackName.toLowerCase()] ?? null;
 }
 
+/** Why the storefront crawl read no page, as a sentence for the merchant. */
+function crawlReasonText(reason: string | null): string {
+  switch (reason) {
+    case 'password_gated': return 'The storefront is password-protected, so no page could be read.';
+    case 'unreachable': return 'The storefront could not be reached.';
+    case 'disabled': return 'Reading the storefront is switched off.';
+    case 'no_targets': return 'There were no published pages to read.';
+    default: return 'No storefront page could be read.';
+  }
+}
+
 function mapPillar(pillar: string): PillarId {
   if (pillar === 'seo' || pillar === 'content' || pillar === 'speed') return pillar;
   return 'ai';
@@ -174,7 +195,8 @@ export function createEmptyLiveState(user?: UserRow | null): DemoState {
     ...a,
     analyzed: 0,
     status: 'not-measured',
-    statusNote: 'Not analyzed yet.',
+    unsupported: !SUPPORTED_UI_AREAS.has(a.id),
+    statusNote: SUPPORTED_UI_AREAS.has(a.id) ? 'Not analyzed yet.' : 'Rankvora does not measure this yet.',
   }));
   const issueTypes: IssueType[] = structuredClone(issueTypesFixture);
   const results: IssueResult[] = issueTypes.map((t) => ({
@@ -668,9 +690,14 @@ const ISSUE_KEYWORDS: Array<[string, RegExp, string]> = [
   ['agentic-attributes', /\bvariant|sku/i, 'agent-blocked-variants'],
 ];
 
-function matchIssueId(f: FindingRow | PriorityIssue, uiSubArea: string, existing: IssueType[]): IssueType | undefined {
-  const candidates = existing.filter((i) => i.subArea === uiSubArea);
-  if (candidates.length === 1) return candidates[0];
+/**
+ * The page's own issue for a finding, when the finding clearly is that issue: the check named it, a
+ * keyword rule fits, or the titles share their words. Never an issue another finding already holds:
+ * two findings on one slot meant the later one replaced the earlier, so a critical "no purchasable
+ * variant" (22 products) was swallowed by a low "offer data could not be checked" beside it.
+ */
+function matchIssueId(f: FindingRow | PriorityIssue, uiSubArea: string, existing: IssueType[], taken: ReadonlySet<string> = new Set()): IssueType | undefined {
+  const candidates = existing.filter((i) => i.subArea === uiSubArea && !taken.has(i.id));
   const issueType = 'details' in f ? f.details?.issueType?.toLowerCase() : undefined;
   if (issueType) {
     const byType = candidates.find((i) => i.id.toLowerCase() === issueType);
@@ -690,7 +717,7 @@ function matchIssueId(f: FindingRow | PriorityIssue, uiSubArea: string, existing
   });
 }
 
-function applyAuditAndFindings(
+export function applyAuditAndFindings(
   state: DemoState,
   dash: DashboardData | null,
   analyses: AnalysisList | null,
@@ -710,6 +737,26 @@ function applyAuditAndFindings(
       issuesResolved: 0,
     }));
 
+    // What this audit read: the counts it saved, and how many storefront pages it could load. The
+    // Shopify sync's counts are only filled in when someone presses Sync, so they are the fallback.
+    const scanInfo = dash.scan;
+    const resources = scanInfo?.resources ?? null;
+    const synced = state.store.counts;
+    if (resources && synced.products + synced.collections + synced.pages + synced.articles === 0) {
+      state.store.counts = { ...resources, publicUrls: resources.products + resources.collections + resources.pages + resources.articles + 1 };
+    }
+    const planned = state.store.counts.publicUrls;
+    const crawlInfo = scanInfo?.crawl ?? null;
+    // Pages the crawl actually loaded. An audit saved before that was recorded says only whether the
+    // crawl produced anything; with no answer at all, planned stands in rather than a zero nobody measured.
+    const crawled = crawlInfo ? crawlInfo.pagesLoaded : scanInfo?.crawlCovered === false ? 0 : planned;
+    const crawlNote = crawlInfo?.available === false || (!crawlInfo && scanInfo?.crawlCovered === false) ? crawlReasonText(crawlInfo?.reason ?? null) : undefined;
+
+    state.liveScores = {
+      overall: dash.overallScore.measured ? dash.overallScore.score : null,
+      pillars: Object.fromEntries(dash.pillars.map((p) => [mapPillar(p.key), p.score])) as LiveScores['pillars'],
+    };
+
     const measuredKeys = new Set<string>();
     const areaMap = new Map(
       dash.areas.map((a) => {
@@ -719,17 +766,24 @@ function applyAuditAndFindings(
     );
 
     state.subAreas = state.subAreas.map((sa) => {
+      // No check in the engine writes this area: it cannot be measured, which is not the same as
+      // "measured and not reached", and must not count against coverage.
+      if (!SUPPORTED_UI_AREAS.has(sa.id)) return { ...sa, analyzed: 0, status: 'not-measured', unsupported: true, statusNote: 'Rankvora does not measure this yet.' };
       const real = areaMap.get(sa.id);
-      if (!real) return sa;
-      const isMeasured = real.score !== null && real.status !== 'not-measured';
+      const isMeasured = real !== undefined && real.score !== null && real.status !== 'not-measured';
       if (isMeasured) measuredKeys.add(sa.id);
       return {
         ...sa,
-        analyzed: Math.max(real.withIssues ?? 0, state.store.counts.products || 1),
+        unsupported: false,
+        analyzed: real?.analyzed ?? 0,
+        analyzedCount: real?.analyzed ?? 0,
+        healthyCount: real?.healthy ?? 0,
+        liveScore: isMeasured ? real.score : null,
         status: isMeasured ? 'measured' : 'not-measured',
-        statusNote: isMeasured ? undefined : 'Not measured in the latest audit.',
+        statusNote: isMeasured ? undefined : real?.unavailableReason || 'Not measured in the latest audit.',
       };
     });
+    const supportedAreas = state.subAreas.filter((a) => !a.unsupported).length;
 
     if (dash.history.length > 0) {
       const latestHist = dash.history[dash.history.length - 1];
@@ -746,11 +800,12 @@ function applyAuditAndFindings(
         finishedAt: item.runAt,
         status: 'complete',
         trigger: 'manual',
-        urlsPlanned: state.store.counts.publicUrls,
-        urlsCrawled: state.store.counts.publicUrls,
+        urlsPlanned: planned,
+        urlsCrawled: idx === 0 ? crawled : 0,
+        ...(idx === 0 ? (crawlNote ? { crawlNote } : {}) : { crawlNote: 'Pages read were not recorded for this audit.' }),
         phases: [],
-        areasMeasured: idx === 0 ? measuredKeys.size : 0,
-        areasTotal: state.subAreas.length,
+        areasMeasured: idx === 0 ? measuredKeys.size : dash.history.find((h) => String(h.id) === String(item.id))?.areasMeasured ?? 0,
+        areasTotal: supportedAreas,
         notes: idx === 0 && dash.overallScore.coverageNote ? [dash.overallScore.coverageNote] : [],
         scoresAfter: idx === 0 ? latestScoreSnapshot : { overall: item.overallScore },
       }));
@@ -762,11 +817,12 @@ function applyAuditAndFindings(
             finishedAt: latestHist.runAt,
             status: 'complete',
             trigger: 'manual',
-            urlsPlanned: state.store.counts.publicUrls,
-            urlsCrawled: state.store.counts.publicUrls,
+            urlsPlanned: planned,
+            urlsCrawled: crawled,
+            ...(crawlNote ? { crawlNote } : {}),
             phases: [],
             areasMeasured: measuredKeys.size,
-            areasTotal: state.subAreas.length,
+            areasTotal: supportedAreas,
             notes: dash.overallScore.coverageNote ? [dash.overallScore.coverageNote] : [],
             scoresAfter: latestScoreSnapshot,
           },
@@ -779,13 +835,25 @@ function applyAuditAndFindings(
     // What the server says about writing each issue's findings to the store; see liveFix.ts.
     const liveFixByIssue = new Map<string, LiveFix>();
 
+    // Which of the page's issues each finding is. A slot holds ONE finding: a second finding that fits
+    // it gets an issue of its own, built from what the audit said, instead of replacing the first.
+    const taken = new Set<string>();
+    const defOf = new Map<number, IssueType>();
+    const uiSubAreaOf = (f: FindingRow) => BACKEND_SUBPILLAR_TO_UI[f.subPillar] ?? f.subPillar;
+    // Pass 1: findings that clearly are one of the page's issues.
     for (const f of rows) {
-      const uiSubArea = BACKEND_SUBPILLAR_TO_UI[f.subPillar] ?? f.subPillar;
-      let def = matchIssueId(f, uiSubArea, state.issueTypes);
+      const hit = matchIssueId(f, uiSubAreaOf(f), state.issueTypes, taken);
+      if (hit) { taken.add(hit.id); defOf.set(f.id, hit); }
+    }
+    // Pass 2: the rest take the area's only issue if it is still free, else an issue of their own.
+    for (const f of rows) {
+      if (defOf.has(f.id)) continue;
+      const uiSubArea = uiSubAreaOf(f);
+      const sole = state.issueTypes.filter((i) => i.subArea === uiSubArea);
+      let def: IssueType | undefined = sole.length === 1 && !taken.has(sole[0].id) ? sole[0] : undefined;
       if (!def) {
-        const dynamicId = `backend-${f.id}`;
         def = {
-          id: dynamicId,
+          id: `backend-${f.id}`,
           pillar: mapPillar(f.pillar),
           alsoIn: [],
           subArea: uiSubArea,
@@ -800,7 +868,12 @@ function applyAuditAndFindings(
         };
         state.issueTypes.push(def);
       }
+      taken.add(def.id);
+      defOf.set(f.id, def);
+    }
 
+    for (const f of rows) {
+      const def = defOf.get(f.id)!;
       const open = f.status === 'open' || f.status === 'reviewed';
       const verdict = open ? fixVerdicts?.byFinding.get(f.id) : undefined;
       if (verdict && fixVerdicts) addVerdict(liveFixByIssue, def.id, verdict, fixVerdicts);

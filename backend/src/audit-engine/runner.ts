@@ -165,6 +165,22 @@ async function runChecks(
   return [...byPillar.values()].filter((outcome) => outcome.subPillarResults.length > 0);
 }
 
+/**
+ * How much of the storefront this run could read, saved with the audit so the dashboard can say
+ * "0 pages read, the storefront is password-protected" rather than guess a number. `pagesAttempted`
+ * is the pages the crawl requested (loaded plus failed), not a count of the store's URLs.
+ */
+export function crawlSummary(snapshot: StoreSnapshot): { available: boolean; pagesLoaded: number; pagesAttempted: number; reason: string | null } {
+  const crawl = snapshot.crawl;
+  if (!crawl) return { available: false, pagesLoaded: 0, pagesAttempted: 0, reason: 'disabled' };
+  return {
+    available: crawl.available,
+    pagesLoaded: crawl.pages.length,
+    pagesAttempted: crawl.pages.length + crawl.failures.length,
+    reason: crawl.available ? null : crawl.unavailableReason ?? 'unreachable',
+  };
+}
+
 async function persistAudit(storeId: number, outcomes: PillarOutcome[], snapshot: StoreSnapshot, checkCount: number): Promise<number> {
   const pillarScores = outcomes.map((outcome) => scorePillar(outcome.subPillarResults));
   const overall = scoreOverall(pillarScores);
@@ -253,6 +269,7 @@ async function persistAudit(storeId: number, outcomes: PillarOutcome[], snapshot
           shopDomain: snapshot.shop.domain,
           capturedAt: snapshot.capturedAt.toISOString(),
           coverage: snapshot.coverage,
+          crawl: crawlSummary(snapshot),
           scope: snapshot.scope,
           resourceCounts: {
             products: snapshot.products.length,

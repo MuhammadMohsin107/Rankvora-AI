@@ -21,6 +21,10 @@ export interface AuditRow {
     /** How many checks the engine had registered for this run. 0 means nothing was implemented. */
     checksRegistered?: number;
     resourceCounts?: Record<string, number>;
+    /** Which kinds of evidence the run could read, e.g. { crawl: false } for a password-protected storefront. */
+    coverage?: Record<string, boolean>;
+    /** The storefront crawl: pages loaded of those planned. Absent on audits saved before it was recorded. */
+    crawl?: { available: boolean; pagesLoaded: number; pagesAttempted: number; reason: string | null };
     /** Analysed-vs-available per resource type. See runner.ts persistAudit(). */
     coverageDetail?: Record<string, CoverageDetail>;
     snapshotWarnings?: string[];

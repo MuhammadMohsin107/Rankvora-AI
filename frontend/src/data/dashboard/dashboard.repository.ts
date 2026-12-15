@@ -10,6 +10,7 @@ import type {
   PillarKey,
   PillarScore,
   PriorityIssue,
+  ScanCoverage,
 } from './dashboard.types';
 
 interface DashboardSummary {
@@ -83,10 +84,27 @@ function buildAreas(scores: AuditScoreRow[], findingRows: FindingRow[], issues: 
       score: measured ? measured.score : null,
       ...(measured ? scoreToStatus(measured.score) : { status: 'not-measured' as const, statusLabel: 'Not measured' }),
       withIssues,
+      analyzed: measured ? measured.analyzedCount ?? null : null,
+      healthy: measured ? measured.healthyCount ?? null : null,
+      unavailableReason: row !== undefined && !measured ? row.details?.unavailableReason ?? null : null,
       openIssues: issues.filter(belongs).length,
       route: routeFor(pillar, area.id),
     };
   }));
+}
+
+/** What the audit read of the store and of the storefront, from the metadata it was saved with. */
+export function scanCoverageOf(audit: AuditRow): ScanCoverage {
+  const meta = audit.metadata ?? null;
+  const counts = meta?.resourceCounts;
+  const covered = meta?.coverage?.crawl;
+  return {
+    resources: counts
+      ? { products: counts.products ?? 0, collections: counts.collections ?? 0, pages: counts.pages ?? 0, articles: counts.articles ?? 0 }
+      : null,
+    crawl: meta?.crawl ?? null,
+    crawlCovered: typeof covered === 'boolean' ? covered : null,
+  };
 }
 
 export function toHistoryPoint(audit: TrendAuditRow): HistoryPoint {
@@ -197,6 +215,7 @@ export async function fetchDashboardData(): Promise<DashboardData> {
     // score is a placeholder, and plotting it draws a collapse to 0 that never happened.
     history: trend.filter((audit) => measured || audit.id !== latest.id).map(toHistoryPoint),
     productsScanned: products ? { analyzed: products.analyzed, available: products.available } : null,
+    scan: scanCoverageOf(latest),
     healthyItems: pillars.reduce((sum, pillar) => sum + pillar.checksPassed, 0),
     analyzedItems: pillars.reduce((sum, pillar) => sum + pillar.checksTotal, 0),
   };

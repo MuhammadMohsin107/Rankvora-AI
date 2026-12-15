@@ -98,6 +98,11 @@ export interface AreaRow {
   statusLabel: string;
   /** Items with an issue, counted the way the area's own page counts them. Null when unmeasured. */
   withIssues: number | null;
+  /** Items the check analyzed, and found healthy, as the audit saved them. Null when unmeasured. */
+  analyzed?: number | null;
+  healthy?: number | null;
+  /** Why the check could not measure the area, in the check's own words. Null when it was measured. */
+  unavailableReason?: string | null;
   openIssues: number;
   route: string;
 }
@@ -113,6 +118,16 @@ export interface HistoryPoint {
   areasMeasured: number | null;
 }
 
+/** What one audit read of the store, from the metadata the engine saved with it. */
+export interface ScanCoverage {
+  /** Products, collections, pages and articles the audit read from Shopify. Null when the audit did not say. */
+  resources: { products: number; collections: number; pages: number; articles: number } | null;
+  /** The storefront crawl: pages loaded and planned. Null when the audit predates the record of it. */
+  crawl: { available: boolean; pagesLoaded: number; pagesAttempted: number; reason: string | null } | null;
+  /** Whether the storefront crawl produced any rendered page, when the audit says. */
+  crawlCovered: boolean | null;
+}
+
 export interface DashboardData {
   overallScore: OverallScore;
   pillars: PillarScore[];
@@ -122,6 +137,8 @@ export interface DashboardData {
   history: HistoryPoint[];
   /** Products the latest audit read, and how many the store has when Shopify said. */
   productsScanned: { analyzed: number; available: number | null } | null;
+  /** What the latest audit read and how much of the storefront it could load. Absent on an older server. */
+  scan?: ScanCoverage;
   /** Items the audit found healthy, of the items it analyzed. */
   healthyItems: number;
   analyzedItems: number;

@@ -14,7 +14,7 @@ import { fmtDateTime, fmtRelative, fmtNum } from '../../fixtures/util';
 import { useToast } from '../../host/Toast';
 
 export function Dashboard() {
-  const { state } = useStore(); const toast = useToast();
+  const { state, isLive } = useStore(); const toast = useToast();
   if (state.flags.loadingDemo) return <Page heading="Dashboard"><Loading label="Loading store health" /></Page>;
   if (!state.onboarding.completed) {
     return (
@@ -49,6 +49,9 @@ export function Dashboard() {
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); const a = document.createElement('a'); a.href = url; a.download = `rankvora-report-${history[history.length - 1]?.date ?? 'latest'}.csv`; a.click(); URL.revokeObjectURL(url); toast('Report exported as CSV');
   };
   const critical = open.filter((f) => f.severity === 'critical');
+  // A connected store counts areas, not the demo's list of sample checks, which a live audit never ran.
+  const measuredAreas = PILLARS.flatMap((p) => o.pillars[p.id].areas).filter((a) => a.status === 'measured' && a.score !== null);
+  const goodAreas = measuredAreas.filter((a) => (a.score ?? 0) >= 75).length;
   return (
     <Page heading="Dashboard" description={`What is healthy, what changed and what to fix next for ${state.store.name} (${state.store.domain}). ${scan ? `Analyzed ${fmtRelative(scan.startedAt)}.` : 'Not analyzed yet.'}`} actions={<s-button icon="settings" href="/onboarding">Setup and preferences</s-button>}>
       {critical.length > 0 && <Notice tone="critical" heading={`${critical.length} critical issue${critical.length === 1 ? '' : 's'} open`}><s-paragraph>{critical[0].issue.title}: {critical[0].result.observed}</s-paragraph><s-button slot="primary-action" href={`/issue/${critical[0].issue.id}`}>Review</s-button></Notice>}
@@ -58,16 +61,18 @@ export function Dashboard() {
       <Card source={SRC.score}>
         <div className="rv-grid rv-hero">
           <div className="rv-col rv-center" style={{ gap: 12 }}>
-            <SemiGauge value={o.score} label="Store health" caption={`Target ${TARGET} · ${o.measured} of ${o.total} areas measured${o.provisional ? ' · provisional' : ''}`} />
+            <SemiGauge value={o.score} label="Store health" caption={`Target ${TARGET} · ${o.measured} of ${o.total} areas measured${o.provisional ? ' · provisional' : ''}${isLive && o.unsupported ? ` · ${o.unsupported} not measurable yet` : ''}`} />
             {delta !== null && delta !== 0 && <span className={`rv-delta ${delta > 0 ? 'up' : 'down'}`}>{delta > 0 ? '▲' : '▼'} {Math.abs(delta)} since the previous audit</span>}
             <div className="rv-row" style={{ justifyContent: 'center' }}><ReanalyzeButton label="Rescan" /><s-button href="/content/approvals">Review approvals{approvals.length ? ` (${approvals.length})` : ''}</s-button></div>
           </div>
           <div className="rv-col" style={{ gap: 14 }}>
             <div className="rv-tiles">
-              <StatTile icon="search" tone="info" label="Pages scanned" value={scan?.urlsCrawled ?? 0} sub={scan ? `of ${fmtNum(scan.urlsPlanned)} public URLs` : 'No audit yet'} />
+              <StatTile icon="search" tone="info" label="Pages scanned" value={scan?.urlsCrawled ?? 0} sub={scan ? <>{`of ${fmtNum(scan.urlsPlanned)} public URLs`}{isLive && scan.crawlNote ? <><br />{scan.crawlNote}</> : null}</> : 'No audit yet'} />
               <StatTile icon="alert-diamond" tone="critical" label="Critical issues" value={counts.critical} valueTone={counts.critical ? 'critical' : undefined} sub="override the status label" />
               <StatTile icon="alert-triangle" tone="warning" label="Need improvement" value={counts.high + counts.medium + counts.low} valueTone={counts.high ? 'warning' : undefined} sub={`${counts.high} high · ${counts.medium} medium · ${counts.low} low`} />
-              <StatTile icon="check-circle" tone="success" label="Good results" value={passed.length} valueTone="success" sub={`of ${all.length} checks`} />
+              {isLive
+                ? <StatTile icon="check-circle" tone="success" label="Healthy areas" value={goodAreas} valueTone="success" sub={`scoring 75 or more, of ${measuredAreas.length} measured`} />
+                : <StatTile icon="check-circle" tone="success" label="Good results" value={passed.length} valueTone="success" sub={`of ${all.length} checks`} />}
               <StatTile icon="heart" tone="success" label="Healthy items" value={healthy} sub={`of ${fmtNum(analyzed)} analyzed`} />
             </div>
             <SeverityBar counts={counts} />
@@ -83,7 +88,7 @@ export function Dashboard() {
               <div className="rv-tile-h"><b>{p.label}</b><Pill tone={bandTone(ps.tone)}>{ps.label}</Pill></div>
               <div className="rv-tile-m"><Ring value={ps.score} label={`${p.label} score`} /><div className="rv-col" style={{ flex: 1, alignItems: 'flex-start' }}>{d !== null && d !== 0 && <span className={`rv-delta ${d > 0 ? 'up' : 'down'}`}>{d > 0 ? '▲' : '▼'} {Math.abs(d)}</span>}</div></div>
               <Bar value={ps.score ?? 0} max={100} marker={TARGET} tone={scoreTone(ps.score)} label={`${p.label}: ${ps.score ?? 0} of 100, target ${TARGET}`} />
-              <div className="rv-tile-foot"><span>{ps.score !== null ? `${Math.max(0, TARGET - ps.score)} to target · weight ${p.weight}%` : ps.measured ? 'Too few areas measured' : 'Not measured'}</span><span>{ps.open} open</span></div>
+              <div className="rv-tile-foot"><span>{ps.score !== null ? `${Math.max(0, TARGET - ps.score)} to target${isLive ? '' : ` · weight ${p.weight}%`}` : ps.measured ? (isLive ? `Only ${ps.measured} of ${ps.total} areas measured` : 'Too few areas measured') : 'Not measured'}</span><span>{ps.open} open</span></div>
             </Link>
           ); })}
       </div>

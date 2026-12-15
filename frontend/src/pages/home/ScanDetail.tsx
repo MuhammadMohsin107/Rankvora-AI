@@ -20,6 +20,7 @@ export function ScanDetail() {
       <Crumb href="/dashboard">Dashboard</Crumb>
       {!running && <s-button slot="primary-action" variant="primary" href="/dashboard">View dashboard</s-button>}
       {scan.status === 'partial' && <Notice slot="supplemental-start" tone="warning" heading="Assessment incomplete"><s-paragraph>{scan.notes[0]}</s-paragraph></Notice>}
+      {scan.crawlNote && <Notice slot="supplemental-start" tone="info" heading="Storefront pages"><s-paragraph>{scan.crawlNote}</s-paragraph></Notice>}
       <Section heading={running ? `Running · ${overall}%` : scan.status === 'complete' ? 'Complete' : 'Partial'} subheading={`${done} of ${scan.phases.length} phases done · ${scan.urlsCrawled} of ${scan.urlsPlanned} URLs crawled · ${scan.areasMeasured} of ${scan.areasTotal} sub-areas measured`}>
         <s-progress value={overall} max={100} accessibilityLabel={`Scan progress ${overall}%`} tone={scan.status === 'partial' ? 'warning' : 'auto'} />
         <s-box paddingBlockStart="base">
