@@ -13,9 +13,10 @@ import { areaHref, SECTION_TABS } from '../../routes';
 import { fmtDateTime, fmtRelative, fmtNum } from '../../fixtures/util';
 import { useToast } from '../../host/Toast';
 import { hasFirstAudit } from '../../state/firstAudit';
+import { useMatchHeight } from '../../lib/useMatchHeight';
 
 export function Dashboard() {
-  const { state, isLive } = useStore(); const toast = useToast();
+  const { state, isLive } = useStore(); const toast = useToast(); const fit = useMatchHeight();
   if (state.flags.loadingDemo) return <Page heading="Dashboard"><Loading label="Loading store health" /></Page>;
   // A connected store with a finished audit shows it, whether or not the setup answers are complete: results are never held behind setup.
   if (!state.onboarding.completed && !(isLive && hasFirstAudit(state))) {
@@ -111,8 +112,10 @@ export function Dashboard() {
       </div>
 
       <div className="rv-grid rv-split">
-        <Card source={SRC.audit} title="Priority issues" subtitle={`${open.length} open across four pillars, worst first`}><FindingsList items={all} /></Card>
-        <div className="rv-stack">
+        <div ref={fit.cell} className="rv-fit-cell">
+          <Card source={SRC.audit} title="Priority issues" subtitle={`${open.length} open across four pillars, worst first`}><div ref={fit.list} className="rv-fit-list" role="region" aria-label="Priority issues, scrollable"><FindingsList items={all} /></div></Card>
+        </div>
+        <div ref={fit.side} className="rv-stack rv-fit-side">
           <Card source={SRC.activity} title="Activity" subtitle="Running now and recently verified" actions={<s-link href="/content/history">History</s-link>}>
             <ul className="rv-list">{running.map((r) => <li key={r.id}><span className="rv-row" style={{ gap: 8 }}><s-spinner accessibilityLabel="Running" size="base" /><s-link href={r.href}>{r.title}</s-link></span><Pill tone="info">{r.status === 'running' ? 'Running' : r.status === 'applying' ? 'Applying' : 'Verifying'}</Pill></li>)}{verified.slice(0, 4).map((b) => <li key={b.id}><s-link href={`/content/history/${b.id}`}>{b.title}</s-link><BatchBadge status={b.status} /></li>)}{running.length === 0 && verified.length === 0 && <li><span className="rv-muted">Nothing running. Verified changes appear here.</span></li>}</ul>
           </Card>

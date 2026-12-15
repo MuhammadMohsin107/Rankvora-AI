@@ -290,3 +290,8 @@ s-clickable .rv-stat { cursor: pointer; }
 .rv-ai-spin { width: 18px; height: 18px; border-radius: 50%; border: 2px solid #2463bc; border-top-color: transparent; animation: ob-spin .8s linear infinite; flex: none; } .rv-ai-spin.sm { width: 12px; height: 12px; display: inline-block; margin-right: 6px; vertical-align: -2px; }
 .rv-ai-wait { font-style: italic; }
 @media (prefers-reduced-motion: reduce) { .rv-ai-spin { animation: none; } .rv-ai-bar > i { transition: none; } }
+
+/* A long list beside a short column (see lib/useMatchHeight.ts): the list scrolls inside its card instead of stretching the page. */
+.rv-fit-cell, .rv-fit-side { align-self: start; min-width: 0; }
+.rv-fit-list { overflow-y: auto; padding-right: 6px; scrollbar-gutter: stable; }
+@media (max-width: 900px) { .rv-fit-list { height: auto !important; overflow-y: visible; padding-right: 0; scrollbar-gutter: auto; } }
