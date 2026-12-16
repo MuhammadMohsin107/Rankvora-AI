@@ -117,7 +117,9 @@ describe('a connected store shows the scores its audit saved', () => {
     expect(byId.get('realtime-indexing')?.liveScore).toBe(100);
     expect(byId.get('agents-llms')?.status).toBe('not-measured');
     expect(state.subAreas.filter((a) => a.status === 'measured')).toHaveLength(18);
-    expect(state.subAreas.filter((a) => a.unsupported)).toHaveLength(6);
+    // Areas with no check are not held at all.
+    expect(state.subAreas).toHaveLength(25);
+    for (const id of ['headings', 'social-previews', 'international', 'local-seo', 'backlinks', 'brand-mentions']) expect(state.subAreas.some((a) => a.id === id)).toBe(false);
   });
 
   it('shows each pillar and the overall score as the audit saved them', () => {
@@ -130,7 +132,6 @@ describe('a connected store shows the scores its audit saved', () => {
     expect(o.score).toBe(43);
     expect(o.measured).toBe(18);
     expect(o.total).toBe(25);
-    expect(o.unsupported).toBe(6);
     expect(o.provisional).toBe(true);
   });
 
@@ -141,8 +142,6 @@ describe('a connected store shows the scores its audit saved', () => {
     expect(seo.measured).toBe(6);
     expect(seo.coverage).toBe(75);
     expect(seo.insufficient).toBe(false);
-    const unsupported = state.subAreas.find((a) => a.id === 'headings')!;
-    expect(areaScore(unsupported, state.issueTypes, state.results).label).toBe('Not supported yet');
   });
 
   it('still withholds a score when too little of what CAN be measured was', () => {

@@ -48,27 +48,17 @@ beforeEach(() => {
 });
 
 describe('an area no audit check covers, on a connected store (Backlinks)', () => {
-  it('says plainly that it is not measured', async () => {
+  it('has no page: its address shows the SEO overview', async () => {
     await visit('/seo/backlinks');
-    expect(body()).toContain('Not measured yet');
-    expect(body()).toContain('Rankvora does not measure this yet');
-    expect(body()).toContain('Not supported yet');
-  });
-
-  it('does not cite a data source it never read, nor a "last analyzed" time', async () => {
-    await visit('/seo/backlinks');
-    expect(body()).not.toContain('included with Rankvora');
-    expect(body()).not.toMatch(/Source: Backlink data/);
-    expect(body()).not.toMatch(/Last analyzed/);
-    expect(body()).toContain('Not part of any audit yet');
-  });
-
-  it('does not promise a backlink snapshot "with the first audit", and offers no settings that would do nothing', async () => {
-    await visit('/seo/backlinks');
-    expect(body()).not.toContain('No backlink snapshot yet');
-    expect(body()).not.toContain('collected with the first audit');
+    expect(body()).toContain('SEO issues');
     expect(body()).not.toContain('Monitor backlinks');
-    expect(body()).not.toContain('Lost link alerts');
+    expect(body()).not.toContain('Not supported yet');
+  });
+
+  it('is not listed or named on the SEO overview', async () => {
+    await visit('/seo');
+    expect(body()).toContain('Meta title');
+    expect(body()).not.toMatch(/backlinks|local seo|social previews|international|headings & structure/i);
   });
 
   it('an area an audit check does cover still names its source and keeps its settings', async () => {

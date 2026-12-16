@@ -186,11 +186,14 @@ export function AiDiscovery() {
   // A connected store lists no fact conflicts (they are not measured), so the tab carries no badge for them.
   const conflicts = useMemo(() => (isLive ? 0 : truthFacts(state).filter((f) => f.status === 'conflict').length), [state.products, state.truthResolutions, isLive]);
   if (state.flags.loadingDemo) return <Page heading="AI Discovery"><Loading label="Loading AI discovery audit" variant="ai" /></Page>;
-  const tabs = SECTION_TABS.ai.map((t) => ({ id: t.id, label: t.label, count: t.id === 'products' ? conflicts || undefined : t.id === 'visibility' ? state.prompts.length : t.id === 'questions' ? state.qa.length : undefined, tone: (t.id === 'products' && conflicts ? 'critical' : undefined) as Tone | undefined }));
+  // Brand mentions has no check yet for a connected store, so its tab is not offered there.
+  const offered = SECTION_TABS.ai.filter((t) => t.id !== 'mentions' || state.subAreas.some((a) => a.id === 'brand-mentions'));
+  const shown = offered.some((t) => t.id === tab) ? tab : 'overview';
+  const tabs = offered.map((t) => ({ id: t.id, label: t.label, count: t.id === 'products' ? conflicts || undefined : t.id === 'visibility' ? state.prompts.length : t.id === 'questions' ? state.qa.length : undefined, tone: (t.id === 'products' && conflicts ? 'critical' : undefined) as Tone | undefined }));
   return (
     <Page heading="AI Discovery" description="Whether assistants and shopping agents can find your store, read it correctly and act on your products." actions={<ReanalyzeButton />}>
-      <Tabs tabs={tabs} active={tab} onChange={setTab} label="AI Discovery" />
-      <TabPanel id={tab}>{tab === 'visibility' ? <Visibility /> : tab === 'questions' ? <Questions /> : tab === 'mentions' ? <><Mentions /><BrandFacts /></> : tab === 'products' ? <Catalog /> : tab === 'crawlers' ? <Crawlers /> : <Overview />}</TabPanel>
+      <Tabs tabs={tabs} active={shown} onChange={setTab} label="AI Discovery" />
+      <TabPanel id={shown}>{shown === 'visibility' ? <Visibility /> : shown === 'questions' ? <Questions /> : shown === 'mentions' ? <><Mentions /><BrandFacts /></> : shown === 'products' ? <Catalog /> : shown === 'crawlers' ? <Crawlers /> : <Overview />}</TabPanel>
     </Page>
   );
 }

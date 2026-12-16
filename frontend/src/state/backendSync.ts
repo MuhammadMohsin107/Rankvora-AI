@@ -104,7 +104,10 @@ export const BACKEND_SUBPILLAR_TO_UI: Record<string, string> = {
   'prompt-tracking': 'prompt-tracking',
 };
 
-/** The areas the audit engine has a check for. Every other area on the pages cannot be measured yet. */
+/**
+ * The areas the audit engine has a check for. A connected store has no other area: one without a check, and its
+ * issue types, stay out of every page until it is added to the map above.
+ */
 const SUPPORTED_UI_AREAS: ReadonlySet<string> = new Set(Object.values(BACKEND_SUBPILLAR_TO_UI));
 
 const PROVIDER_MAP: Record<string, ConnectionProvider> = {
@@ -192,14 +195,14 @@ function mapMarketList(countries: string[] | undefined): string[] {
 
 export function createEmptyLiveState(user?: UserRow | null): DemoState {
   const nowIso = new Date().toISOString();
-  const subAreas: SubArea[] = subAreasFixture.map((a) => ({
+  const subAreas: SubArea[] = subAreasFixture.filter((a) => SUPPORTED_UI_AREAS.has(a.id)).map((a) => ({
     ...a,
+    related: a.related.filter((id) => SUPPORTED_UI_AREAS.has(id)),
     analyzed: 0,
     status: 'not-measured',
-    unsupported: !SUPPORTED_UI_AREAS.has(a.id),
-    statusNote: SUPPORTED_UI_AREAS.has(a.id) ? 'Not analyzed yet.' : 'Rankvora does not measure this yet.',
+    statusNote: 'Not analyzed yet.',
   }));
-  const issueTypes: IssueType[] = structuredClone(issueTypesFixture);
+  const issueTypes: IssueType[] = structuredClone(issueTypesFixture.filter((t) => SUPPORTED_UI_AREAS.has(t.subArea)));
   const results: IssueResult[] = issueTypes.map((t) => ({
     issueId: t.id,
     status: 'unknown',
@@ -768,15 +771,11 @@ export function applyAuditAndFindings(
     );
 
     state.subAreas = state.subAreas.map((sa) => {
-      // No check in the engine writes this area: it cannot be measured, which is not the same as
-      // "measured and not reached", and must not count against coverage.
-      if (!SUPPORTED_UI_AREAS.has(sa.id)) return { ...sa, analyzed: 0, status: 'not-measured', unsupported: true, statusNote: 'Rankvora does not measure this yet.' };
       const real = areaMap.get(sa.id);
       const isMeasured = real !== undefined && real.score !== null && real.status !== 'not-measured';
       if (isMeasured) measuredKeys.add(sa.id);
       return {
         ...sa,
-        unsupported: false,
         analyzed: real?.analyzed ?? 0,
         analyzedCount: real?.analyzed ?? 0,
         healthyCount: real?.healthy ?? 0,
@@ -785,7 +784,7 @@ export function applyAuditAndFindings(
         statusNote: isMeasured ? undefined : real?.unavailableReason || 'Not measured in the latest audit.',
       };
     });
-    const supportedAreas = state.subAreas.filter((a) => !a.unsupported).length;
+    const supportedAreas = state.subAreas.length;
 
     if (dash.history.length > 0) {
       const latestHist = dash.history[dash.history.length - 1];

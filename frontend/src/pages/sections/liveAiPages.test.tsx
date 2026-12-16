@@ -86,6 +86,14 @@ describe('a connected store never shows the demo store or invented figures', () 
   });
 });
 
+describe('a page with no check behind it is not offered', () => {
+  it('has no Brand mentions tab, and the old address shows the overview', async () => {
+    await visit('/ai/mentions', <AiDiscovery />, '/ai/:tab?');
+    expect(body()).not.toMatch(/brand mentions/i);
+    expect(body()).toContain('AI mention rate');
+  });
+});
+
 describe('AI visibility for a connected store', () => {
   it('uses the merchant brand, takes a typed question and offers no fixture questions', async () => {
     live.make = () => merchantState((s) => { s.aiSettings.assistants = [{ id: 'chatgpt', label: 'ChatGPT', configured: true, selected: true, model: 'gpt-x' }]; s.aiSettings.promptTracking = { aiConfigured: true, maxQueries: 12, minSamples: 5, model: 'gpt-x' }; });

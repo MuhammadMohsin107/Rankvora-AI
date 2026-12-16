@@ -65,7 +65,7 @@ export function Dashboard() {
       <Card source={SRC.score}>
         <div className="rv-grid rv-hero">
           <div className="rv-col rv-center" style={{ gap: 12 }}>
-            <SemiGauge value={o.score} label="Store health" caption={`Target ${TARGET} · ${o.measured} of ${o.total} areas measured${o.provisional ? ' · provisional' : ''}${isLive && o.unsupported ? ` · ${o.unsupported} not measurable yet` : ''}`} />
+            <SemiGauge value={o.score} label="Store health" caption={`Target ${TARGET} · ${o.measured} of ${o.total} areas measured${o.provisional ? ' · provisional' : ''}`} />
             {delta !== null && delta !== 0 && <span className={`rv-delta ${delta > 0 ? 'up' : 'down'}`}>{delta > 0 ? '▲' : '▼'} {Math.abs(delta)} since the previous audit</span>}
             <div className="rv-row" style={{ justifyContent: 'center' }}><ReanalyzeButton label="Rescan" /><s-button href="/content/approvals">Review approvals{approvals.length ? ` (${approvals.length})` : ''}</s-button></div>
           </div>

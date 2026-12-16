@@ -59,7 +59,8 @@ function Backlinks() {
 
 export function Seo() {
   const { state } = useStore(); const { tab } = useParams();
-  const def = SECTION_TABS.seo.find((t) => t.id === tab);
+  // A tab whose area the store does not have (no check for it yet) shows the overview instead.
+  const def = SECTION_TABS.seo.find((t) => t.id === tab && state.subAreas.some((a) => a.id === t.id));
   if (state.flags.loadingDemo) return <Page heading="SEO"><Loading label="Loading SEO audit" variant="pillar" /></Page>;
   if (def) {
     const area = state.subAreas.find((a) => a.id === def.id);
@@ -71,7 +72,7 @@ export function Seo() {
   }
   const ps = pillarScore('seo', state); const all = findings(state, { pillar: 'seo' });
   return (
-    <Page heading="SEO" description={`Search snippets, structured data, indexing, links and backlinks across ${fmtNum(state.store.counts.publicUrls)} public URLs. Open an area to see its issues, settings and history.`} actions={<ReanalyzeButton />}>
+    <Page heading="SEO" description={`Search snippets, structured data, indexing${state.subAreas.some((a) => a.id === 'backlinks') ? ', links and backlinks' : ' and links'} across ${fmtNum(state.store.counts.publicUrls)} public URLs. Open an area to see its issues, settings and history.`} actions={<ReanalyzeButton />}>
       {state.flags.errorDemo && <ErrorState heading="Findings could not be refreshed">The last request to the audit store timed out. Showing the previous results.</ErrorState>}
       <PillarSummary pillar="seo" />
       <div className="rv-grid rv-g3">{SECTION_TABS.seo.map((t) => { const a = ps.areas.find((x) => x.area.id === t.id); return a ? <AreaCard key={t.id} a={a} /> : null; })}</div>

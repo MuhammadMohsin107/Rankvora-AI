@@ -13,12 +13,6 @@ export type OperatingMode = 'analysis' | 'autopilot' | 'hybrid';
 export interface SubArea {
   id: string; pillar: PillarId; name: string; description: string; unit: string;
   analyzed: number; status: MeasureStatus; statusNote?: string; dependsOn?: string; related: string[];
-  /**
-   * Connected store only. The audit engine has no check for this area, so it cannot be measured
-   * today. It stays listed, but counts neither for nor against coverage: a score is not "too low
-   * on coverage" because of an area nothing measures yet.
-   */
-  unsupported?: boolean;
   /** Connected store only: the engine's own score for this area (null when it was not measured). */
   liveScore?: number | null;
   /** Connected store only: items the engine analyzed, and found healthy, in this area. */
