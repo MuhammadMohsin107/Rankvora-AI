@@ -35,6 +35,24 @@ export function hiddenPillarKeys(): ModuleKey[] {
   return (Object.keys(MODULE_VISIBILITY) as ModuleKey[]).filter((key) => !MODULE_VISIBILITY[key]);
 }
 
+/**
+ * Areas that belong to a module although the app files them under another pillar: the pages that
+ * were built for CRO sit under Content (reviews and policy pages, stock handling) and Speed (the
+ * phone layout). Their areas and findings follow the module's switch, so `cro: false` removes them
+ * from every page, tab, score and list, and `cro: true` puts them back.
+ */
+const AREA_MODULE: Record<string, ModuleKey> = {
+  'reviews-trust': 'cro',
+  availability: 'cro',
+  'mobile-usability': 'cro',
+};
+
+/** Whether the customer may see this area (sub-pillar page). Areas not listed above are visible. */
+export function isAreaVisible(areaId: string): boolean {
+  const module = AREA_MODULE[areaId];
+  return module === undefined || MODULE_VISIBILITY[module];
+}
+
 /** Whether a check, written "pillar/sub-pillar" ("cro/options"), belongs to a visible pillar. */
 export function isCheckVisible(checkKey: string): boolean {
   return isPillarVisible(checkKey.split('/')[0]);

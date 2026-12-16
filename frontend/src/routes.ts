@@ -1,4 +1,5 @@
 // Shared route manifest: preview host navigation, in-page tabs and (embedded) s-app-nav links.
+import { isAreaVisible } from './config/modules';
 export type SectionId = 'onboarding' | 'dashboard' | 'seo' | 'keywords' | 'studio' | 'content' | 'speed' | 'ai' | 'integrations' | 'billing' | 'support';
 export interface TabRoute { id: string; label: string }
 export const PRIMARY_NAV: { id: SectionId; title: string; path: string }[] = [
@@ -21,7 +22,7 @@ export const SECTION_TABS: Record<SectionId, TabRoute[]> = {
   keywords: [{ id: 'tracker', label: 'Keyword Rank Tracker' }, { id: 'mapping', label: 'Keyword Mapping' }, { id: 'suggestions', label: 'Keyword Suggestions' }, { id: 'competitors', label: 'Competitor Analysis' }, { id: 'gsc', label: 'GSC Data Analysis' }],
   studio: [{ id: 'articles', label: 'Articles' }, { id: 'planner', label: 'Find keywords' }, { id: 'generator', label: 'Write article' }, { id: 'automation', label: 'Automation' }, { id: 'calendar', label: 'Calendar' }],
   content: [{ id: 'home', label: 'Home' }, { id: 'products', label: 'Products' }, { id: 'collections', label: 'Collections' }, { id: 'articles', label: 'Articles' }, { id: 'pages', label: 'Pages' }],
-  speed: [{ id: 'image-optimization', label: 'Image optimization' }, { id: 'app-script-bloat', label: 'Apps & script load' }, { id: 'theme-weight', label: 'Theme weight' }, { id: 'mobile-usability', label: 'Mobile usability' }],
+  speed: [{ id: 'image-optimization', label: 'Image optimization' }, { id: 'app-script-bloat', label: 'Apps & script load' }, { id: 'theme-weight', label: 'Theme weight' }, { id: 'mobile-usability', label: 'Mobile usability' }].filter((tab) => isAreaVisible(tab.id)),
   ai: [{ id: 'overview', label: 'Overview' }, { id: 'visibility', label: 'AI visibility' }, { id: 'questions', label: 'Questions & answers' }, { id: 'mentions', label: 'Brand mentions' }, { id: 'products', label: 'Product data' }, { id: 'crawlers', label: 'Crawler access' }],
   integrations: [{ id: 'gsc', label: 'Google Search Console' }, { id: 'ga4', label: 'Google Analytics' }, { id: 'gmc', label: 'Google Merchant Center' }, { id: 'gbp', label: 'Google Business Profile' }, { id: 'bing', label: 'Bing Webmaster Tools' }, { id: 'clarity', label: 'Microsoft Clarity' }, { id: 'shopify', label: 'Shopify' }, { id: 'psi', label: 'PageSpeed Insights' }, { id: 'ai', label: 'AI assistants' }, { id: 'kw', label: 'Keyword and backlink data' }],
   billing: [], support: [],

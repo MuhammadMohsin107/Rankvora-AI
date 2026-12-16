@@ -117,7 +117,7 @@ describe('a connected store shows the scores its audit saved', () => {
     expect(byId.get('realtime-indexing')?.liveScore).toBe(100);
     expect(byId.get('agents-llms')?.status).toBe('not-measured');
     expect(state.subAreas.filter((a) => a.status === 'measured')).toHaveLength(18);
-    expect(state.subAreas.filter((a) => a.unsupported)).toHaveLength(9);
+    expect(state.subAreas.filter((a) => a.unsupported)).toHaveLength(6);
   });
 
   it('shows each pillar and the overall score as the audit saved them', () => {
@@ -130,7 +130,7 @@ describe('a connected store shows the scores its audit saved', () => {
     expect(o.score).toBe(43);
     expect(o.measured).toBe(18);
     expect(o.total).toBe(25);
-    expect(o.unsupported).toBe(9);
+    expect(o.unsupported).toBe(6);
     expect(o.provisional).toBe(true);
   });
 

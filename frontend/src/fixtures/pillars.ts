@@ -1,4 +1,5 @@
 import type { SubArea, IssueType, PillarId } from '../state/types';
+import { isAreaVisible } from '../config/modules';
 
 export const PILLARS: { id: PillarId; label: string; weight: number; description: string; href: string }[] = [
   { id: 'seo', label: 'SEO', weight: 30, description: 'Search snippets, indexing, duplicates, links and structured data.', href: '/seo' },
@@ -45,7 +46,7 @@ const subAreaDefs: S[] = [
   ['indexnow', 'ai', 'IndexNow readiness', 'Whether the IndexNow key file is published and matching, so instant submissions authenticate.', 'key file', 1, ['realtime-indexing'], 'IndexNow key'],
   ['prompt-tracking', 'ai', 'Prompt tracking', 'How often assistants name this store when asked the shoppers’ own questions.', 'questions', 3, ['agents-llms'], 'Tracked questions'],
 ];
-export const subAreasFixture: SubArea[] = subAreaDefs.map(([id, pillar, name, description, unit, analyzed, related, dependsOn]) => ({ id, pillar, name, description, unit, analyzed, status: 'measured', related, dependsOn }));
+export const subAreasFixture: SubArea[] = subAreaDefs.filter(([id]) => isAreaVisible(id)).map(([id, pillar, name, description, unit, analyzed, related, dependsOn]) => ({ id, pillar, name, description, unit, analyzed, status: 'measured', related, dependsOn }));
 
 type I = [string, PillarId, PillarId[], string, string, Severity, string, string, string, ResourceType, string, SupportedAction, ActionCategory | null, string | null];
 type Severity = IssueType['severity']; type ResourceType = IssueType['resourceType']; type SupportedAction = IssueType['supportedAction']; type ActionCategory = NonNullable<IssueType['actionCategory']>;
@@ -124,4 +125,4 @@ const issueDefs: I[] = [
   ['crawler-blocked', 'ai', [], 'realtime-indexing', 'robots.txt blocks an AI search crawler', 'medium', 'robots.txt disallows {n} of the crawlers you selected.', 'A blocked search crawler cannot cite the store in answers.', 'Allow the selected crawlers on product and collection paths in robots.txt.liquid.', 'store', 'crawlers', 'none', null, null],
   ['agent-blocked-variants', 'ai', [], 'agentic-attributes', 'Variants an agent cannot tell apart', 'medium', '{n} products have variants with identical titles or no SKU.', 'An agent that found the product cannot pick the right variant to add to a cart.', 'Give each variant a distinct name and SKU.', 'product', 'products', 'none', null, null],
 ];
-export const issueTypesFixture: IssueType[] = issueDefs.map(([id, pillar, alsoIn, subArea, title, severity, summary, why, recommendation, resourceType, unit, supportedAction, actionCategory, field]) => ({ id, pillar, alsoIn, subArea, title, severity, summary, why, recommendation, resourceType, unit, supportedAction, actionCategory: actionCategory ?? undefined, field: field ?? undefined }));
+export const issueTypesFixture: IssueType[] = issueDefs.filter(([, , , subArea]) => isAreaVisible(subArea)).map(([id, pillar, alsoIn, subArea, title, severity, summary, why, recommendation, resourceType, unit, supportedAction, actionCategory, field]) => ({ id, pillar, alsoIn, subArea, title, severity, summary, why, recommendation, resourceType, unit, supportedAction, actionCategory: actionCategory ?? undefined, field: field ?? undefined }));
