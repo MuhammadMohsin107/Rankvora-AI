@@ -4,6 +4,8 @@ import { PRIMARY_NAV, SECTION_TABS, sectionForPath } from '../routes';
 import { TitleBarCtx, type TrailItem } from '../components/viz';
 import { useStore } from '../state/store';
 import { isEmbedded } from '../lib/embedded';
+import { AUDIT_STORE_PATH } from '../state/firstAudit';
+import { useBack } from '../components/nav';
 import { DevToolbar } from './DevToolbar';
 
 const icons: Record<string, ReactNode> = {
@@ -34,6 +36,10 @@ export function HostFrame({ children }: { children: ReactNode }) {
     ? (tabs.length && (seg.length === 2 || !drill) ? [{ label: secDef.title, href: secDef.path }, { label: (tabs.find((t) => t.id === seg[1]) ?? tabs[0]).label }] : [{ label: secDef.title }])
     : [{ label: secDef.title, href: secDef.path }, ...(pageInfo ? [...pageInfo.crumbs.filter((c) => c.href !== secDef.path), { label: pageInfo.heading }] : [])];
   const parent = (!onSectionRoute || (drill && seg.length === 2)) && trail.length > 1 ? trail[trail.length - 2].href : undefined;
+  // Inside the admin the way back is the arrow in Shopify's title bar. Home, setup and the first analysis have
+  // nowhere to fall back to, so they show it only after another page.
+  const noWayOut = location.pathname === '/dashboard' || location.pathname === AUDIT_STORE_PATH || onboarding;
+  const goBack = useBack(noWayOut ? undefined : parent ?? '/dashboard');
   useEffect(() => { setOpen(false); }, [location.pathname]);
   // Moving to another section moves keyboard and screen-reader focus to the content, not back to the top of the sidebar.
   const firstSection = useRef(true);
@@ -51,6 +57,12 @@ export function HostFrame({ children }: { children: ReactNode }) {
             <s-link key={p.id} href={p.path}>{p.title}</s-link>
           ))}
         </s-app-nav>
+        {goBack && (
+          // App Bridge draws this in the admin's title bar; nothing of it appears inside the page.
+          <ui-title-bar title={pageInfo?.heading ?? secDef.title}>
+            <button variant="breadcrumb" type="button" onClick={goBack}>Back</button>
+          </ui-title-bar>
+        )}
         <main className="host-main" id="app-main" tabIndex={-1}>
           <TitleBarCtx.Provider value={publish}><div className="rv-app rv-container">{children}</div></TitleBarCtx.Provider>
         </main>

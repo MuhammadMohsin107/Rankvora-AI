@@ -1,6 +1,41 @@
-import { useEffect } from 'react';
-import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useLocation, useNavigate, useNavigationType, useParams } from 'react-router-dom';
 import { SECTION_TABS, type SectionId } from '../routes';
+
+/** What Shopify puts on the URL it opens the app at. None of it belongs to a page. */
+const SHOPIFY_PARAMS = ['embedded', 'hmac', 'host', 'id_token', 'locale', 'session', 'shop', 'timestamp'];
+
+/**
+ * A way back to the page the merchant was on before this one, or null when there is none.
+ *
+ * The app keeps its own list of pages visited: the browser's history inside the admin's frame also holds
+ * entries App Bridge made, and cannot say which page came before. `fallback` is used when the app was
+ * opened straight on an inner page, so that page still has a way out.
+ */
+export function useBack(fallback: string | undefined): (() => void) | null {
+  const { pathname, search } = useLocation(); const type = useNavigationType(); const navigate = useNavigate();
+  const params = new URLSearchParams(search); SHOPIFY_PARAMS.forEach((name) => params.delete(name));
+  const path = params.size > 0 ? `${pathname}?${params}` : pathname;
+  const [visited, setVisited] = useState<string[]>([]);
+  const goingBack = useRef(false);
+
+  useEffect(() => {
+    const arrow = goingBack.current; goingBack.current = false;
+    setVisited((list) => {
+      if (list[list.length - 1] === path) return list;
+      if ((arrow || type === 'POP') && list[list.length - 2] === path) return list.slice(0, -1);
+      // The arrow went to the fallback: the page it left is not somewhere to go back to.
+      if (arrow) return [path];
+      // A redirect stands in for the page that sent it on: going back to that one would only redirect again.
+      if (type === 'REPLACE') return [...list.slice(0, -1), path];
+      return [...list, path].slice(-50);
+    });
+  }, [path, type]);
+
+  const target = visited[visited.length - 2] ?? fallback;
+  const goBack = useCallback(() => { if (target) { goingBack.current = true; navigate(target); } }, [navigate, target]);
+  return target ? goBack : null;
+}
 
 /** Intercepts clicks on Polaris links/buttons with in-app hrefs so React Router handles them. */
 export function useAppLinkInterception(rootId: string) {

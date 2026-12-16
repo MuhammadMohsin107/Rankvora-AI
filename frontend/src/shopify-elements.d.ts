@@ -12,6 +12,8 @@ declare module 'react' {
     interface IntrinsicElements {
       /** App Bridge's navigation menu. Its children are `<s-link href="…">` items; see layouts/EmbeddedShell.tsx. */
       's-app-nav': DetailedHTMLProps<HTMLAttributes<HTMLElement>, HTMLElement>;
+      /** App Bridge's title bar. A `<button variant="breadcrumb">` child is its back arrow; see host/HostFrame.tsx. */
+      'ui-title-bar': DetailedHTMLProps<HTMLAttributes<HTMLElement>, HTMLElement>;
     }
   }
 }

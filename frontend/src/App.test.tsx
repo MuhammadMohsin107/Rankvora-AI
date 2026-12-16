@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -111,6 +111,31 @@ describe('App integration routing and auth gates', () => {
     expect(await screen.findByText('route: dashboard')).toBeInTheDocument();
     expect(container.querySelector('s-app-nav')).not.toBeNull();
     expect(container.querySelector('.host-sidebar')).toBeNull();
+  });
+
+  it('puts a back arrow in the admin title bar that returns to the page before', async () => {
+    embeddedState.embedded = true;
+    const { container } = visit('/dashboard');
+    expect(await screen.findByText('route: dashboard')).toBeInTheDocument();
+    expect(container.querySelector('ui-title-bar')).toBeNull();
+
+    // The way App Bridge's menu moves the app: it changes the address and announces it.
+    act(() => { window.history.pushState({}, '', '/integrations'); window.dispatchEvent(new PopStateEvent('popstate')); });
+    expect(await screen.findByText('route: integrations')).toBeInTheDocument();
+
+    fireEvent.click(container.querySelector('ui-title-bar button[variant="breadcrumb"]')!);
+    expect(await screen.findByText('route: dashboard')).toBeInTheDocument();
+    expect(container.querySelector('ui-title-bar')).toBeNull();
+  });
+
+  it('still offers a way out when the app is opened straight on an inner page', async () => {
+    embeddedState.embedded = true;
+    const { container } = visit('/integrations');
+    expect(await screen.findByText('route: integrations')).toBeInTheDocument();
+
+    fireEvent.click(container.querySelector('ui-title-bar button[variant="breadcrumb"]')!);
+    expect(await screen.findByText('route: dashboard')).toBeInTheDocument();
+    expect(container.querySelector('ui-title-bar')).toBeNull();
   });
 });
 
