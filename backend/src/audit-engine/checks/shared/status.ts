@@ -1,5 +1,5 @@
 // ─── Row status vocabulary ───────────────────────────────────────────
-// The CRO and AI Discovery evidence tables both declare the same three statuses and filter
+// The AI Discovery evidence tables both declare the same three statuses and filter
 // buttons (croTables.ts / aiTables.ts: filters ['All', 'Critical', 'Needs Work', 'Healthy']).
 // A check emitting anything else produces rows that no filter can select and that render with
 // no status colour, so the vocabulary lives here rather than being retyped in five files.

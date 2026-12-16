@@ -1,6 +1,5 @@
 import { api } from '../lib/api';
 import type { FindingRow } from './api.types';
-import { findingPillarScopes } from './findings.repository';
 import { pillarList, pillarMeta } from './pillarMeta';
 import { TOOL_PAGES } from './toolPages';
 import type { PillarKey } from './dashboard/dashboard.types';
@@ -133,8 +132,6 @@ function findingTarget(finding: FindingRow): string {
   return `/${pillar}/${finding.subPillar}`;
 }
 
-const SEVERITY_RANK: Record<FindingRow['severity'], number> = { critical: 0, high: 1, medium: 2, low: 3 };
-
 interface FindingListResponse {
   items: FindingRow[];
   pagination: { total: number };
@@ -156,24 +153,7 @@ export async function searchFindings(query: string, limit = 5): Promise<FindingS
   const needle = query.trim();
   if (!needle) return { results: [], total: 0 };
 
-  // One query per visible pillar when a pillar is hidden (see findingPillarScopes): the server's
-  // total and its page limit would otherwise count the hidden pillar's matches. With nothing hidden
-  // this is the single unscoped query it always was.
-  const responses = await Promise.all(
-    findingPillarScopes().map((scope) =>
-      api.get<FindingListResponse>(`/findings?search=${encodeURIComponent(needle)}&limit=${limit}${scope}`),
-    ),
-  );
-  const response: FindingListResponse = responses.length === 1
-    ? responses[0]
-    : {
-        // Most severe first, then the most items affected — the order the API itself uses.
-        items: responses
-          .flatMap((entry) => entry.items)
-          .sort((a, b) => SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity] || b.affectedCount - a.affectedCount)
-          .slice(0, limit),
-        pagination: { total: responses.reduce((sum, entry) => sum + entry.pagination.total, 0) },
-      };
+  const response = await api.get<FindingListResponse>(`/findings?search=${encodeURIComponent(needle)}&limit=${limit}`);
 
   return {
     total: response.pagination.total,

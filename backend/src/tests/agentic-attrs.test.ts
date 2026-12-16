@@ -51,7 +51,6 @@ function product(overrides: Partial<SnapshotProduct> & { id: string }): Snapshot
     options: [{ name: 'Title', values: ['Default Title'] }],
     variants: variants(1, () => true),
     variantsTruncated: false,
-    sellingPlanGroupCount: 0,
     metafields: [],
     metafieldsAvailable: true,
     seoTitle: null,

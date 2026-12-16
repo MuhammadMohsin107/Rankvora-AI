@@ -1,7 +1,6 @@
-import { hiddenPillarKeys } from '../../config/modules';
 import { api } from '../../lib/api';
 
-/** Downloads the latest audit as a CSV, without the pillars this customer cannot see. */
+/** Downloads the latest audit as a CSV. */
 export async function downloadDashboardReport(): Promise<void> {
   await downloadReportCsv();
 }
@@ -11,8 +10,6 @@ export async function downloadReportCsv({ auditId, previousId }: { auditId?: num
   const params = new URLSearchParams();
   if (auditId !== undefined) params.set('auditId', String(auditId));
   if (previousId !== undefined) params.set('previousId', String(previousId));
-  const hidden = hiddenPillarKeys();
-  if (hidden.length > 0) params.set('exclude', hidden.join(','));
   const query = params.size > 0 ? `?${params.toString()}` : '';
   const { blob, filename } = await api.download(`/reports/export${query}`, 'rankvora-ai-report.csv');
   saveFile(blob, filename);

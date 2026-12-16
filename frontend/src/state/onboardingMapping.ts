@@ -31,7 +31,7 @@ export function industryLabel(value: string, accepted?: readonly string[]): stri
 }
 
 /** The server's pillar keys (PILLAR_KEYS). */
-export const PILLARS = ['seo', 'speed', 'content', 'cro', 'ai-discovery'] as const;
+export const PILLARS = ['seo', 'speed', 'content', 'ai-discovery'] as const;
 
 /** What the demo's "improve first" choices mean, as pillars. A pillar key maps to itself. */
 const IMPROVE_TO_PILLAR: Record<string, (typeof PILLARS)[number]> = {

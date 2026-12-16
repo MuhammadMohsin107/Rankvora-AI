@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { notificationTarget, safeAppPath, visibleMessage } from './notifications.repository';
+import { notificationTarget, safeAppPath } from './notifications.repository';
 
 describe('where a notification leads', () => {
   // Every shape the backend writes (NOTIFICATION_LINKS in notification.service.ts).
@@ -18,7 +18,7 @@ describe('where a notification leads', () => {
     },
   );
 
-  it('falls back when the app has no such page, including a hidden pillar’s', () => {
+  it('falls back when the app has no such page, including a removed pillar’s', () => {
     expect(notificationTarget({ type: 'score_change', link: '/cro' })).toBe('/reports');
     expect(notificationTarget({ type: 'analysis_complete', link: '/settings' })).toBe('/reports');
     expect(notificationTarget({ type: 'critical_issue', link: '/notifications' })).toBe('/');
@@ -28,13 +28,5 @@ describe('where a notification leads', () => {
 
   it('has nowhere to send a kind it does not know and that carries no link', () => {
     expect(notificationTarget({ type: 'product_update', link: null })).toBeNull();
-  });
-});
-
-describe('visibleMessage', () => {
-  it('leaves out the sentence about a hidden pillar and nothing else', () => {
-    expect(visibleMessage('2 audits ran this week. CRO moved the most, from 40 to 52. 3 issues are open.'))
-      .toBe('2 audits ran this week. 3 issues are open.');
-    expect(visibleMessage('SEO moved the most, from 40 to 52.')).toBe('SEO moved the most, from 40 to 52.');
   });
 });

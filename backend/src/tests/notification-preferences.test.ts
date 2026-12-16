@@ -135,7 +135,7 @@ describe('the notification list', () => {
     const rows: Array<[string, string, string | null, boolean]> = [
       ['analysis_complete', 'Store analysis finished', '/reports?audit=1', false],
       ['analysis_failed', 'Store analysis could not finish', '/reports', true],
-      ['score_change', 'SEO improved by 8 points', '/seo', true],
+      ['score_change', 'SEO improved by 8 points', '/seo', false],
       ['score_change', 'CRO dropped by 9 points', '/cro', false],
       ['integration_alert', 'Shopify store connected', '/integrations', true],
       ['weekly_summary', 'Weekly summary: score steady at 5', null, false],
@@ -150,24 +150,24 @@ describe('the notification list', () => {
     const { user, store } = await seeded();
 
     const all = await listNotifications(user.id, { limit: 50 }, store.id);
-    assert.deepEqual([all.items.length, all.total, all.matching, all.unreadCount], [6, 6, 6, 3]);
+    assert.deepEqual([all.items.length, all.total, all.matching, all.unreadCount], [5, 5, 5, 3]);
 
     const analyses = await listNotifications(user.id, { limit: 50, category: 'analysis' }, store.id);
     assert.deepEqual(analyses.items.map((item) => item.type).sort(), ['analysis_complete', 'analysis_failed']);
-    assert.deepEqual([analyses.total, analyses.matching, analyses.unreadCount], [6, 2, 3]);
+    assert.deepEqual([analyses.total, analyses.matching, analyses.unreadCount], [5, 2, 3]);
 
     const unread = await listNotifications(user.id, { limit: 1, unread: 'true' }, store.id);
     assert.deepEqual([unread.items.length, unread.matching], [1, 3]);
     assert.equal(unread.items[0].isRead, false);
 
     const unreadScores = await listNotifications(user.id, { limit: 50, unread: 'true', category: 'score' }, store.id);
-    assert.deepEqual(unreadScores.items.map((item) => item.link), ['/cro']);
+    assert.deepEqual(unreadScores.items.map((item) => item.link), ['/seo']);
   });
 
-  it('leaves out score changes of a hidden pillar, from the list and the badge', async () => {
+  it('leaves out score changes of the removed module, from the list and the badge', async () => {
     const { user, store } = await seeded();
-    const list = await listNotifications(user.id, { limit: 50, exclude: 'cro' }, store.id);
-    assert.deepEqual([list.items.length, list.total, list.unreadCount], [5, 5, 2]);
+    const list = await listNotifications(user.id, { limit: 50 }, store.id);
+    assert.deepEqual([list.items.length, list.total, list.unreadCount], [5, 5, 3]);
     assert.ok(list.items.every((item) => item.link !== '/cro'));
   });
 

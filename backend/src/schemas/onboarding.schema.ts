@@ -45,12 +45,11 @@ export const PRIMARY_GOALS = [
   'Grow organic traffic',
   'Rank for specific keywords',
   'Fix technical SEO issues',
-  'Improve conversion rate',
   'Get found by AI assistants',
 ] as const;
 
 /** Must match the pillar route slugs — these order the dashboard and rank findings. */
-export const PILLAR_KEYS = ['seo', 'speed', 'content', 'cro', 'ai-discovery'] as const;
+export const PILLAR_KEYS = ['seo', 'speed', 'content', 'ai-discovery'] as const;
 
 /**
  * The write gate. Stored as a slug rather than a label because it is read by code, not only

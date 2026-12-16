@@ -2,7 +2,7 @@
 
 Store optimization for Shopify merchants. A merchant installs Rankvora AI from the Shopify App Store
 and opens it from Apps in their Shopify admin; Rankvora AI audits the store across SEO, Content, Speed,
-CRO and AI Discovery, scores each area, lists what to fix (the Fix Center), tracks changes over time
+and AI Discovery, scores each area, lists what to fix (the Fix Center), tracks changes over time
 (Reports, notifications, a weekly summary) and can re-run the analysis on a schedule.
 
 - **A public app, embedded in the Shopify admin.** It runs in an iframe inside the admin, and Shopify

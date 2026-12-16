@@ -1,6 +1,6 @@
 import type { StoreSnapshot } from './store-data/types.js';
 
-export type PillarKey = 'seo' | 'content' | 'speed' | 'cro' | 'ai-discovery';
+export type PillarKey = 'seo' | 'content' | 'speed' | 'ai-discovery';
 
 export type Severity = 'critical' | 'high' | 'medium' | 'low';
 

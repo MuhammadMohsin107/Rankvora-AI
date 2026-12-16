@@ -27,7 +27,7 @@ export interface GqlSeo {
 }
 
 /**
- * Variants read per product for the CRO and AI Discovery checks (identifiers, price, availability).
+ * Variants read per product for the AI Discovery checks (identifiers, price, availability).
  *
  * Bounded for two reasons. Cost: the products page already requests 250 products with 20 media and
  * 25 metafields each, and every nested connection multiplies the calculated query cost — verified
@@ -89,7 +89,6 @@ export interface GqlProduct {
   variantsCount: { count: number | null } | null;
   options: GqlProductOption[] | null;
   /** A plain Int on Product, NOT a `Count` object — selecting `{ count }` on it is a schema error. */
-  sellingPlanGroupCount: number | null;
   variants: { nodes: GqlProductVariant[] } | null;
   media: { nodes: GqlMediaImage[] } | null;
   metafields: { nodes: GqlMetafield[] } | null;
@@ -196,7 +195,6 @@ export const PRODUCTS_QUERY = `
         seo { title description }
         variantsCount { count }
         options { name values }
-        sellingPlanGroupCount
         variants(first: ${VARIANT_SAMPLE_LIMIT}) {
           nodes { id sku barcode price availableForSale }
         }

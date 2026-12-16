@@ -1,7 +1,8 @@
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, notInArray } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { auditScores, audits } from '../db/schema.js';
 import { ApiError } from '../middleware/error.js';
+import { REMOVED_PILLARS } from '../lib/removed-pillars.js';
 import { getCurrentStoreId } from './store.service.js';
 import { listPriorityFindings } from './finding.service.js';
 import { assertAuditOfConnectedShop, auditedShopOf, isMeasuredAudit } from './audit.service.js';
@@ -43,7 +44,7 @@ export async function getDashboardSummary(userId: number, storeId?: number) {
     .slice(1)
     .find((audit) => isMeasuredAudit(audit) && (latestShop === null || auditedShopOf(audit) === latestShop)) ?? null;
 
-  const scores = await db.select().from(auditScores).where(eq(auditScores.auditId, latest.id));
+  const scores = await db.select().from(auditScores).where(and(eq(auditScores.auditId, latest.id), notInArray(auditScores.pillar, REMOVED_PILLARS)));
   const priorityFindings = await listPriorityFindings(userId, resolvedStoreId);
   return { latest, previous, scores, priorityFindings };
 }

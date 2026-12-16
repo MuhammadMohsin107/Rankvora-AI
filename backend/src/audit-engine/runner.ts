@@ -27,7 +27,7 @@ export interface RunnerDeps {
   refreshPageSpeed?: (storeId: number) => PageSpeedRefresh;
 }
 
-const PILLAR_ORDER: PillarKey[] = ['seo', 'content', 'speed', 'cro', 'ai-discovery'];
+const PILLAR_ORDER: PillarKey[] = ['seo', 'content', 'speed', 'ai-discovery'];
 
 /**
  * One audit event: "[scorelo-audit] audit.completed {"jobId":12,"storeId":3,…}". Never includes

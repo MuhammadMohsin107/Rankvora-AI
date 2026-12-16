@@ -5,7 +5,6 @@
 // even after scores/findings move to the database (see schema.ts's own
 // "deliberately excluded: UI-only, derived, or placeholder" note).
 
-import { isPillarVisible } from '../config/modules';
 import type { PillarKey, ScoreStatus, SubPillar } from './dashboard/dashboard.types';
 
 export interface PillarMeta {
@@ -91,26 +90,6 @@ export const pillarMeta: Record<PillarKey, PillarMeta> = {
       { id: 'theme-weight', label: 'Theme weight / fonts / lazy-load' },
     ],
   },
-  cro: {
-    key: 'cro',
-    label: 'CRO',
-    icon: 'target',
-    color: 'var(--c-pillar-cro)',
-    tint: 'var(--c-pillar-cro-tint)',
-    subPillars: [
-      { id: 'clarity', label: 'Clarity / behavior readiness' },
-      { id: 'cart-recovery', label: 'Cart recovery' },
-      { id: 'trust', label: 'Trust & social proof' },
-      { id: 'returns', label: 'Returns flow' },
-      { id: 'tracking', label: 'Order tracking' },
-      { id: 'cod', label: 'COD checkout quality' },
-      { id: 'options', label: 'Product options / add-ons' },
-      { id: 'subscription', label: 'Subscription opportunity' },
-      { id: 'wishlist', label: 'Wishlist' },
-      { id: 'locator', label: 'Store locator' },
-      { id: 'mobile-ux', label: 'Mobile UX' },
-    ],
-  },
   'ai-discovery': {
     key: 'ai-discovery',
     label: 'AI Discovery',
@@ -129,23 +108,14 @@ export const pillarMeta: Record<PillarKey, PillarMeta> = {
   },
 };
 
-/** Every pillar the app knows, in canonical order. Hidden pillars are in it; see `pillarOrder`. */
-const ALL_PILLARS: PillarKey[] = ['seo', 'content', 'speed', 'cro', 'ai-discovery'];
+/** Canonical display order of the pillars — sidebar nav, dashboard rows, report tables, search. */
+export const pillarOrder: PillarKey[] = ['seo', 'content', 'speed', 'ai-discovery'];
 
 /**
- * Canonical display order of the pillars the customer can SEE — sidebar nav, dashboard rows, report
- * tables, search. A pillar switched off in config/modules.ts is not in it, which is what keeps a
- * hidden pillar out of every one of those lists at once; `pillarMeta` above still describes it, so
- * switching it back on needs nothing else.
- */
-export const pillarOrder: PillarKey[] = ALL_PILLARS.filter(isPillarVisible);
-
-/**
- * Route for each visible pillar dashboard. Derived from pillarOrder so it cannot fall out of step
+ * Route for each pillar dashboard. Derived from pillarOrder so it cannot fall out of step
  * with the pillars themselves — the same map was previously written out by hand in BOTH
  * components/Sidebar.tsx and components/dashboard/scoreTone.ts, where a future route rename
  * updated in one place and not the other would have silently broken the other's navigation.
- * A hidden pillar has no entry, so nothing can link to its page.
  */
 export const pillarRoutes: Record<PillarKey, string> = Object.fromEntries(
   pillarOrder.map((key) => [key, `/${key}`]),

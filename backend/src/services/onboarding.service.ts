@@ -3,6 +3,7 @@ import { db } from '../db/client.js';
 import { describeError } from '../lib/logger.js';
 import { onboardingState, shopifyConnections, stores, users } from '../db/schema.js';
 import { ApiError } from '../middleware/error.js';
+import { REMOVED_PILLARS } from '../lib/removed-pillars.js';
 import { getCurrentStoreId } from './store.service.js';
 import { applyShopifyFacts, factsFromShop } from './store-profile.service.js';
 import { hasStoreDataSource, resolveShopifyClient, StoreDataError } from '../audit-engine/store-data/index.js';
@@ -267,7 +268,7 @@ export function toAnswers(row: StateRow): OnboardingAnswers {
     brandedTerms: stringArray(row.brandedTerms),
     competitorDomains: stringArray(row.competitorDomains),
     primaryGoal: row.primaryGoal,
-    priorityPillars: stringArray(row.priorityPillars),
+    priorityPillars: stringArray(row.priorityPillars).filter((pillar) => !REMOVED_PILLARS.includes(pillar)),
     automationConsent: row.automationConsent,
     alertFrequency: row.alertFrequency,
   };

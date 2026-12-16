@@ -21,7 +21,7 @@ function product(id: string, handle: string, title: string, extra: Partial<Snaps
     bodyHtml: '', productType: '', vendor: '', tags: [],
     status: 'active', publishedAt: '2026-01-01T00:00:00Z', updatedAt: null,
     images: [], variantCount: 1, options: [], variants: [], variantsTruncated: false,
-    sellingPlanGroupCount: 0, metafields: [], metafieldsAvailable: false, seoTitle: null, seoDescription: null,
+    metafields: [], metafieldsAvailable: false, seoTitle: null, seoDescription: null,
     ...extra,
   };
 }

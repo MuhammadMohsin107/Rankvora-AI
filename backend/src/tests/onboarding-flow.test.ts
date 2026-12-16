@@ -332,7 +332,7 @@ describe('reading the stored setup preferences', () => {
 
 describe('the merchant’s order of pillars', () => {
   it('puts their choices first, in their order, then the rest in the product’s own order', () => {
-    assert.deepEqual(orderedPillars(['ai-discovery', 'seo'], PILLAR_KEYS), ['ai-discovery', 'seo', 'speed', 'content', 'cro']);
+    assert.deepEqual(orderedPillars(['ai-discovery', 'seo'], PILLAR_KEYS), ['ai-discovery', 'seo', 'speed', 'content']);
   });
 
   it('changes nothing for a store that chose none', () => {
@@ -342,7 +342,7 @@ describe('the merchant’s order of pillars', () => {
   });
 
   it('ignores a pillar the product does not know and a repeat', () => {
-    assert.deepEqual(orderedPillars(['bogus', 'speed', 'speed'], PILLAR_KEYS), ['speed', 'seo', 'content', 'cro', 'ai-discovery']);
+    assert.deepEqual(orderedPillars(['bogus', 'speed', 'speed'], PILLAR_KEYS), ['speed', 'seo', 'content', 'ai-discovery']);
   });
 
   it('never drops a pillar — priority changes order, not coverage', () => {

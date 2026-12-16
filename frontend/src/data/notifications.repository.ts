@@ -1,6 +1,5 @@
-import { hiddenPillarKeys } from '../config/modules';
 import { api } from '../lib/api';
-import { pillarMeta, pillarOrder } from './pillarMeta';
+import { pillarOrder } from './pillarMeta';
 
 // ─── Notifications ───────────────────────────────────────────────────
 // The in-app notices of /api/notifications, and where each one leads. Nothing is emailed.
@@ -35,8 +34,6 @@ export function fetchNotifications(options: { limit: number; category?: Notifica
   const query = new URLSearchParams({ limit: String(options.limit) });
   if (options.category) query.set('category', options.category);
   if (options.unread) query.set('unread', 'true');
-  const hidden = hiddenPillarKeys();
-  if (hidden.length > 0) query.set('exclude', hidden.join(','));
   return api.get<NotificationPage>(`/notifications?${query.toString()}`);
 }
 
@@ -74,7 +71,7 @@ export function safeAppPath(link: string | null | undefined): string | null {
   return /[\u0000- \u007f]/.test(link) ? null : link;
 }
 
-/** The app's routes a notice may open (App.tsx). A hidden pillar has no pages, so it is not here. */
+/** The app's routes a notice may open (App.tsx). */
 const PAGES = new Set<string>([
   '', 'integrations', 'fix-center', 'ai-visibility', 'content-studio', 'research', 'publishing', 'reports',
   'products', 'collections', 'blog-articles', ...pillarOrder,
@@ -102,15 +99,4 @@ export function notificationTarget(notification: Pick<NotificationRow, 'type' | 
     if (exists) return path;
   }
   return PAGE_FOR_TYPE[notification.type] ?? null;
-}
-
-/**
- * The weekly summary names the pillar that moved most, which may be one this customer is not shown
- * (config/modules.ts). That sentence is left out.
- */
-export function visibleMessage(message: string): string {
-  return hiddenPillarKeys().reduce(
-    (text, key) => text.replace(new RegExp(` ?${pillarMeta[key].label} moved the most, from \\d+ to \\d+\\.`, 'g'), ''),
-    message,
-  );
 }

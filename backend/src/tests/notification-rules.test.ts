@@ -72,8 +72,8 @@ describe('largestPillarMove', () => {
   const row = (pillar: string, score: number, status = 'ok') => ({ pillar, score, details: { status } });
 
   it('reports the biggest move past the threshold, in either direction', () => {
-    const move = largestPillarMove([row('seo', 70), row('cro', 40)], [row('seo', 62), row('cro', 55)], 5);
-    assert.deepEqual(move, { pillar: 'cro', from: 55, to: 40, delta: -15 });
+    const move = largestPillarMove([row('seo', 70), row('speed', 40)], [row('seo', 62), row('speed', 55)], 5);
+    assert.deepEqual(move, { pillar: 'speed', from: 55, to: 40, delta: -15 });
   });
 
   it('ignores moves at or under the threshold', () => {

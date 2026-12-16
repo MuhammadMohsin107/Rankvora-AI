@@ -113,7 +113,7 @@ function videoPresence(media: Array<GqlMediaImage | null> | null | undefined): b
 }
 
 /** Option placeholders are preserved verbatim — `Title`/`Default Title` is the signal that a
- * product has no real options, and collapsing it here would hide it from the CRO check. */
+ * product has no real options, and collapsing it here would hide it from the checks. */
 function normalizeOptions(raw: GqlProductOption[] | null | undefined): SnapshotProductOption[] {
   if (!Array.isArray(raw)) return [];
   return raw.map((option) => ({
@@ -590,7 +590,6 @@ export class ShopifyStoreDataProvider implements StoreDataProvider {
         variantsTruncated: variantCount > variants.length,
         // null when Shopify did not report it. Defaulting to 0 read "unknown" as "not enrolled",
         // and a store whose counts all went missing would be told it has no subscription programme.
-        sellingPlanGroupCount: num(product.sellingPlanGroupCount),
         metafields: normalizeMetafields(product.metafields?.nodes),
         metafieldsAvailable,
         seoTitle: nullableStr(product.seo?.title),

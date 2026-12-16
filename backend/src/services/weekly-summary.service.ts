@@ -1,10 +1,11 @@
-import { and, count, desc, eq, gte, inArray, isNull, lt, sql } from 'drizzle-orm';
+import { and, count, desc, eq, gte, inArray, isNull, lt, notInArray, sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { insertReturning } from '../db/returning.js';
 import { audits, findings, notifications, stores, users } from '../db/schema.js';
 import { env } from '../config/env.js';
 import { hasStoreDataSource } from '../audit-engine/store-data/index.js';
 import { pillarLabel } from '../lib/report-labels.js';
+import { REMOVED_PILLARS } from '../lib/removed-pillars.js';
 import { describeError } from '../lib/logger.js';
 import { auditedShopOf, auditsOfShop, connectedShopOf, engineAuditsOf, isMeasuredAudit } from './audit.service.js';
 import { NOTIFICATION_LINKS, largestPillarMove, pillarScores, safeNotificationLink, type PillarMove } from './notification.service.js';
@@ -234,6 +235,7 @@ export async function collectWeeklySummaryInput(storeId: number, timeZone: strin
   const openFindings = and(
     eq(findings.auditId, latest.id),
     inArray(findings.status, OPEN_STATUSES),
+    notInArray(findings.pillar, REMOVED_PILLARS),
     sql`COALESCE(json_extract(${findings.details}, '$.notChecked'), 0) != 1`,
   );
 

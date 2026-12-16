@@ -58,7 +58,7 @@ function product(id: string, overrides: Partial<SnapshotProduct> = {}): Snapshot
   return {
     id, title: `Product ${id}`, handle: `p-${id}`, url: `${ORIGIN}/products/p-${id}`, bodyHtml: '', productType: '', vendor: '', tags: [],
     status: 'active', publishedAt: null, updatedAt: null, images: [], variantCount: 1, options: [], variants: [], variantsTruncated: false,
-    sellingPlanGroupCount: null, metafields: [], metafieldsAvailable: true, seoTitle: null, seoDescription: null,
+    metafields: [], metafieldsAvailable: true, seoTitle: null, seoDescription: null,
     ...overrides,
   };
 }

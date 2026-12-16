@@ -45,16 +45,8 @@ export function affectedFor(id: string, c: Catalog): string[] {
     case 'toxic-links': return ['deal-aggregator.test', 'free-links-4u.test', 'seo-directory-hub.test', 'cheap-furniture-links.test'];
     case 'anchor-generic': return Array.from({ length: 38 }, (_, i) => `generic-anchor-${i + 1}`);
     case 'filter-urls-indexable': return collections.filter((_, i) => i % 3 !== 2).map((x) => x.id);
-    case 'no-reviews': return active.filter((_, i) => i % 5 < 2).map((p) => p.id);
-    case 'review-markup-missing': return active.filter((_, i) => i % 5 === 3).map((p) => p.id).slice(0, 30);
-    case 'policy-incomplete': return ['pg-returns', 'pg-shipping'];
-    case 'trust-pages': return ['pg-about', 'pg-contact'];
-    case 'oos-no-path': return active.filter((p) => p.inventory === 0).map((p) => p.id).concat(active.filter((_, i) => i % 34 === 21).map((p) => p.id));
-    case 'discontinued-404': return ['/products/hudson-oak-table-72', '/products/mercer-loveseat-v1', '/products/cove-lamp-2019', '/products/ridge-shelf-narrow', '/products/harbor-throw-xl'];
     case 'inp-slow': return ['tpl-product'];
     case 'cls-high': return [];
-    case 'tap-targets': return ['tpl-collection', 'tpl-product'];
-    case 'small-text': return ['tpl-product'];
     case 'questions-unanswered': if (c.qa) return c.qa.filter((q) => !q.answer.trim()).map((q) => q.question);
       return ['Does Northline Home deliver to Canada?', 'What ceramic table lamp works with a dimmer?', 'Which walnut bookshelf is sturdiest for heavy books?'];
     case 'faq-no-markup': return ['pg-faq', 'pg-care', 'pg-shipping'];

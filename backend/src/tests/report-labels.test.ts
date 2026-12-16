@@ -23,7 +23,7 @@ describe('report labels', () => {
 
 describe('report ordering', () => {
   it('orders pillars the way the app presents them', () => {
-    const shuffled = ['cro', 'seo', 'ai-discovery', 'content', 'speed'];
+    const shuffled = ['seo', 'ai-discovery', 'content', 'speed'];
     assert.deepEqual([...shuffled].sort((a, b) => pillarRank(a) - pillarRank(b)), PILLAR_ORDER);
   });
 

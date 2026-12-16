@@ -4,6 +4,7 @@ import { chunkForD1 } from '../db/limits.js';
 import { insertReturning, updateReturning } from '../db/returning.js';
 import { auditScores, audits, findings, notifications, stores, users } from '../db/schema.js';
 import { ApiError } from '../middleware/error.js';
+import { REMOVED_PILLARS } from '../lib/removed-pillars.js';
 import { PILLAR_ORDER, pillarLabel } from '../lib/report-labels.js';
 import { describeError } from '../lib/logger.js';
 import { notificationsOfConnectedShop } from './shop-scope.js';
@@ -295,7 +296,7 @@ export async function pillarScores(auditId: number): Promise<PillarScoreRow[]> {
   return db
     .select({ pillar: auditScores.pillar, score: auditScores.score, details: auditScores.details })
     .from(auditScores)
-    .where(and(eq(auditScores.auditId, auditId), isNull(auditScores.subPillar)));
+    .where(and(eq(auditScores.auditId, auditId), isNull(auditScores.subPillar), notInArray(auditScores.pillar, REMOVED_PILLARS)));
 }
 
 /**
@@ -687,15 +688,17 @@ const CATEGORY_TYPES: Record<NotificationCategory, NotificationType[]> = {
 };
 
 /**
- * Leaves out score changes of a pillar the app does not show this customer: their wording names the
- * pillar and their link opens a page that does not exist for them. A score notice's link IS the
- * pillar's route (NOTIFICATION_LINKS.pillar).
+ * Leaves out score changes of the removed module: their link opens a page that no longer exists. A
+ * score notice's link IS the pillar's route (NOTIFICATION_LINKS.pillar).
  */
-function notAboutHidden(exclude: string | undefined) {
-  const named = new Set((exclude ?? '').split(',').map((entry) => entry.trim()));
-  const links = PILLAR_ORDER.filter((pillar) => named.has(pillar)).map((pillar) => `/${pillar}`);
-  if (links.length === 0) return undefined;
+function notAboutRemoved() {
+  const links = REMOVED_PILLARS.map((pillar) => `/${pillar}`);
   return or(ne(notifications.type, 'score_change'), isNull(notifications.link), notInArray(notifications.link, links));
+}
+
+/** A weekly summary written before the removal may name it as the area that moved most. */
+function withoutRemoved<T extends { message: string }>(notice: T): T {
+  return { ...notice, message: notice.message.replace(/ ?CRO moved the most, from \d+ to \d+\./g, '') };
 }
 
 /**
@@ -726,11 +729,11 @@ async function collapseLiveNotices(storeId: number, types: NotificationType[]): 
 
 export async function listNotifications(
   userId: number,
-  query: Pick<NotificationListQuery, 'limit' | 'category' | 'unread' | 'exclude'>,
+  query: Pick<NotificationListQuery, 'limit' | 'category' | 'unread'>,
   storeId?: number,
 ): Promise<NotificationList> {
   const resolvedStoreId = await getCurrentStoreId(userId, storeId);
-  const forStore = and(eq(notifications.storeId, resolvedStoreId), notificationsOfConnectedShop(resolvedStoreId), notAboutHidden(query.exclude));
+  const forStore = and(eq(notifications.storeId, resolvedStoreId), notificationsOfConnectedShop(resolvedStoreId), notAboutRemoved());
   const filtered = Boolean(query.category) || query.unread === 'true';
   const matches = and(
     forStore,
@@ -748,7 +751,7 @@ export async function listNotifications(
       filtered ? db.select({ value: count() }).from(notifications).where(matches) : Promise.resolve([undefined]),
     ]);
     const total = all?.value ?? 0;
-    return { items, unreadCount: unread?.value ?? 0, total, matching: filtered ? matching?.value ?? 0 : total };
+    return { items: items.map(withoutRemoved), unreadCount: unread?.value ?? 0, total, matching: filtered ? matching?.value ?? 0 : total };
   };
 
   const page = await readPage();

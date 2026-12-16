@@ -1,4 +1,3 @@
-import { isCheckVisible, isPillarVisible } from '../config/modules';
 import type { PillarKey } from './dashboard/dashboard.types';
 
 /**
@@ -82,7 +81,7 @@ export const subPillarOfCheck = (key: string): string => key.slice(key.indexOf('
 
 const SEO_PAIR = ['seo/title-tags', 'seo/meta-descriptions'];
 
-const KIND_CONFIGS: Record<CatalogKind, CatalogKindConfig> = {
+export const CATALOG_KINDS: Record<CatalogKind, CatalogKindConfig> = {
   product: {
     kind: 'product',
     rowPrefix: 'product',
@@ -93,8 +92,6 @@ const KIND_CONFIGS: Record<CatalogKind, CatalogKindConfig> = {
       { pillar: 'content', subPillar: 'product-descriptions' },
       { pillar: 'content', subPillar: 'dup-templated' },
       { pillar: 'content', subPillar: 'media-richness' },
-      { pillar: 'cro', subPillar: 'options' },
-      { pillar: 'cro', subPillar: 'subscription' },
       { pillar: 'ai-discovery', subPillar: 'agentic-attrs' },
       { pillar: 'ai-discovery', subPillar: 'feed' },
       { pillar: 'ai-discovery', subPillar: 'answerable-qa' },
@@ -117,7 +114,6 @@ const KIND_CONFIGS: Record<CatalogKind, CatalogKindConfig> = {
       { id: 'seo', title: 'Search engine listing', checks: SEO_PAIR },
       { id: 'media', title: 'Media', checks: ['seo/image-alt-text', 'content/media-richness'] },
       { id: 'organization', title: 'Product organization', checks: [] },
-      { id: 'offer', title: 'Options & offers', checks: ['cro/options', 'cro/subscription'] },
       { id: 'ai', title: 'AI visibility', checks: ['ai-discovery/agentic-attrs', 'ai-discovery/feed', 'ai-discovery/answerable-qa'] },
     ],
     fieldChecks: ['content/product-descriptions'],
@@ -176,28 +172,6 @@ const KIND_CONFIGS: Record<CatalogKind, CatalogKindConfig> = {
     ],
     fieldChecks: [],
   },
-};
-
-/**
- * A kind's config as the customer may see it: the checks of a pillar switched off in
- * config/modules.ts are not read, and a section that held only such checks is not shown. The
- * listing above is untouched, so switching the pillar back on restores them with no other change.
- */
-function visibleOnly(config: CatalogKindConfig): CatalogKindConfig {
-  return {
-    ...config,
-    checks: config.checks.filter(({ pillar }) => isPillarVisible(pillar)),
-    sections: config.sections
-      .map((section) => ({ ...section, checks: section.checks.filter(isCheckVisible) }))
-      .filter((section, index) => section.checks.length > 0 || config.sections[index].checks.length === 0),
-    fieldChecks: config.fieldChecks.filter(isCheckVisible),
-  };
-}
-
-export const CATALOG_KINDS: Record<CatalogKind, CatalogKindConfig> = {
-  product: visibleOnly(KIND_CONFIGS.product),
-  collection: visibleOnly(KIND_CONFIGS.collection),
-  article: visibleOnly(KIND_CONFIGS.article),
 };
 
 export const CATALOG_KIND_LIST: CatalogKindConfig[] = [CATALOG_KINDS.product, CATALOG_KINDS.collection, CATALOG_KINDS.article];

@@ -1,8 +1,6 @@
 import { api } from '../lib/api';
-import { hiddenPillarKeys, isPillarVisible, visiblePillarRows } from '../config/modules';
 import type { FindingRow } from './api.types';
 import type { PillarKey } from './dashboard/dashboard.types';
-import { pillarList } from './pillarMeta';
 
 interface FindingsPage {
   items: FindingRow[];
@@ -23,10 +21,6 @@ const MAX_PAGES = 50;
  * first hundred on a large store.
  */
 export async function fetchFindingRows(filter: { pillar?: PillarKey } = {}): Promise<FindingRow[]> {
-  // A pillar switched off in config/modules.ts has no findings for the customer: asking for it by
-  // name returns nothing, and the unscoped set below has its rows dropped. Every reader of findings
-  // — the dashboard, the catalog's "moves" — comes through here.
-  if (filter.pillar && !isPillarVisible(filter.pillar)) return [];
   const scope = filter.pillar ? `pillar=${encodeURIComponent(filter.pillar)}&` : '';
   const first = await api.get<FindingsPage>(`/findings?${scope}limit=${PAGE_SIZE}&page=1`);
   const rows = [...first.items];
@@ -38,20 +32,7 @@ export async function fetchFindingRows(filter: { pillar?: PillarKey } = {}): Pro
     rows.push(...next.items);
   }
 
-  return visiblePillarRows(rows);
-}
-
-/**
- * The finding queries to make so that a hidden pillar is never counted or listed.
- *
- * Counts and capped searches cannot be filtered after the fact — the server's total and its page
- * limit include the hidden pillar's rows — so they are asked per visible pillar instead and added
- * up. With nothing hidden this is one unscoped query, exactly as before. Returned as the `pillar=`
- * parameters to add to the query string ('' means unscoped).
- */
-export function findingPillarScopes(): string[] {
-  if (hiddenPillarKeys().length === 0) return [''];
-  return pillarList.map((pillar) => `&pillar=${encodeURIComponent(pillar.key)}`);
+  return rows;
 }
 
 /**

@@ -130,7 +130,7 @@ describe('the list of analyses', () => {
     // A seeded fixture is never a result to show.
     await insertReturning(audits, { storeId: store.id, overallScore: 5, runAt: day(5), source: 'seed' });
 
-    const list = await getReportAudits(user.id, { limit: 50, exclude: 'cro' }, store.id);
+    const list = await getReportAudits(user.id, { limit: 50 }, store.id);
     assert.equal(list.total, 3);
     assert.deepEqual(
       list.items.map((item) => [item.id, item.overallScore, item.issues, item.critical]),
@@ -155,7 +155,7 @@ describe('the list of analyses', () => {
     const run = await audit(theirs.store.id, theirs.shop, 1, 50);
 
     assert.equal((await getReportAudits(mine.user.id, { limit: 50 }, mine.store.id)).total, 0);
-    await assert.rejects(getReportAudit(mine.user.id, run.id, {}, mine.store.id), refusedWith('REPORT_NOT_FOUND'));
+    await assert.rejects(getReportAudit(mine.user.id, run.id, mine.store.id), refusedWith('REPORT_NOT_FOUND'));
     await assert.rejects(getReportComparison(mine.user.id, { currentId: run.id }, mine.store.id), refusedWith('REPORT_NOT_FOUND'));
     await assert.rejects(getReportAudits(mine.user.id, { limit: 50 }, theirs.store.id), refusedWith('STORE_NOT_FOUND'));
   });
@@ -176,7 +176,7 @@ describe('one past analysis', () => {
     await issue(run.id, 'Note', { details: { notChecked: true } });
     await issue(run.id, 'Hidden', { pillar: 'cro', subPillar: 'trust' });
 
-    const report = await getReportAudit(user.id, run.id, { exclude: 'cro' }, store.id);
+    const report = await getReportAudit(user.id, run.id, store.id);
     assert.equal(report.overallScore, 55);
     assert.equal(report.previous?.id, before.id);
     assert.deepEqual(report.pillars.map((pillar) => [pillar.pillar, pillar.score]), [['seo', 55], ['speed', null]]);
@@ -274,7 +274,7 @@ describe('comparing two analyses', () => {
     await assert.rejects(getReportComparison(user.id, { currentId: b.id, previousId: a.id }, store.id), refusedWith('DIFFERENT_STORES'));
     // Each is still readable: with no live connection the history is the store's own.
     assert.equal((await getReportAudits(user.id, { limit: 50 }, store.id)).total, 2);
-    assert.equal((await getReportAudit(user.id, a.id, {}, store.id)).overallScore, 50);
+    assert.equal((await getReportAudit(user.id, a.id, store.id)).overallScore, 50);
   });
 });
 
@@ -306,7 +306,7 @@ describe('GET /api/reports over HTTP', () => {
       assert.equal((await realFetch(`${base}/audits`)).status, 401);
       assert.equal((await realFetch(`${base}/audits/${newer.id}`)).status, 401);
 
-      const list = await (await realFetch(`${base}/audits?exclude=cro`, { headers })).json() as { data: { items: Array<{ id: number }> } };
+      const list = await (await realFetch(`${base}/audits`, { headers })).json() as { data: { items: Array<{ id: number }> } };
       assert.deepEqual(list.data.items.map((item) => item.id), [newer.id, older.id]);
 
       const one = await realFetch(`${base}/audits/${older.id}`, { headers });
@@ -317,7 +317,7 @@ describe('GET /api/reports over HTTP', () => {
       const compared = await (await realFetch(`${base}/comparison?currentId=${newer.id}&previousId=${older.id}`, { headers })).json() as { data: { overall: { delta: number } } };
       assert.equal(compared.data.overall.delta, 20);
 
-      const file = await realFetch(`${base}/export?auditId=${newer.id}&previousId=${older.id}&exclude=cro`, { headers });
+      const file = await realFetch(`${base}/export?auditId=${newer.id}&previousId=${older.id}`, { headers });
       assert.equal(file.status, 200);
       assert.match(file.headers.get('Content-Type') ?? '', /text\/csv/);
     } finally {

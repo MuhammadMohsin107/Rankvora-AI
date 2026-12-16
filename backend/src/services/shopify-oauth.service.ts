@@ -20,15 +20,15 @@ import { applyShopifyFacts, factsFromShop } from './store-profile.service.js';
  *
  *   read_products     Product + Collection objects: title, descriptionHtml, seo{title,description},
  *                     media alt text, metafields. Feeds SEO (title tags, meta descriptions, image
- *                     alt text), Content (product/collection descriptions, metafields) and CRO.
+ *                     alt text), Content (product/collection descriptions, metafields).
  *   read_content      Page, Blog and Article objects. Feeds SEO (page titles/meta) and Content
  *                     (blog freshness, media richness). Also implicitly grants
  *                     read_online_store_pages, so that scope is NOT requested separately.
  *   read_themes       Online store theme data. Feeds Speed (theme weight, app bloat).
- *   read_legal_policies  Shop policies (refund, shipping, privacy, terms). Feeds CRO (returns
- *                     flow). `shopPolicies` used to be readable under read_content and now
+ *   read_legal_policies  Shop policies (refund, shipping, privacy, terms). Feeds the agents.md and
+ *                     llms.txt drafts. `shopPolicies` used to be readable under read_content and now
  *                     requires this scope of its own — without it Shopify denies the field
- *                     outright, so the returns check reports "not measured" rather than scoring.
+ *                     outright, so the drafts are written without them.
  *   read_online_store_navigation  `UrlRedirect` records. Feeds SEO (handles & redirects: self
  *                     redirects, chains, loops). Easy to miss because the LEGACY REST `Redirect`
  *                     resource was covered by `content`, which this app already has — but the

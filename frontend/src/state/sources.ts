@@ -27,8 +27,8 @@ const AREA: Record<string, string> = {
   'title-tags': SRC.shopify, 'meta-descriptions': SRC.shopify, 'image-alt': SRC.shopify,
   canonicals: SRC.crawl, headings: SRC.crawl, 'social-previews': SRC.crawl, international: SRC.crawl, 'internal-links': SRC.crawl,
   'handles-redirects': `${SRC.shopify} redirects and ${SRC.crawl}`, 'sitemap-indexability': `${SRC.crawl} and ${SRC.gsc}`, backlinks: SRC.links, 'local-seo': `${SRC.gbp} and public listings`,
-  'product-descriptions': SRC.shopify, 'collection-descriptions': SRC.shopify, metafields: SRC.shopify, 'copy-uniqueness': SRC.shopify, 'blog-freshness': SRC.shopify, 'media-richness': SRC.shopify, availability: SRC.shopify, 'reviews-trust': `${SRC.shopify} review data and ${SRC.crawl}`,
-  'core-web-vitals': `${SRC.psi}: lab test and real-visitor data`, 'image-optimization': SRC.psi, 'theme-weight': SRC.psi, 'app-script-bloat': `${SRC.psi} and your Shopify theme`, 'mobile-usability': 'Rankvora’s mobile test of your storefront',
+  'product-descriptions': SRC.shopify, 'collection-descriptions': SRC.shopify, metafields: SRC.shopify, 'copy-uniqueness': SRC.shopify, 'blog-freshness': SRC.shopify, 'media-richness': SRC.shopify,
+  'core-web-vitals': `${SRC.psi}: lab test and real-visitor data`, 'image-optimization': SRC.psi, 'theme-weight': SRC.psi, 'app-script-bloat': `${SRC.psi} and your Shopify theme`,
   'agents-llms': `${SRC.robots} and AI files`, 'agentic-attributes': SRC.shopify, 'catalog-feed': SRC.shopify, 'answerable-qa': `${SRC.shopify} content and ${SRC.crawl}`,
   'realtime-indexing': `${SRC.indexnow} and ${SRC.gsc}`, indexnow: SRC.indexnow, 'prompt-tracking': SRC.ai, 'brand-mentions': SRC.mentions,
 };

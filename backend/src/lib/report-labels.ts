@@ -14,7 +14,6 @@ const PILLAR_LABELS: Record<string, string> = {
   seo: 'SEO',
   content: 'Content',
   speed: 'Speed',
-  cro: 'CRO',
   'ai-discovery': 'AI Discovery',
 };
 
@@ -39,18 +38,6 @@ const SUB_PILLAR_LABELS: Record<string, string> = {
   'image-weight': 'Image Optimization',
   'app-bloat': 'App & script bloat',
   'theme-weight': 'Theme weight / fonts / lazy-load',
-  // CRO
-  clarity: 'Clarity / behavior readiness',
-  'cart-recovery': 'Cart recovery',
-  trust: 'Trust & social proof',
-  returns: 'Returns flow',
-  tracking: 'Order tracking',
-  cod: 'COD checkout quality',
-  options: 'Product options / add-ons',
-  subscription: 'Subscription opportunity',
-  wishlist: 'Wishlist',
-  locator: 'Store locator',
-  'mobile-ux': 'Mobile UX',
   // AI Discovery
   'agents-md': 'agents.md / llms.txt',
   'agentic-attrs': 'Agentic commerce attributes',
@@ -76,7 +63,7 @@ export function subPillarLabel(subPillar: string): string {
 }
 
 /** Report order: the same top-to-bottom order the app presents the pillars in. */
-export const PILLAR_ORDER = ['seo', 'content', 'speed', 'cro', 'ai-discovery'];
+export const PILLAR_ORDER = ['seo', 'content', 'speed', 'ai-discovery'];
 
 export function pillarRank(pillar: string): number {
   const index = PILLAR_ORDER.indexOf(pillar);

@@ -14,9 +14,6 @@ import { metafieldsCheck } from './checks/content/metafields.js';
 import { dupTemplatedCheck } from './checks/content/dup-templated.js';
 import { blogFreshnessCheck } from './checks/content/blog-freshness.js';
 import { mediaRichnessCheck } from './checks/content/media-richness.js';
-import { returnsCheck } from './checks/cro/returns.js';
-import { optionsCheck } from './checks/cro/options.js';
-import { subscriptionCheck } from './checks/cro/subscription.js';
 import { feedCheck } from './checks/ai-discovery/feed.js';
 import { agenticAttrsCheck } from './checks/ai-discovery/agentic-attrs.js';
 import { agentsMdCheck } from './checks/ai-discovery/agents-md.js';
@@ -26,8 +23,6 @@ import { indexingFreshnessCheck } from './checks/ai-discovery/indexing-freshness
 import { promptTrackingCheck } from './checks/ai-discovery/prompt-tracking.js';
 import { schemaCheck } from './checks/seo/schema.js';
 import { internalLinksCheck } from './checks/seo/internal-links.js';
-import { clarityCheck } from './checks/cro/clarity.js';
-import { codCheck, locatorCheck, mobileUxCheck, trustCheck, wishlistCheck } from './checks/cro/storefront-signals.js';
 
 /**
  * Every audit check the engine will run, in one flat registry.
@@ -61,16 +56,6 @@ export const checkRegistry: AuditCheck[] = [
   themeWeightCheck, // real asset bytes via read_themes
   appBloatCheck, // app embeds + hardcoded layout scripts via read_themes
   cwvCheck, // honestly unavailable until lab tooling + a public storefront exist
-  // ─── CRO ───────────────────────────────────────────────────────────
-  returnsCheck, // real refund policy text via read_content
-  optionsCheck, // real option/variant structure via read_products
-  subscriptionCheck, // real selling-plan enrolment; 'unavailable' when no programme exists
-  clarityCheck, // rendered heading/content structure via the storefront crawl
-  trustCheck, // rendered trust signals via the storefront crawl
-  wishlistCheck, // rendered wishlist evidence via the storefront crawl
-  locatorCheck, // rendered store-locator evidence via the storefront crawl
-  codCheck, // honestly unavailable — checkout payment config is not readable
-  mobileUxCheck, // honestly unavailable until a rendering browser exists
   // ─── AI Discovery ──────────────────────────────────────────────────
   feedCheck, // real variant identifiers, price and availability via read_products
   agenticAttrsCheck, // purchase-action readiness from the same variant data

@@ -162,7 +162,7 @@ export async function fetchDashboardData(): Promise<DashboardData> {
   //
   // This previously did `.filter(Boolean)` on the lookup, which silently DELETED any pillar the
   // engine produced no row for. With checks registered only for SEO and Content, that dropped
-  // Speed, CRO and AI Discovery from the dashboard entirely — they were absent, not zero, so the
+  // Speed and AI Discovery from the dashboard entirely — they were absent, not zero, so the
   // merchant had no way to tell "not measured yet" from "does not exist". Keeping the catalog as
   // the source means a pillar can never disappear, and a future pillar needs no change here.
   const pillars: PillarScore[] = pillarOrder.map((key) => {

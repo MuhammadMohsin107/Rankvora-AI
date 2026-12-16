@@ -50,7 +50,7 @@ describe('NOTIFICATION_LINKS', () => {
       NOTIFICATION_LINKS.criticalIssues,
       NOTIFICATION_LINKS.reports,
       NOTIFICATION_LINKS.report(1),
-      NOTIFICATION_LINKS.pillar('cro'),
+      NOTIFICATION_LINKS.pillar('content'),
     ];
     for (const link of everyLink) {
       assert.equal(safeNotificationLink(link), link, `${link} should survive the link check`);

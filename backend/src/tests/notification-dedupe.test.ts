@@ -15,7 +15,7 @@ import {
 
 const missingDescriptions = { pillar: 'content', subPillar: 'descriptions', title: 'Products with no description' };
 const brokenSitemap = { pillar: 'seo', subPillar: 'sitemap-indexability', title: 'Sitemap is unreachable' };
-const noReturns = { pillar: 'cro', subPillar: 'returns', title: 'No returns policy found' };
+const staleBlog = { pillar: 'content', subPillar: 'blog-freshness', title: 'No recent blog posts' };
 
 describe('criticalFindingKey', () => {
   it('treats the same finding as the same regardless of title case and spacing', () => {
@@ -36,7 +36,7 @@ describe('newCriticalFindings', () => {
   });
 
   it('reports only the critical issues the previous audit did not have', () => {
-    assert.deepEqual(newCriticalFindings([missingDescriptions, noReturns], [missingDescriptions]), [noReturns]);
+    assert.deepEqual(newCriticalFindings([missingDescriptions, staleBlog], [missingDescriptions]), [staleBlog]);
   });
 
   it('treats every critical issue as new on a store with no previous audit', () => {
@@ -44,7 +44,7 @@ describe('newCriticalFindings', () => {
   });
 
   it('counts a finding repeated within one audit once', () => {
-    assert.equal(newCriticalFindings([noReturns, { ...noReturns }], []).length, 1);
+    assert.equal(newCriticalFindings([staleBlog, { ...staleBlog }], []).length, 1);
   });
 });
 

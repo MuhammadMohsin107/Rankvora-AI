@@ -123,10 +123,7 @@ describe('the CSV export', () => {
       { auditId: audit.id, pillar: 'cro', subPillar: 'trust', title: 'Hidden issue', severity: 'high', affectedCount: 1, affectedLabel: 'p', why: 'w', recommendation: 'r' },
     ]);
 
-    const everything = await getReportCsv(user.id, { storeId: store.id });
-    assert.match(everything.csv, /Hidden issue/);
-
-    const { csv } = await getReportCsv(user.id, { storeId: store.id, exclude: 'cro' });
+    const { csv } = await getReportCsv(user.id, { storeId: store.id });
     assert.match(csv, /Kept issue/);
     assert.doesNotMatch(csv, /Hidden issue/);
     assert.doesNotMatch(csv, /\bCRO\b/);

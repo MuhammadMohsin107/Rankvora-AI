@@ -123,7 +123,7 @@ describe('report comparison honesty', () => {
       assert.equal(list.items.find((i) => i.id === nothing)!.overallScore, null);
       assert.equal(list.items.find((i) => i.id === good)!.overallScore, 70);
 
-      const detail = await getReportAudit(user.id, nothing, {});
+      const detail = await getReportAudit(user.id, nothing);
       assert.equal(detail.overallScore, null);
       assert.equal(detail.previous?.id, good);
       assert.ok(detail.pillars.every((p) => p.score === null && p.areas.every((a) => a.score === null && a.unavailableReason)), 'every area says why it is unmeasured');

@@ -35,7 +35,6 @@ function product(overrides: Partial<SnapshotProduct> & { id: string }): Snapshot
     options: [],
     variants: [],
     variantsTruncated: false,
-    sellingPlanGroupCount: 0,
     metafields: [],
     metafieldsAvailable: false,
     seoTitle: null,

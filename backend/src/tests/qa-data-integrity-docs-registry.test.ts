@@ -28,18 +28,7 @@ describe('DATA-SOURCES.md vs checkRegistry', () => {
     assert.equal(Number(total![1]), checkRegistry.length + Number(notImplemented![1]));
   });
 
-  it('every registered sub-pillar is listed in the doc, and the two named as unimplemented are not registered', () => {
+  it('every registered sub-pillar is listed in the doc, and none is named as unimplemented', () => {
     for (const check of checkRegistry) assert.ok(doc.includes(`\`${check.subPillar}\``), `${check.id} is not in DATA-SOURCES.md`);
-    assert.ok(!implementedSubPillars.includes('cro/cart-recovery'));
-    assert.ok(!implementedSubPillars.includes('cro/tracking'));
-  });
-
-  it('every check the doc calls "permanently not_measured" really returns unavailable with a stated reason', async () => {
-    const snapshotStub = { shop: { primaryUrl: 'https://x.myshopify.com', domain: 'x.myshopify.com' }, products: [], collections: [], pages: [], articles: [], policies: [], crawl: null, storefront: null, coverage: { crawl: false, storefront: false } } as never;
-    for (const id of ['cro.cod', 'cro.mobile-ux']) {
-      const result = await checkRegistry.find((c) => c.id === id)!.execute(snapshotStub);
-      assert.equal(result.status, 'unavailable', id);
-      assert.ok((result.details.unavailableReason ?? '').length > 20, id);
-    }
   });
 });

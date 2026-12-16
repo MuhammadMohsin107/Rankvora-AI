@@ -30,7 +30,7 @@ export interface SnapshotImage {
  *
  * Shopify gives every product at least one option: a single-variant product carries the
  * synthetic `Title` option with the single value `Default Title`. That placeholder is preserved
- * here exactly as returned — recognising it is how the CRO options check distinguishes "this
+ * here exactly as returned — recognising it is how a check distinguishes "this
  * product genuinely has no variants" from "this product has variants the shopper cannot tell
  * apart", and normalizing it away in the provider would destroy that signal.
  */
@@ -79,8 +79,6 @@ export interface SnapshotProduct {
   variantsTruncated: boolean;
   /** How many selling-plan (subscription / try-before-you-buy) groups this product belongs to.
    * 0 across the whole catalogue means no subscription programme exists to audit. */
-  /** null when Shopify did not report it — unknown, never "not enrolled". */
-  sellingPlanGroupCount: number | null;
   /** Present only when the provider was granted the scope to read them; an empty array
    * with `metafieldsAvailable: false` means "unknown", not "none". */
   metafields: Array<{ namespace: string; key: string; type: string; hasValue: boolean }>;

@@ -7,7 +7,7 @@
 // got broken sub-pillar links, so it has been removed rather than corrected.
 
 export type Severity = 'critical' | 'high' | 'medium' | 'low';
-export type PillarKey = 'seo' | 'content' | 'speed' | 'cro' | 'ai-discovery';
+export type PillarKey = 'seo' | 'content' | 'speed' | 'ai-discovery';
 /** `not-measured` is deliberately NOT a score band. It means the engine produced no measurable
  * result, and it exists so "we could not measure this" can never be rendered as "critical". */
 export type ScoreStatus = 'excellent' | 'good' | 'needs-work' | 'critical' | 'not-measured';

@@ -77,7 +77,7 @@ function randomProduct(rand: () => number, index: number): SnapshotProduct {
       id: `v${index}-${i}`, sku: pick<string | null>([null, `sku-${index}-${i}`]), barcode: pick<string | null>([null, '012345678905']),
       price: pick<number | null>([null, 0, 19.99]), availableForSale: rand() > 0.3,
     })),
-    variantsTruncated: false, sellingPlanGroupCount: pick<number | null>([null, 0, 2]),
+    variantsTruncated: false,
     metafields: pick([[], [{ namespace: 'custom', key: 'k', type: 'single_line_text_field', hasValue: true }]]),
     metafieldsAvailable: rand() > 0.2,
     seoTitle: pick<string | null>([null, '', 'Mug | Shop']), seoDescription: pick<string | null>([null, 'x'.repeat(Math.floor(rand() * 200))]),
@@ -145,19 +145,11 @@ describe('every registered check — empty store', () => {
 
     for (const [id, result] of results) {
       assert.ok(Number.isFinite(result.score) && result.score >= 0 && result.score <= 100, `${id} score ${result.score}`);
-      if (result.status === 'unavailable') {
-        assert.ok(result.details.unavailableReason && result.details.unavailableReason.length > 10, `${id} must say why it is unavailable`);
-        assert.equal(result.analyzedCount, 0, `${id} unavailable must not report analyzed items`);
-        assert.equal(result.findings.length, 0, `${id} unavailable must not raise findings`);
-      } else {
-        // The only legitimately measured check on a store with zero products is one that is
-        // about the shop itself (the refund policy).
-        assert.equal(id, 'cro.returns', `${id} claims to be measured on an empty store`);
-        assert.ok(result.analyzedCount > 0);
-      }
+      assert.equal(result.status, 'unavailable', `${id} claims to be measured on an empty store`);
+      assert.ok(result.details.unavailableReason && result.details.unavailableReason.length > 10, `${id} must say why it is unavailable`);
+      assert.equal(result.analyzedCount, 0, `${id} unavailable must not report analyzed items`);
+      assert.equal(result.findings.length, 0, `${id} unavailable must not raise findings`);
     }
-    const measuredIds = results.filter(([, r]) => r.status === 'ok').map(([id]) => id);
-    assert.deepEqual(measuredIds, ['cro.returns']);
   });
 });
 

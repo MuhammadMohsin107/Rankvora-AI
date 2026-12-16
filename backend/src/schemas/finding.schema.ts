@@ -3,7 +3,7 @@ import { storeIdQueryShape, strictNumber } from './common.schema.js';
 
 const statusSchema = z.enum(['open', 'reviewed', 'resolved', 'ignored']);
 const severitySchema = z.enum(['critical', 'high', 'medium', 'low']);
-const pillarSchema = z.enum(['seo', 'content', 'speed', 'cro', 'ai-discovery']);
+const pillarSchema = z.enum(['seo', 'content', 'speed', 'ai-discovery']);
 
 export const findingListQuerySchema = z.object({
   pillar: pillarSchema.optional(),

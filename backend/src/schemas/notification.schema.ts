@@ -26,8 +26,6 @@ export const notificationListQuerySchema = z.object({
   category: z.enum(NOTIFICATION_CATEGORIES).optional(),
   // 'true' / 'false' as text: z.coerce.boolean() would read "false" as true.
   unread: z.enum(['true', 'false']).optional(),
-  /** Pillar keys the app hides from this customer, comma separated: notices about them are left out. */
-  exclude: z.string().trim().max(120).optional(),
   ...storeIdQueryShape,
 }).strict();
 

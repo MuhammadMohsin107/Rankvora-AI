@@ -1,7 +1,8 @@
-import { and, count, desc, eq, isNull, sql, type SQL } from 'drizzle-orm';
+import { and, count, desc, eq, isNull, notInArray, sql, type SQL } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { auditScores, audits, findings, shopifyConnections } from '../db/schema.js';
 import { ApiError } from '../middleware/error.js';
+import { REMOVED_PILLARS } from '../lib/removed-pillars.js';
 import { getCurrentStoreId } from './store.service.js';
 import { fixabilityFor, getFixContext } from './fixability.service.js';
 import type { AuditListQuery, LatestAuditQuery } from '../schemas/audit.schema.js';
@@ -37,7 +38,7 @@ export async function getLatestAudit(userId: number, { pillar }: LatestAuditQuer
   // previous shop's, and its scores must not appear under the new shop's name.
   await assertAuditOfConnectedShop(resolvedStoreId, audit);
 
-  const conditions = [eq(auditScores.auditId, audit.id)];
+  const conditions = [eq(auditScores.auditId, audit.id), notInArray(auditScores.pillar, REMOVED_PILLARS)];
   if (pillar) conditions.push(eq(auditScores.pillar, pillar));
   const scores = await db.select().from(auditScores).where(and(...conditions));
   return { audit, scores };
@@ -48,7 +49,7 @@ export async function getAuditScores(userId: number, id: number, storeId?: numbe
   const [audit] = await db.select().from(audits).where(and(eq(audits.id, id), engineAuditsOf(resolvedStoreId))).limit(1);
   if (!audit) throw new ApiError(404, 'Audit not found', 'AUDIT_NOT_FOUND');
 
-  const scores = await db.select().from(auditScores).where(eq(auditScores.auditId, id));
+  const scores = await db.select().from(auditScores).where(and(eq(auditScores.auditId, id), notInArray(auditScores.pillar, REMOVED_PILLARS)));
   return { audit, scores };
 }
 

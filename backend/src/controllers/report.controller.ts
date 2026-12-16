@@ -22,7 +22,7 @@ export async function getAudits(req: Request, res: Response) {
 }
 
 export async function getAudit(req: Request, res: Response) {
-  res.json({ data: await getReportAudit(requireUserId(req), Number(req.params.id), req.query as never, optionalStoreId(req)) });
+  res.json({ data: await getReportAudit(requireUserId(req), Number(req.params.id), optionalStoreId(req)) });
 }
 
 export async function exportReport(req: Request, res: Response) {

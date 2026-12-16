@@ -41,7 +41,6 @@ function productContext(overrides: Partial<NonNullable<ResolutionContext['produc
       options: [],
       variants: [{ id: 'v1', sku: 'CGD-1', barcode: '8901234567890', price: 3190, availableForSale: true }],
       variantsTruncated: false,
-      sellingPlanGroupCount: 0,
       metafields: [],
       metafieldsAvailable: false,
       seoTitle: null,

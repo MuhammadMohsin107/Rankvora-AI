@@ -1,4 +1,4 @@
-// ─── Real data for the five pillar dashboards (/seo, /content, /speed, /cro, /ai-discovery) ──
+// ─── Real data for the four pillar dashboards (/seo, /content, /speed, /ai-discovery) ──
 //
 // These pages previously rendered hard-coded scores from *.mock.ts and made no network call at
 // all, so every number on them was invented. This repository is the replacement: one generic

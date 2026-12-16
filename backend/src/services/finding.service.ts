@@ -1,17 +1,18 @@
-import { and, count, desc, eq, inArray, or, sql } from 'drizzle-orm';
+import { and, count, desc, eq, inArray, notInArray, or, sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { chunkForD1 } from '../db/limits.js';
 import { updateReturning } from '../db/returning.js';
 import { audits, findings, onboardingState } from '../db/schema.js';
 import { ApiError } from '../middleware/error.js';
 import { orderedPillars } from '../lib/pillarPriority.js';
+import { REMOVED_PILLARS } from '../lib/removed-pillars.js';
 import { PILLAR_KEYS } from '../schemas/onboarding.schema.js';
 import { auditOfConnectedShop, visibleAuditIds } from './shop-scope.js';
 import { getCurrentStoreId } from './store.service.js';
 import type { BulkFindingStatusInput, FindingListQuery, UpdateFindingStatusInput } from '../schemas/finding.schema.js';
 
 function storeFindingCondition(storeId: number) {
-  return eq(audits.storeId, storeId);
+  return and(eq(audits.storeId, storeId), notInArray(findings.pillar, REMOVED_PILLARS));
 }
 
 /**

@@ -1,4 +1,3 @@
-import { hiddenPillarKeys } from '../config/modules';
 import { api } from '../lib/api';
 import type { TrendAuditRow } from './api.types';
 import { toHistoryPoint } from './dashboard/dashboard.repository';
@@ -90,26 +89,24 @@ export interface AnalysisComparison {
 export const ANALYSIS_LIST_LIMIT = 100;
 const TREND_LIMIT = 20;
 
-function withHidden(params: Record<string, string | number | undefined> = {}): string {
+function toQuery(params: Record<string, string | number | undefined> = {}): string {
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
     if (value !== undefined) query.set(key, String(value));
   }
-  const hidden = hiddenPillarKeys();
-  if (hidden.length > 0) query.set('exclude', hidden.join(','));
   return query.size > 0 ? `?${query.toString()}` : '';
 }
 
 export function fetchAnalyses(): Promise<AnalysisList> {
-  return api.get<AnalysisList>(`/reports/audits${withHidden({ limit: ANALYSIS_LIST_LIMIT })}`);
+  return api.get<AnalysisList>(`/reports/audits${toQuery({ limit: ANALYSIS_LIST_LIMIT })}`);
 }
 
 export function fetchAnalysis(id: number): Promise<AnalysisSummary> {
-  return api.get<AnalysisSummary>(`/reports/audits/${id}${withHidden()}`);
+  return api.get<AnalysisSummary>(`/reports/audits/${id}`);
 }
 
 export function fetchComparison(currentId: number, previousId: number): Promise<AnalysisComparison> {
-  return api.get<AnalysisComparison>(`/reports/comparison${withHidden({ currentId, previousId })}`);
+  return api.get<AnalysisComparison>(`/reports/comparison${toQuery({ currentId, previousId })}`);
 }
 
 /** The score trend, in the shape the dashboard's chart draws. */

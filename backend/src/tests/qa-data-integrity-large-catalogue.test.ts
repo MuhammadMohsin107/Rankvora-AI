@@ -20,7 +20,7 @@ function product(i: number, over: Partial<SnapshotProduct> = {}): SnapshotProduc
     status: 'active', publishedAt: '2026-01-01T00:00:00Z', updatedAt: null,
     images: [{ id: `i${i}`, src: `https://cdn.shopify.com/${i}.jpg`, alt: null, width: 800, height: 800 }],
     variantCount: 1, options: [{ name: 'Title', values: ['Default Title'] }], variants: [{ id: `v${i}`, sku: null, barcode: null, price: 10, availableForSale: true }],
-    variantsTruncated: false, sellingPlanGroupCount: 0, metafields: [], metafieldsAvailable: true, seoTitle: null, seoDescription: null,
+    variantsTruncated: false, metafields: [], metafieldsAvailable: true, seoTitle: null, seoDescription: null,
     ...over,
   };
 }

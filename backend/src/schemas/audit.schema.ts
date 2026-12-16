@@ -8,7 +8,7 @@ const pagination = {
 
 export const auditListQuerySchema = z.object({ ...pagination, ...storeIdQueryShape }).strict();
 export const latestAuditQuerySchema = z.object({
-  pillar: z.enum(['seo', 'content', 'speed', 'cro', 'ai-discovery']).optional(),
+  pillar: z.enum(['seo', 'content', 'speed', 'ai-discovery']).optional(),
   ...storeIdQueryShape,
 }).strict();
 export const auditIdParamSchema = z.object({
@@ -16,7 +16,7 @@ export const auditIdParamSchema = z.object({
 }).strict();
 
 export const subPillarParamSchema = z.object({
-  pillar: z.enum(['seo', 'content', 'speed', 'cro', 'ai-discovery']),
+  pillar: z.enum(['seo', 'content', 'speed', 'ai-discovery']),
   subPillar: z.string().trim().min(1).max(120),
 }).strict();
 

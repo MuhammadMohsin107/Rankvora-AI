@@ -6,7 +6,8 @@ import { ApiError } from '../middleware/error.js';
 import { getCurrentStoreId } from './store.service.js';
 import { assertAuditOfConnectedShop, auditedShopOf, auditsOfShop, connectedShopOf, engineAuditsOf, isMeasuredAudit } from './audit.service.js';
 import { criticalFindingKey } from './notification.service.js';
-import { PILLAR_ORDER, pillarLabel, pillarRank, scoreStatus, severityRank, subPillarLabel } from '../lib/report-labels.js';
+import { pillarLabel, pillarRank, scoreStatus, severityRank, subPillarLabel } from '../lib/report-labels.js';
+import { REMOVED_PILLARS } from '../lib/removed-pillars.js';
 import { csvCell } from '../lib/csv.js';
 import type { ReportAuditListQuery, ReportComparisonQuery, ReportExportQuery, ReportTrendQuery } from '../schemas/report.schema.js';
 
@@ -70,7 +71,7 @@ async function pillarsByAudit(auditIds: number[]): Promise<Map<number, Record<st
         status: sql<string | null>`json_extract(${auditScores.details}, '$.status')`,
       })
       .from(auditScores)
-      .where(inArray(auditScores.auditId, ids));
+      .where(and(inArray(auditScores.auditId, ids), notInArray(auditScores.pillar, REMOVED_PILLARS)));
 
     for (const row of rows) {
       const pillars = byAudit.get(row.auditId) ?? {};
@@ -148,12 +149,6 @@ async function previousMeasuredAudit(storeId: number, current: AuditRow): Promis
   return previous ?? null;
 }
 
-/** The pillars named in `exclude`. Only real pillar keys count, which also bounds the bound values. */
-function hiddenPillars(exclude: string | undefined): string[] {
-  const named = new Set((exclude ?? '').split(',').map((entry) => entry.trim()));
-  return PILLAR_ORDER.filter((pillar) => named.has(pillar));
-}
-
 // ─── Reading one analysis ────────────────────────────────────────────
 
 /** An analysis as a report names it. `overallScore` is null when that run measured nothing. */
@@ -209,7 +204,7 @@ function byPriority(a: ReportIssue, b: ReportIssue): number {
  * One analysis's scores and issues. Only the columns a report shows are read: `details` and the
  * evidence rows can be large, so the two flags wanted from them are picked out in SQL.
  */
-async function readAnalysis(auditId: number, hidden: string[]) {
+async function readAnalysis(auditId: number) {
   const [scoreRows, findingRows] = await Promise.all([
     db
       .select({
@@ -224,7 +219,7 @@ async function readAnalysis(auditId: number, hidden: string[]) {
         reason: sql<string | null>`json_extract(${auditScores.details}, '$.unavailableReason')`,
       })
       .from(auditScores)
-      .where(and(eq(auditScores.auditId, auditId), hidden.length > 0 ? notInArray(auditScores.pillar, hidden) : undefined)),
+      .where(and(eq(auditScores.auditId, auditId), notInArray(auditScores.pillar, REMOVED_PILLARS))),
     db
       .select({
         id: findings.id,
@@ -238,7 +233,7 @@ async function readAnalysis(auditId: number, hidden: string[]) {
         notChecked: sql<number | null>`json_extract(${findings.details}, '$.notChecked')`,
       })
       .from(findings)
-      .where(and(eq(findings.auditId, auditId), hidden.length > 0 ? notInArray(findings.pillar, hidden) : undefined)),
+      .where(and(eq(findings.auditId, auditId), notInArray(findings.pillar, REMOVED_PILLARS))),
   ]);
 
   const measuredAreas = new Set<string>();
@@ -285,7 +280,7 @@ export interface ReportAuditListItem extends ReportAuditRef {
   critical: number;
 }
 
-async function issueCounts(auditIds: number[], hidden: string[]): Promise<Map<number, { issues: number; critical: number }>> {
+async function issueCounts(auditIds: number[]): Promise<Map<number, { issues: number; critical: number }>> {
   const counts = new Map<number, { issues: number; critical: number }>();
   for (const ids of chunkForD1(auditIds)) {
     const rows = await db
@@ -294,7 +289,7 @@ async function issueCounts(auditIds: number[], hidden: string[]): Promise<Map<nu
       .where(and(
         inArray(findings.auditId, ids),
         sql`COALESCE(json_extract(${findings.details}, '$.notChecked'), 0) != 1`,
-        hidden.length > 0 ? notInArray(findings.pillar, hidden) : undefined,
+        notInArray(findings.pillar, REMOVED_PILLARS),
       ))
       .groupBy(findings.auditId, findings.severity);
     for (const row of rows) {
@@ -308,7 +303,7 @@ async function issueCounts(auditIds: number[], hidden: string[]): Promise<Map<nu
 }
 
 /** The analyses of the connected shop, newest first, with what each one found. */
-export async function getReportAudits(userId: number, { limit, exclude }: ReportAuditListQuery, storeId?: number) {
+export async function getReportAudits(userId: number, { limit }: ReportAuditListQuery, storeId?: number) {
   const resolvedStoreId = await getCurrentStoreId(userId, storeId);
   const where = and(engineAuditsOf(resolvedStoreId), notAnotherShop(await connectedShopOf(resolvedStoreId)));
   const [rows, [total]] = await Promise.all([
@@ -326,7 +321,7 @@ export async function getReportAudits(userId: number, { limit, exclude }: Report
     db.select({ value: count() }).from(audits).where(where),
   ]);
 
-  const counts = await issueCounts(rows.map((audit) => audit.id), hiddenPillars(exclude));
+  const counts = await issueCounts(rows.map((audit) => audit.id));
   const items: ReportAuditListItem[] = rows.map((audit) => ({
     id: audit.id,
     runAt: audit.runAt,
@@ -338,11 +333,11 @@ export async function getReportAudits(userId: number, { limit, exclude }: Report
 }
 
 /** One past analysis: its scores, its issues, and the one its change is measured against. */
-export async function getReportAudit(userId: number, auditId: number, { exclude }: { exclude?: string }, storeId?: number) {
+export async function getReportAudit(userId: number, auditId: number, storeId?: number) {
   const resolvedStoreId = await getCurrentStoreId(userId, storeId);
   const audit = await findReportAudit(resolvedStoreId, auditId, await connectedShopOf(resolvedStoreId));
   const [{ pillars, issues }, previous] = await Promise.all([
-    readAnalysis(audit.id, hiddenPillars(exclude)),
+    readAnalysis(audit.id),
     previousMeasuredAudit(resolvedStoreId, audit),
   ]);
   return { ...auditRef(audit), previous: previous ? auditRef(previous) : null, pillars, issues };
@@ -423,7 +418,7 @@ function ranAfter(a: AuditRow, b: AuditRow): boolean {
   return difference > 0 || (difference === 0 && a.id > b.id);
 }
 
-export async function getReportComparison(userId: number, { currentId, previousId, exclude }: ReportComparisonQuery = {}, storeId?: number) {
+export async function getReportComparison(userId: number, { currentId, previousId }: ReportComparisonQuery = {}, storeId?: number) {
   const resolvedStoreId = await getCurrentStoreId(userId, storeId);
   const connected = await connectedShopOf(resolvedStoreId);
 
@@ -445,10 +440,9 @@ export async function getReportComparison(userId: number, { currentId, previousI
     previous = await previousMeasuredAudit(resolvedStoreId, current);
   }
 
-  const hidden = hiddenPillars(exclude);
   const [now, before] = await Promise.all([
-    readAnalysis(current.id, hidden),
-    previous ? readAnalysis(previous.id, hidden) : Promise.resolve(null),
+    readAnalysis(current.id),
+    previous ? readAnalysis(previous.id) : Promise.resolve(null),
   ]);
   const ref = auditRef(current);
   const previousRef = previous ? auditRef(previous) : null;
@@ -539,9 +533,7 @@ export async function getReportCsv(userId: number, query: ReportExportQuery = {}
     db.select().from(findings).where(eq(findings.auditId, current.id)),
   ]);
 
-  // Pillars the app does not show this customer are left out of the file too, rows and issues alike.
-  const hidden = new Set((query.exclude ?? '').split(',').map((entry) => entry.trim()).filter(Boolean));
-  const shown = <T extends { pillar: string }>(rows: T[]) => rows.filter((entry) => !hidden.has(entry.pillar));
+  const shown = <T extends { pillar: string }>(rows: T[]) => rows.filter((entry) => !REMOVED_PILLARS.includes(entry.pillar));
   const currentScores = shown(allScores);
   const previousScores = shown(allPreviousScores);
   // "Not checked" rows are not problems found in the store (audit-engine/types.ts).

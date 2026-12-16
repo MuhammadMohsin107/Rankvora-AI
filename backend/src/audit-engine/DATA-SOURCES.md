@@ -1,6 +1,6 @@
 # Sub-pillar → data source map
 
-What every one of the 36 sub-pillars needs, where that data can actually come from, and which
+What every one of the 25 sub-pillars needs, where that data can actually come from, and which
 Shopify scope (if any) unlocks it.
 
 This exists because "we have the Shopify Admin API" is not the same as "we can answer every SEO
@@ -19,16 +19,15 @@ score. The **Source** column below is the guard against that.
 | **AI provider** | The model configured on the deployment (`AI_PROVIDER` + key). Only `prompt-tracking` needs it, and it reports `unavailable` rather than a zero when none is set. |
 | **Field** | Real-user Core Web Vitals from the Chrome UX Report, read through Google's PageSpeed Insights API and carried on the snapshot as `pageSpeed` (see `services/pagespeed.service.ts`). **Implemented.** Exists only for urls with enough real traffic, so a new or quiet store genuinely has none — reported as *no real-visitor data yet*, never as a zero. |
 | **Lab** | One Lighthouse run on Google's emulated device, from the same PageSpeed Insights response. **Implemented.** Always available and deliberately pessimistic; it diagnoses, it does not describe any real visit. INP has no lab equivalent and is never produced from one. |
-| **Protected** | Requires a scope Rankvora AI deliberately does not request (`read_orders` / `read_customers`), which needs Shopify Protected Customer Data approval |
 
 ## Granted scopes
 
 | Scope | Unlocks | Used by |
 |---|---|---|
-| `read_products` | Product, Collection: title, `descriptionHtml`, `seo`, media alt text, metafields, product options, variants (sku/barcode/price/availability), `sellingPlanGroupCount` | SEO, Content, CRO, AI Discovery |
+| `read_products` | Product, Collection: title, `descriptionHtml`, `seo`, media alt text, metafields, product options, variants (sku/barcode/price/availability) | SEO, Content, AI Discovery |
 | `read_content` | Page, Blog, Article (implicitly grants `read_online_store_pages`) | SEO, Content |
 | `read_themes` | Online store theme records | Speed |
-| `read_legal_policies` | Shop policies (refund/shipping/privacy/terms) | CRO |
+| `read_legal_policies` | Shop policies (refund/shipping/privacy/terms) | AI Discovery (drafting `agents.md` / `llms.txt`) |
 
 ---
 
@@ -39,7 +38,7 @@ score. The **Source** column below is the guard against that.
 | `title-tags` | `Product.seo.title`, `Collection.seo.title`, Page/Article `global.title_tag` metafield, fallback titles | Admin | `read_products`, `read_content` | **Implemented** — `checks/seo/title-tags.ts` |
 | `meta-descriptions` | `.seo.description` + `global.description_tag` | Admin | `read_products`, `read_content` | **Implemented** — `checks/seo/meta-descriptions.ts` |
 | `schema` | JSON-LD blocks in rendered page `<head>` | **Crawl** | — | **Implemented** — `checks/seo/schema.ts` |
-| `image-alt-text` | `MediaImage.alt` for catalog images; rendered `<img alt>` for theme images | Admin (partial) + **Crawl** | `read_products` | **Implemented (Admin half)** — `checks/seo/image-alt-text.ts`; rendered theme images are reported by `checks/cro/clarity.ts` |
+| `image-alt-text` | `MediaImage.alt` for catalog images; rendered `<img alt>` for theme images | Admin (partial) + **Crawl** | `read_products` | **Implemented (Admin half)** — `checks/seo/image-alt-text.ts`; rendered theme images are not checked |
 | `canonicals` | `<link rel="canonical">` as rendered; duplicate handle detection | **Crawl** (+ Admin for handles) | `read_products` | **Implemented** — `checks/seo/canonicals.ts`: rendered `<link rel="canonical">` on every crawled page (missing, empty, conflicting, off-domain, pointing elsewhere; targets that point elsewhere are requested to catch broken and redirecting ones), plus duplicate pages across the published catalogue |
 | `handles-redirects` | `UrlRedirect` records (complete, paginated), handles of every product/collection/page/article | Admin | `read_online_store_navigation` (requested; stores connected before it was added must re-approve) + `read_products`, `read_content` | **Implemented** — `checks/seo/handles-redirects.ts`: broken destinations, loops, chains, inactive redirects, duplicate sources, invalid targets, copy-of and badly formatted handles. Reports "not measured" with the exact scope when the permission is missing |
 | `sitemap` | `/sitemap.xml`, `/robots.txt`, per-page `noindex` | **Crawl** | — | **Implemented** — `checks/seo/sitemap-indexability.ts` |
@@ -65,22 +64,6 @@ score. The **Source** column below is the guard against that.
 | `app-bloat` | Third-party scripts on the rendered page | **Crawl** | — | **Implemented (Admin half)** — `checks/speed/app-bloat.ts`; rendered scripts are now captured by the crawler and not yet consumed |
 | `theme-weight` | Theme file sizes (JS, CSS, fonts); lazy-loading of images below the first screen | Admin + **Crawl** (lazy-load) | `read_themes` | **Implemented** — `checks/speed/theme-weight.ts` |
 
-## CRO (11)
-
-| Sub-pillar | Required data | Source | Scope | Status |
-|---|---|---|---|---|
-| `clarity` | Rendered PDP structure and copy hierarchy | **Crawl** | — | **Implemented** — `checks/cro/clarity.ts` (objective structure only) |
-| `cart-recovery` | Abandoned checkout behaviour | **Protected** | `read_orders` — not granted | **Requires additional Shopify permission** |
-| `trust` | Review widgets, badges, policy links as rendered | **Crawl** (+ Admin for policies) | `read_content` | **Implemented** — `checks/cro/storefront-signals.ts` |
-| `returns` | `ShopPolicy` of type `REFUND_POLICY` | Admin | `read_legal_policies` | **Implemented** — `checks/cro/returns.ts` |
-| `tracking` | Fulfilment/tracking configuration | **Protected** | `read_orders` — not granted | **Requires additional Shopify permission** |
-| `cod` | Payment method configuration at checkout | **Checkout — not readable** | — | **Implemented as permanently `not_measured`** — page copy is not proof of checkout config |
-| `options` | `Product.options`, variant structure | Admin | `read_products` | **Implemented** — `checks/cro/options.ts` |
-| `subscription` | Selling plan groups | Admin | `read_products` | **Implemented** — `checks/cro/subscription.ts` |
-| `wishlist` | Wishlist app presence on rendered page | **Crawl** | — | **Implemented** — `checks/cro/storefront-signals.ts` |
-| `locator` | Store locator page/app presence | **Crawl** (+ Admin for pages) | `read_content` | **Implemented** — `checks/cro/storefront-signals.ts` |
-| `mobile-ux` | Rendered mobile viewport behaviour | **Lab** | — | **Implemented as `not_measured`** — needs a rendering browser |
-
 ## AI Discovery (7)
 
 | Sub-pillar | Required data | Source | Scope | Status |
@@ -98,59 +81,48 @@ score. The **Source** column below is the guard against that.
 ## Summary
 
 Recalculated from `checkRegistry` in `index.ts`, which is the only source of truth. The table
-above and these counts are derived from the same 36 rows and must always agree.
+above and these counts are derived from the same 25 rows and must always agree.
 
 ### Implementation
 
 | | Count |
 |---|---|
-| Sub-pillars total | **36** |
-| Registered in `checkRegistry` | **34** |
-| Not implemented | **2** |
+| Sub-pillars total | **25** |
+| Registered in `checkRegistry` | **25** |
+| Not implemented | **0** |
 
-By pillar: SEO 8/8 · Content 6/6 · Speed 4/4 · CRO 9/11 · AI Discovery 7/7.
-
-The 2 unimplemented rows are `cro/cart-recovery` and `cro/tracking` — both need `read_orders`,
-which requires Shopify Protected Customer Data approval.
+By pillar: SEO 8/8 · Content 6/6 · Speed 4/4 · AI Discovery 7/7.
 
 ### Evidence source
 
 | Source | Count |
 |---|---|
-| Admin only | **17** |
-| Crawl only | **7** |
-| Admin + Crawl (partially answerable from each) | **8** |
+| Admin only | **11** |
+| Crawl only | **4** |
+| Admin + Crawl (partially answerable from each) | **7** |
 | Crawl + a merchant-supplied value | **1** |
 | Merchant-supplied + an AI provider | **1** |
-| Lab-dependent | **1** |
-| Checkout config — not readable by any current permission | **1** |
-| Requires a Shopify permission not currently requested | **2** |
+| PageSpeed Insights (field + lab) | **1** |
 
-The 7 Crawl-only rows are `schema`, `internal-links`, `clarity`, `wishlist`, `locator`,
-`agents-md` and `sitemap`. The 8 Admin+Crawl rows are `image-alt-text`, `canonicals`, `trust`,
-`app-bloat`, `theme-weight`, `answerable-qa`, `agentic-attrs` and `indexing-freshness` — each has
-an Admin half that is implemented and a rendered half the crawler captures.
+The 4 Crawl-only rows are `schema`, `internal-links`, `agents-md` and `sitemap`. The 7 Admin+Crawl rows
+are `image-alt-text`, `canonicals`, `app-bloat`, `theme-weight`, `answerable-qa`, `agentic-attrs` and
+`indexing-freshness` — each has an Admin half that is implemented and a rendered half the crawler
+captures.
 
 `indexnow` is Crawl + Merchant: the crawl can only request `/<key>.txt` once the merchant has told
 Rankvora AI the key, because the IndexNow spec names the file after the key and a site root cannot be
 enumerated. `prompt-tracking` depends on nothing in the store at all — it needs the merchant's own
 questions and a configured model, and reports `unavailable` without either.
 
-**So: 16 sub-pillars have a storefront-crawl dependency — 7 require crawling entirely, 8 are
+**So: 12 sub-pillars have a storefront-crawl dependency — 4 require crawling entirely, 7 are
 partially answerable from Admin data, and 1 needs both a crawl and a merchant-supplied key.** They
 are not all unavailable: `sitemap` was already answerable from HTTP probes, and every Admin half
 listed above scores today.
 
-### Registered but permanently or temporarily `not_measured`
+### When a registered check is `not_measured`
 
-Two registered checks return `unavailable` by design rather than a score, because the evidence
-genuinely does not exist yet. They are registered so the UI can explain WHY rather than render an
-empty state with no reason:
-
-| Sub-pillar | Reason |
-|---|---|
-| `cro/mobile-ux` | Needs a rendering browser at a phone viewport |
-| `cro/cod` | Checkout payment configuration is not inspectable; page copy is not proof |
+A check returns `unavailable` rather than a score when the evidence does not exist yet, and says why,
+so the UI never renders an empty state with no reason.
 
 `speed/cwv` reports `unavailable` until a PageSpeed measurement has been run for the store, and
 says so in those words. That is a "nobody has measured this yet" state rather than a missing
@@ -163,9 +135,7 @@ configuration state rather than a measurement gap, and both say which one is mis
 
 `seo/handles-redirects` reports `unavailable` only on stores whose connection predates the
 `read_online_store_navigation` scope (the page offers Shopify's re-approval), or when Shopify errors
-while listing redirects. `cro/returns` and `cro/subscription` also report `unavailable` on some stores — the first when
-`read_legal_policies` has not been granted, the second when the store runs no subscription
-programme at all. Both score normally otherwise.
+while listing redirects.
 
 ### The rule these counts encode
 

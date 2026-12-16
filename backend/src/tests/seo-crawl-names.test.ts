@@ -34,7 +34,6 @@ function product(id: string, title: string): SnapshotProduct {
     options: [],
     variants: [],
     variantsTruncated: false,
-    sellingPlanGroupCount: 0,
     metafields: [],
     metafieldsAvailable: false,
     seoTitle: null,

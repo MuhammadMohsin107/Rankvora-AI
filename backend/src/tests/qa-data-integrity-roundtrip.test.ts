@@ -47,7 +47,7 @@ function product(domain: string, index: number, over: Partial<SnapshotProduct> =
     images: [{ id: `i${index}`, src: `https://cdn.shopify.com/${index}.jpg`, alt: null, width: 800, height: 800 }],
     variantCount: 1, options: [{ name: 'Title', values: ['Default Title'] }],
     variants: [{ id: `v${index}`, sku: null, barcode: null, price: 10, availableForSale: true }], variantsTruncated: false,
-    sellingPlanGroupCount: 0, metafields: [], metafieldsAvailable: true, seoTitle: null, seoDescription: null,
+    metafields: [], metafieldsAvailable: true, seoTitle: null, seoDescription: null,
     ...over,
   };
 }
@@ -150,7 +150,7 @@ describe('audit -> dashboard -> findings -> report round trip', () => {
       assert.deepEqual(JSON.parse(JSON.stringify(one)), JSON.parse(JSON.stringify(stored[0])), 'a finding is fetched back unchanged');
 
       // ── report ──
-      const reportAudit = await getReportAudit(a.user.id, auditId, {});
+      const reportAudit = await getReportAudit(a.user.id, auditId);
       assert.equal(reportAudit.overallScore, row!.overallScore);
       const real = stored.filter((f) => !(f.details as { notChecked?: boolean } | null)?.notChecked);
       assert.equal(reportAudit.issues.length, real.length);
@@ -182,7 +182,7 @@ describe('audit -> dashboard -> findings -> report round trip', () => {
       assert.equal((await listAudits(b.user.id, { page: 1, limit: 10 } as never)).pagination.total, 0);
       await assert.rejects(() => getFinding(b.user.id, stored[0]!.id), (e: { code?: string }) => e.code === 'FINDING_NOT_FOUND');
       await assert.rejects(() => getAuditScores(b.user.id, auditId), (e: { code?: string }) => e.code === 'AUDIT_NOT_FOUND');
-      await assert.rejects(() => getReportAudit(b.user.id, auditId, {}), (e: { code?: string }) => e.code === 'REPORT_NOT_FOUND');
+      await assert.rejects(() => getReportAudit(b.user.id, auditId), (e: { code?: string }) => e.code === 'REPORT_NOT_FOUND');
       await assert.rejects(() => getReportComparison(b.user.id, { currentId: auditId } as never), (e: { code?: string }) => e.code === 'REPORT_NOT_FOUND');
       await assert.rejects(() => getReportCsv(b.user.id, { auditId }), (e: { code?: string }) => e.code === 'REPORT_NOT_FOUND' || e.code === 'AUDITS_NOT_FOUND');
       assert.deepEqual(await getReportTrend(b.user.id, { limit: 12 }), []);
