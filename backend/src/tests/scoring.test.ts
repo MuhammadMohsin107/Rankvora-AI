@@ -90,6 +90,12 @@ describe('scorePillar', () => {
     assert.equal(scorePillar(results), 80);
   });
 
+  it('gives no score to a pillar measured for less than half of its checks, as the screen does', () => {
+    const missing = (n: number) => Array.from({ length: n }, (_, i) => unavailableResult(`m${i}`, 'no data'));
+    assert.equal(scorePillar([ok('a', 9), ok('b', 9), ok('c', 35), ...missing(4)]), null); // 3 of 7
+    assert.equal(scorePillar([ok('a', 9), ok('b', 9), ok('c', 35), ok('d', 35), ...missing(3)]), 22); // 4 of 7
+  });
+
   it('returns null when nothing in the pillar was measurable', () => {
     assert.equal(scorePillar([unavailableResult('a', 'no data')]), null);
     assert.equal(scorePillar([]), null);

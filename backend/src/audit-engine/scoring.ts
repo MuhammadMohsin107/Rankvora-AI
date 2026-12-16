@@ -11,9 +11,10 @@ import type { SubPillarFindingResult, SubPillarResult, Severity } from './types.
 //          ↓
 //   sub-pillar score         round(healthy / analyzed * 100), then capped
 //          ↓
-//   pillar score             mean of that pillar's MEASURED sub-pillar scores
+//   pillar score             mean of that pillar's MEASURED sub-pillar scores, when at least
+//                            half of them were measured
 //          ↓
-//   overall score            mean of MEASURED pillar scores
+//   overall score            mean of the scored pillars
 //
 // Properties: deterministic (no randomness/time), bounded (always 0-100),
 // explainable (every number traces to counts + findings), testable (pure functions).
@@ -55,11 +56,15 @@ export function scoreSubPillar(analyzed: number, healthy: number, findings: SubP
   return Math.max(0, Math.min(100, Math.min(raw, cap)));
 }
 
-/** Mean of measured sub-pillar scores. Returns null when nothing in the pillar was measurable,
- * so the caller can persist "unavailable" rather than a fabricated zero. */
+/** A pillar with less than this share of its checks measured (percent) gets no score. The screen
+ * uses the same line (frontend state/scoring.ts), so it never hides a score the total counted. */
+export const MIN_PILLAR_COVERAGE = 50;
+
+/** Mean of measured sub-pillar scores. Returns null when too little of the pillar was measured,
+ * so the caller can persist "unavailable" rather than a score the screen will not show. */
 export function scorePillar(subPillarResults: SubPillarResult[]): number | null {
   const measured = subPillarResults.filter((result) => result.status === 'ok');
-  if (measured.length === 0) return null;
+  if (measured.length === 0 || Math.round((measured.length / subPillarResults.length) * 100) < MIN_PILLAR_COVERAGE) return null;
   const total = measured.reduce((sum, result) => sum + result.score, 0);
   return Math.round(total / measured.length);
 }
