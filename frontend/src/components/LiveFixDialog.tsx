@@ -1,3 +1,4 @@
+import { InlineSkeleton } from './Skeleton';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useStore } from '../state/store';
@@ -161,7 +162,7 @@ export function LiveFixDialog({ items, onClose }: { items: FixItem[]; onClose: (
 
   return (
     <Dialog open onClose={close} heading={heading} wide footer={footer}>
-      {phase === 'loading' && <div className="rv-ai-step run" role="status"><span className="rv-ai-spin" aria-hidden="true" /><span>Reading your saved drafts…</span></div>}
+      {phase === 'loading' && <InlineSkeleton label="Reading your saved drafts" rows={4} />}
       {problem && <Notice tone="critical" heading="Nothing was changed by this step"><s-paragraph>{problem}</s-paragraph></Notice>}
       {notes.length > 0 && <Notice tone="info" heading="Some items were not drafted"><s-unordered-list>{notes.slice(0, 8).map((n) => <s-list-item key={n}>{n}</s-list-item>)}</s-unordered-list>{notes.length > 8 && <s-paragraph>and {notes.length - 8} more.</s-paragraph>}</Notice>}
 

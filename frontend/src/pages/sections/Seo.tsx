@@ -60,7 +60,7 @@ function Backlinks() {
 export function Seo() {
   const { state } = useStore(); const { tab } = useParams();
   const def = SECTION_TABS.seo.find((t) => t.id === tab);
-  if (state.flags.loadingDemo) return <Page heading="SEO"><Loading label="Loading SEO audit" /></Page>;
+  if (state.flags.loadingDemo) return <Page heading="SEO"><Loading label="Loading SEO audit" variant="pillar" /></Page>;
   if (def) {
     const area = state.subAreas.find((a) => a.id === def.id);
     return (

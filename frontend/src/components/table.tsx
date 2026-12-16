@@ -1,4 +1,5 @@
 import { Children, isValidElement, useMemo, useState, type ReactNode } from 'react';
+import { InlineSkeleton } from './Skeleton';
 
 export interface Column<T> { key: string; title: string; listSlot?: 'primary' | 'secondary' | 'kicker' | 'inline' | 'labeled'; format?: 'base' | 'numeric' | 'currency'; render: (row: T) => ReactNode; text?: (row: T) => string; sortValue?: (row: T) => string | number | null; }
 
@@ -74,7 +75,7 @@ export function DataTable<T>({ columns, rows, getId, page, pageCount, onPage, fi
       </s-table-header-row>
       <s-table-body>
         {rows.length === 0 && (
-          <s-table-row>{canSelect && <s-table-cell></s-table-cell>}<s-table-cell>{loading ? <s-stack direction="inline" gap="small" alignItems="center"><s-spinner accessibilityLabel="Loading rows" size="base" /><s-text color="subdued">Loading…</s-text></s-stack> : <s-stack direction="block" gap="small-300"><s-text fontWeight="semibold">{emptyHeading}</s-text><s-text color="subdued">{emptyBody}</s-text></s-stack>}</s-table-cell>{columns.slice(1).map((c) => <s-table-cell key={c.key}></s-table-cell>)}</s-table-row>
+          <s-table-row>{canSelect && <s-table-cell></s-table-cell>}<s-table-cell>{loading ? <InlineSkeleton label="Loading rows" /> : <s-stack direction="block" gap="small-300"><s-text fontWeight="semibold">{emptyHeading}</s-text><s-text color="subdued">{emptyBody}</s-text></s-stack>}</s-table-cell>{columns.slice(1).map((c) => <s-table-cell key={c.key}></s-table-cell>)}</s-table-row>
         )}
         {rows.map((r) => {
           const id = getId(r); const linkId = rowHref ? `row-${id}` : undefined; const first = columns[0];

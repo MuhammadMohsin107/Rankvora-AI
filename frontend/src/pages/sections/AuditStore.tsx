@@ -94,7 +94,7 @@ export function AuditStore() {
   });
 
   if (!isLive) return <Navigate to="/dashboard" replace />;
-  if (!state.onboarding.audit) return <Page heading="Audit your store"><Loading label="Checking your store" /></Page>;
+  if (!state.onboarding.audit) return <Page heading="Audit your store"><Loading label="Checking your store" variant="form" /></Page>;
   // An audit exists: there is nothing to run first. This is also where a finished run ends up.
   if (state.onboarding.audit.firstAuditAt) return <Navigate to="/dashboard" replace />;
 
@@ -143,7 +143,7 @@ export function AuditStore() {
                 ? 'Rankvora is reading your real products, collections and pages. This takes a few minutes, and you can leave this page: the audit keeps running and the page returns to it.'
                 : `Rankvora reads ${storeName}’s real products, collections and pages and checks them. The dashboard opens when the audit has finished.`}
           </span>
-          {finished && <Loading label="Loading your results" />}
+          {finished && <Loading label="Loading your results" variant="pillar" />}
           {finished && <div><s-button onClick={() => refreshLive()}>Open the dashboard</s-button></div>}
           {!finished && run.running && (
             <div className="rv-col" style={{ gap: 8 }} aria-live="polite">

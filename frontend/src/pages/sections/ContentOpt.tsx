@@ -51,7 +51,7 @@ function InventoryStats({ type, ids, noun }: { type: ResourceType; ids: string[]
 
 export function ContentOpt() {
   const { state } = useStore(); const [tab, setTab] = useSectionTab('content');
-  if (state.flags.loadingDemo) return <Page heading="Content Optimization"><Loading label="Loading content audit" /></Page>;
+  if (state.flags.loadingDemo) return <Page heading="Content Optimization"><Loading label="Loading content audit" variant="content" /></Page>;
   const counts: Record<string, number | undefined> = { products: state.products.length, collections: state.collections.length, articles: state.articles.length, pages: state.pages.length };
   const tabs = SECTION_TABS.content.map((t) => ({ id: t.id, label: t.label, count: counts[t.id] }));
   return (

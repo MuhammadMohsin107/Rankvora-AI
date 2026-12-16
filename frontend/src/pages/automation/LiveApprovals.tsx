@@ -56,7 +56,7 @@ export function LiveApprovals() {
         <s-button slot="secondary-actions" href="/seo">Find something to fix</s-button>
         <s-button slot="secondary-actions" href="/content/history">History</s-button>
       </Notice>
-      {load.state === 'loading' && <Loading label="Checking for drafts" />}
+      {load.state === 'loading' && <Loading label="Checking for drafts" variant="table" />}
       {load.state === 'error' && <ErrorState heading="Drafts could not be read" onRetry={() => setReload((n) => n + 1)}>{load.message}</ErrorState>}
       {load.state === 'ready' && waiting.length === 0 && <Empty heading="No drafts are waiting for a decision">{fixable.length === 0 ? 'None of the issues found in the latest audit can be written to your store by Rankvora AI right now.' : 'Open an issue that can be fixed, press Review and fix, and the drafts you do not save stay here.'}</Empty>}
       {load.state === 'ready' && waiting.length > 0 && (

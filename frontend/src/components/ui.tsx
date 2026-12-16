@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Card, Notice } from './viz';
+import { PageSkeleton, type SkeletonVariant } from './Skeleton';
 import type { Severity, BatchStatus, ApprovalStatus, DraftStatus, ConnectionStatus } from '../state/types';
 import { severityTone, severityLabel } from '../state/scoring';
 export type CheckStatus = 'pass' | 'fail' | 'partial' | 'unknown' | 'not-applicable';
@@ -100,10 +101,9 @@ export function Empty({ heading, children, action }: { heading: string; children
   );
 }
 
-export function Loading({ label = 'Loading' }: { label?: string }) {
-  return (
-    <Card><div className="rv-empty"><s-stack direction="inline" gap="base" alignItems="center" justifyContent="center"><s-spinner accessibilityLabel={label} size="large" /><s-text color="subdued">{label}…</s-text></s-stack></div></Card>
-  );
+/** A page's own loading state: placeholders shaped like it, under the heading the page already shows. */
+export function Loading({ label = 'Loading', variant = 'table' }: { label?: string; variant?: SkeletonVariant }) {
+  return <PageSkeleton variant={variant} label={label} header={false} />;
 }
 
 export function ErrorState({ heading, children, onRetry }: { heading: string; children?: ReactNode; onRetry?: () => void }) {

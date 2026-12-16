@@ -17,7 +17,7 @@ import { useMatchHeight } from '../../lib/useMatchHeight';
 
 export function Dashboard() {
   const { state, isLive } = useStore(); const toast = useToast(); const fit = useMatchHeight();
-  if (state.flags.loadingDemo) return <Page heading="Dashboard"><Loading label="Loading store health" /></Page>;
+  if (state.flags.loadingDemo) return <Page heading="Dashboard"><Loading label="Loading store health" variant="dashboard" /></Page>;
   // A connected store with a finished audit shows it, whether or not the setup answers are complete: results are never held behind setup.
   if (!state.onboarding.completed && !(isLive && hasFirstAudit(state))) {
     return (

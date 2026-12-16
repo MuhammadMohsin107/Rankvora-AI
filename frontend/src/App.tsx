@@ -14,6 +14,13 @@ import { routeElements } from './pages/routeElements';
 import { AUDIT_STORE_PATH, allowedBeforeFirstAudit, hasFirstAudit, needsFirstAudit } from './state/firstAudit';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Notice } from './components/viz';
+import { PageSkeleton, skeletonVariant } from './components/Skeleton';
+
+/** Before the app's frame exists: the skeleton of the page being opened, with the frame's own spacing. */
+function StartingSkeleton({ label }: { label: string }) {
+  const { pathname } = useLocation();
+  return <div className="rv-skel-boot rv-app rv-container"><PageSkeleton variant={skeletonVariant(pathname)} label={label} /></div>;
+}
 
 function PolarisGate({ children }: { children: React.ReactNode }) {
   const [status, setStatus] = useState<'loading' | 'ready' | 'missing'>(customElements.get('s-page') ? 'ready' : 'loading');
@@ -35,12 +42,12 @@ function PolarisGate({ children }: { children: React.ReactNode }) {
       </div>
     );
   }
-  return <div className="host-loading">Loading Polaris components…</div>;
+  return <StartingSkeleton label="Loading Polaris components" />;
 }
 
 function SignedOutEntry() {
   const { status } = useAuth();
-  if (status === 'loading') return <div className="host-loading">Loading your session…</div>;
+  if (status === 'loading') return <StartingSkeleton label="Loading your session" />;
   if (status === 'authenticated') return <Navigate to="/" replace />;
   if (isEmbedded()) return <EmbeddedUnavailable />;
   return <OpenFromShopify />;
@@ -54,7 +61,7 @@ function AppRoutes() {
   const { state, syncStatus, isLive, loadProblem, refreshLive } = useStore();
   const location = useLocation();
   if (isLive && syncStatus === 'loading' && !state.store.name) {
-    return <div className="host-loading">Loading store data…</div>;
+    return <PageSkeleton variant={skeletonVariant(location.pathname)} label="Loading store data" />;
   }
   // Without the store and the setup answers, an unreachable server looks exactly like a store that is not set up.
   // Say so, rather than sending the merchant through setup again.

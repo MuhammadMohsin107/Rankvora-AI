@@ -100,7 +100,7 @@ function Extra({ tab }: { tab: string }) {
 export function Speed() {
   const { state } = useStore(); const { tab } = useParams();
   const def = SECTION_TABS.speed.find((t) => t.id === tab);
-  if (state.flags.loadingDemo) return <Page heading="Speed"><Loading label="Loading speed audit" /></Page>;
+  if (state.flags.loadingDemo) return <Page heading="Speed"><Loading label="Loading speed audit" variant="speed" /></Page>;
   if (def) {
     const area = state.subAreas.find((a) => a.id === def.id);
     return (

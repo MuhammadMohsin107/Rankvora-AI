@@ -183,7 +183,7 @@ export function AiDiscovery() {
   const { state, isLive } = useStore(); const [tab, setTab] = useSectionTab('ai');
   // A connected store lists no fact conflicts (they are not measured), so the tab carries no badge for them.
   const conflicts = useMemo(() => (isLive ? 0 : truthFacts(state).filter((f) => f.status === 'conflict').length), [state.products, state.truthResolutions, isLive]);
-  if (state.flags.loadingDemo) return <Page heading="AI Discovery"><Loading label="Loading AI discovery audit" /></Page>;
+  if (state.flags.loadingDemo) return <Page heading="AI Discovery"><Loading label="Loading AI discovery audit" variant="ai" /></Page>;
   const tabs = SECTION_TABS.ai.map((t) => ({ id: t.id, label: t.label, count: t.id === 'products' ? conflicts || undefined : t.id === 'visibility' ? state.prompts.length : t.id === 'questions' ? state.qa.length : undefined, tone: (t.id === 'products' && conflicts ? 'critical' : undefined) as Tone | undefined }));
   return (
     <Page heading="AI Discovery" description="Whether assistants and shopping agents can find your store, read it correctly and act on your products." actions={<ReanalyzeButton />}>

@@ -10,6 +10,7 @@ import { useStore } from '../../state/store';
 import { Page, Card, StatTile, Pill, Meter, Donut, KV, Bar, type Tone, Notice } from '../../components/viz';
 import { LineChart } from '../../components/charts';
 import { SECTION_TABS } from '../../routes';
+import { InlineSkeleton } from '../../components/Skeleton';
 import { useToast } from '../../host/Toast';
 import { fmtRelative, fmtNum, fmtMoney } from '../../fixtures/util';
 import type { Connection } from '../../state/types';
@@ -205,7 +206,7 @@ function LiveConnectDialog({ c, onClose }: { c: Connection; onClose: () => void 
         : picking ? (<>
           <p style={{ margin: 0 }} className="rv-muted">Signed in as {c.account}. Rankvora only reads from the property you choose. Nothing is changed there.</p>
           {problem ? <Notice tone="critical" heading="Google did not list your properties"><s-paragraph>{problem}</s-paragraph></Notice>
-            : options === null ? <p style={{ margin: 0 }} className="rv-muted">Asking Google which properties this account can read…</p>
+            : options === null ? <InlineSkeleton label="Asking Google which properties this account can read" />
               : options.length === 0 ? <Notice tone="warning" heading="No properties found"><s-paragraph>{c.account} has no {c.id === 'gsc' ? 'Search Console' : 'Google Analytics 4'} property Rankvora can read. Add one in Google, or reconnect with another account.</s-paragraph></Notice>
                 : <s-select label="Property" value={prop} onChange={(e) => setProp(e.currentTarget.value)}>{options.map((p) => <s-option key={p.id} value={p.id}>{p.label}</s-option>)}</s-select>}
         </>)
@@ -273,7 +274,7 @@ function LiveSettingsBody({ c, onClose }: { c: Connection; onClose: () => void }
       </div>
       <div className="rv-row" style={{ gap: 6 }}><span className="rv-muted" style={{ fontSize: 12 }}>Used for</span>{c.dependentFeatures.map((f) => <Pill key={f} tone={on ? 'info' : 'neutral'}>{f}</Pill>)}</div>
       {google && on && (problem ? <Notice tone="critical" heading="Google did not list your properties"><s-paragraph>{problem}</s-paragraph></Notice>
-        : options === null ? <p style={{ margin: 0 }} className="rv-muted">Asking Google which properties this account can read…</p>
+        : options === null ? <InlineSkeleton label="Asking Google which properties this account can read" />
           : <s-select label="Property" value={value} details="Rankvora only reads from it. Nothing is changed there." onChange={(e) => setProp(e.currentTarget.value)}>{options.some((p) => p.id === value) ? null : <s-option value={value}>{value}</s-option>}{options.map((p) => <s-option key={p.id} value={p.id}>{p.label}</s-option>)}</s-select>)}
     </Dialog>
   );
