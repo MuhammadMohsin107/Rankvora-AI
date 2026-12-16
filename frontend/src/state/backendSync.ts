@@ -162,6 +162,7 @@ function crawlReasonText(reason: string | null): string {
     case 'unreachable': return 'The storefront could not be reached.';
     case 'disabled': return 'Reading the storefront is switched off.';
     case 'no_targets': return 'There were no published pages to read.';
+    case 'temporarily_refused': return 'The storefront answered “try again later”, so no page could be read.';
     default: return 'No storefront page could be read.';
   }
 }
@@ -875,6 +876,12 @@ export function applyAuditAndFindings(
 
     for (const f of rows) {
       const def = defOf.get(f.id)!;
+      // The page's own wording for an issue describes a typical case ("returns 404"). A connected store
+      // shows what its audit actually found.
+      def.title = f.title;
+      def.summary = f.problem || f.title;
+      if (f.why) def.why = f.why;
+      if (f.recommendation) def.recommendation = f.recommendation;
       const open = f.status === 'open' || f.status === 'reviewed';
       const verdict = open ? fixVerdicts?.byFinding.get(f.id) : undefined;
       if (verdict && fixVerdicts) addVerdict(liveFixByIssue, def.id, verdict, fixVerdicts);

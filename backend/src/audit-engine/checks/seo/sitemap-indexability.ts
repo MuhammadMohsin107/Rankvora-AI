@@ -3,6 +3,7 @@ import { unavailableResult } from '../../types.js';
 import { scoreSubPillar } from '../../scoring.js';
 import { isAllowed, parseRobots } from '../../storefront/robots.js';
 import type { StoreSnapshot } from '../../store-data/types.js';
+import { isTemporaryRefusal } from '../../storefront/refusals.js';
 
 /**
  * ─── SEO · Sitemap & indexability ────────────────────────────────────
@@ -52,11 +53,21 @@ export const sitemapIndexabilityCheck: AuditCheck = {
     const rows: SubPillarEvidenceRow[] = [];
     const findings: SubPillarFindingResult[] = [];
     let healthy = 0;
-    const analyzed = 3; // the three probes below — each a real HTTP request with a real answer
+    // Each probe the storefront actually answered. One refused with "not now" says nothing about the
+    // store, so it gets no row, no finding and no place in the score.
+    const gated = storefront.passwordProtected;
+    const answered = {
+      homepage: gated || !isTemporaryRefusal(storefront.homepage.status),
+      robots: !isTemporaryRefusal(storefront.robots.status),
+      sitemap: !isTemporaryRefusal(storefront.sitemap.status),
+    };
+    const analyzed = Object.values(answered).filter(Boolean).length;
+    if (analyzed === 0) {
+      return unavailableResult('sitemap', `Your storefront answered HTTP ${storefront.homepage.status}, which means “too busy, try again later”, so indexability was not checked. Run the audit again later.`);
+    }
 
     // ── 1. Storefront gate ──
-    const gated = storefront.passwordProtected;
-    rows.push({
+    if (answered.homepage) rows.push({
       id: 'probe:homepage',
       status: gated ? BLOCKED : storefront.homepage.status === 200 ? HEALTHY : MISSING,
       facet: 'Storefront',
@@ -94,7 +105,7 @@ export const sitemapIndexabilityCheck: AuditCheck = {
     const blocked = robots.status === 200 ? SEARCH_CRAWLERS.filter((agent) => blockedEntirely(robotsBody, agent)) : [];
     const everyone = blocked.length === SEARCH_CRAWLERS.length;
     const robotsHealthy = robots.status === 200 && robotsBody.length > 0 && blocked.length === 0;
-    rows.push({
+    if (answered.robots) rows.push({
       id: 'probe:robots',
       status: robots.status !== 200 ? MISSING : blocked.length > 0 ? BLOCKED : HEALTHY,
       facet: 'robots.txt',
@@ -130,7 +141,7 @@ export const sitemapIndexabilityCheck: AuditCheck = {
     // ── 3. sitemap.xml ──
     const sitemap = storefront.sitemap;
     const sitemapHealthy = sitemap.status === 200;
-    rows.push({
+    if (answered.sitemap) rows.push({
       id: 'probe:sitemap',
       status: sitemapHealthy ? HEALTHY : gated ? BLOCKED : MISSING,
       facet: 'sitemap.xml',
@@ -138,7 +149,7 @@ export const sitemapIndexabilityCheck: AuditCheck = {
       current: { label: 'sitemap.xml', value: sitemapHealthy ? 'Reachable' : `HTTP ${sitemap.status}${gated ? ' (behind password)' : ''}`, meta: 'live probe' },
     });
     if (sitemapHealthy) healthy += 1;
-    else if (!gated) {
+    else if (!gated && answered.sitemap) {
       // Behind the password gate the sitemap 404 is a SYMPTOM of the critical finding above —
       // raising a second finding for it would double-charge one root cause.
       findings.push({
@@ -156,7 +167,7 @@ export const sitemapIndexabilityCheck: AuditCheck = {
       });
     }
 
-    if (gateFinding) gateFinding.scoreLift = Math.round(((sitemapHealthy ? 1 : 2) / analyzed) * 100);
+    if (gateFinding) gateFinding.scoreLift = Math.round(((sitemapHealthy || !answered.sitemap ? 1 : 2) / analyzed) * 100);
 
     return {
       subPillar: 'sitemap',
@@ -166,7 +177,7 @@ export const sitemapIndexabilityCheck: AuditCheck = {
       healthyCount: healthy,
       details: {
         status: 'ok',
-        summary: `${healthy} of ${analyzed} indexability probes passed (storefront reachability, robots.txt, sitemap.xml — all live HTTP checks). Per-page noindex and canonical coverage need a full page crawl and are not claimed here.`,
+        summary: `${healthy} of ${analyzed} indexability probes passed (storefront reachability, robots.txt, sitemap.xml — all live HTTP checks). Per-page noindex and canonical coverage need a full page crawl and are not claimed here.${analyzed < 3 ? ` ${3 - analyzed} of the probes got “try again later” from your storefront and were not measured.` : ''}`,
         healthChip: `${healthy}/${analyzed} probes pass`,
         contextLabel: 'Storefront',
         contextValue: gated ? 'Password-protected' : 'Publicly reachable',

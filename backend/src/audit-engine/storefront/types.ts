@@ -22,7 +22,9 @@ export type CrawlFailureReason =
   | 'too_large'
   | 'redirect_loop'
   | 'blocked'
-  | 'aborted';
+  | 'aborted'
+  /** HTTP 429, 502, 503 or 504: not served this time, so nothing is known about what is there. */
+  | 'temporarily_refused';
 
 export interface CrawlHeading {
   /** 1-6. */
@@ -205,6 +207,7 @@ export type CrawlUnavailableReason =
   | 'disabled'
   | 'password_gated'
   | 'unreachable'
+  | 'temporarily_refused'
   | 'no_targets';
 
 export interface StorefrontCrawl {

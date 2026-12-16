@@ -1,4 +1,5 @@
 import type { SnapshotStorefront, StorefrontProbe } from './types.js';
+import { RetryBudget, fetchStorefront } from '../storefront/refusals.js';
 
 /**
  * ─── Storefront reachability probes ──────────────────────────────────
@@ -15,15 +16,15 @@ import type { SnapshotStorefront, StorefrontProbe } from './types.js';
 const PROBE_TIMEOUT_MS = 12_000;
 const USER_AGENT = 'ScoreloAuditBot/1.0 (+https://scorelo.app/bot)';
 
-async function probe(url: string, captureBody: boolean): Promise<StorefrontProbe> {
+async function probe(url: string, captureBody: boolean, retries: RetryBudget): Promise<StorefrontProbe> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
   try {
-    const response = await fetch(url, {
+    const response = await fetchStorefront(url, {
       redirect: 'follow',
       signal: controller.signal,
       headers: { 'User-Agent': USER_AGENT, Accept: 'text/html,text/plain,application/xml;q=0.9,*/*;q=0.8' },
-    });
+    }, retries);
     // Shopify's storefront gate answers with a redirect chain ending at /password.
     const passwordGated = new URL(response.url).pathname === '/password';
     const body = captureBody && response.ok ? (await response.text()).slice(0, 65_536) : undefined;
@@ -37,10 +38,11 @@ async function probe(url: string, captureBody: boolean): Promise<StorefrontProbe
 }
 
 export async function probeStorefront(origin: string): Promise<SnapshotStorefront> {
+  const retries = new RetryBudget(3);
   const [homepage, robots, sitemap] = await Promise.all([
-    probe(`${origin}/`, false),
-    probe(`${origin}/robots.txt`, true),
-    probe(`${origin}/sitemap.xml`, true),
+    probe(`${origin}/`, false, retries),
+    probe(`${origin}/robots.txt`, true, retries),
+    probe(`${origin}/sitemap.xml`, true, retries),
   ]);
   return {
     homepage,

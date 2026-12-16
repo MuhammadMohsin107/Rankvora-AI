@@ -244,6 +244,12 @@ describe('backendSync', () => {
     expect(titleIssue?.fixAvailable).toBe(true);
     expect(titleIssue?.liveFix?.findingIds).toEqual([55]);
     expect(live.results.filter((r) => r.fixAvailable).map((r) => r.issueId)).toEqual(['title-long']);
+    // The issue reads as this audit found it, not as the page's built-in description of a typical case.
+    const titleDef = live.issueTypes.find((i) => i.id === 'title-long');
+    expect(titleDef?.title).toBe('Title tags too long on 2 products');
+    expect(titleDef?.summary).toBe('2 product titles exceed 60 characters.');
+    expect(titleDef?.why).toBe('Long titles truncate in search.');
+    expect(titleDef?.recommendation).toBe('Shorten product titles.');
   });
 
   it('backendActionFor maps START_SCAN and KEYWORDS_TRACK to real repositories and reports the server outcome', async () => {

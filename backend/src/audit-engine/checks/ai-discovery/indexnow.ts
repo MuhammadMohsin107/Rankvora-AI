@@ -189,7 +189,7 @@ export const indexNowCheck: AuditCheck = {
     // discover and re-check every page between pings, so a store that cannot serve one is relying
     // on submissions and link-following alone.
     const sitemap = crawl?.sitemap ?? null;
-    if (!crawl || crawl.passwordGated || !sitemap || sitemap.passwordGated) {
+    if (!crawl || crawl.passwordGated || !sitemap || sitemap.passwordGated || sitemap.reason === 'temporarily_refused') {
       signals.push({
         id: 'sitemap',
         label: '/sitemap.xml',

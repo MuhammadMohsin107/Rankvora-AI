@@ -18,6 +18,7 @@ const REASONS: Record<string, (subject: string) => string> = {
   disabled: (subject) => `Storefront crawling is switched off for this Rankvora AI instance, so ${subject} could not be measured.`,
   password_gated: (subject) => `Your storefront is password protected, so Rankvora AI could not load any of your pages and ${subject} could not be measured. Remove the password under Online Store → Preferences in Shopify, then run the audit again.`,
   unreachable: (subject) => `Rankvora AI could not load any page of your storefront, so ${subject} could not be measured.`,
+  temporarily_refused: (subject) => `Your storefront answered “too busy, try again later” to Rankvora AI’s requests, so ${subject} could not be measured. Run the audit again later.`,
   no_targets: (subject) => `Rankvora AI found no published storefront pages to load, so ${subject} could not be measured.`,
 };
 

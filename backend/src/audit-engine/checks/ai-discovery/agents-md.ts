@@ -174,9 +174,13 @@ export const agentsMdCheck: AuditCheck = {
     // Nothing could be interpreted — gated, or the storefront was unreachable. Reported as not
     // measured, never as "no agent files", because those are different facts about the store.
     if (measurable.length === 0) {
+      // The status Shopify actually answered, from whichever request was refused.
+      const refused = [crawl.agentsMd, crawl.llmsTxt, ...crawl.failures].find((entry) => entry?.reason === 'temporarily_refused');
       return unavailableResult(
         'agents-md',
-        crawl.passwordGated
+        refused
+          ? `Your storefront answered HTTP ${refused.status}, which means “too busy, try again later”, so agents.md and llms.txt were not checked. Run the audit again later.`
+          : crawl.passwordGated
           ? 'Your storefront is password protected, so every URL returns the password screen and Rankvora AI cannot tell whether agents.md or llms.txt exist. Remove the password under Online Store → Preferences in Shopify, then run the audit again.'
           : 'Rankvora AI could not reach your storefront, so it could not check whether agents.md or llms.txt exist.',
       );

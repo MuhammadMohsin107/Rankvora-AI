@@ -17,6 +17,7 @@ import {
 } from './html-parser.js';
 import { comparableFromString, comparableUrl, resolveCanonical } from './canonical-url.js';
 import { PROBEABLE_CRAWLERS } from './ai-crawlers.js';
+import { RetryBudget, fetchStorefront, isTemporaryRefusal } from './refusals.js';
 import type {
   BotAccessProbe,
   CanonicalTargetStatus,
@@ -153,6 +154,9 @@ export class StorefrontCrawler {
     }
   }
 
+  /** Retries left for refused requests in this crawl. */
+  private readonly retries = new RetryBudget();
+
   private headers(accept: string): Record<string, string> {
     const headers: Record<string, string> = { 'User-Agent': env.crawlUserAgent, Accept: accept };
     if (this.cookie) headers.Cookie = this.cookie;
@@ -180,11 +184,15 @@ export class StorefrontCrawler {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), env.crawlTimeoutMs);
       try {
-        const response = await fetch(current, {
+        const response = await fetchStorefront(current, {
           redirect: 'manual',
           signal: controller.signal,
           headers: this.headers(accept),
-        });
+        }, this.retries);
+
+        if (isTemporaryRefusal(response.status)) {
+          return { ok: false, reason: 'temporarily_refused', status: response.status, detail: `HTTP ${response.status}`, finalUrl: current };
+        }
 
         if (response.status >= 300 && response.status < 400) {
           const location = response.headers.get('location');
@@ -339,10 +347,10 @@ export class StorefrontCrawler {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), env.crawlTimeoutMs);
     try {
-      const head = await fetch(url, { method: 'HEAD', redirect: 'follow', signal: controller.signal, headers: this.headers('*/*') });
-      if (head.status !== 405 && head.status !== 501) return head.status;
-      const get = await fetch(url, { method: 'GET', redirect: 'follow', signal: controller.signal, headers: this.headers('text/html') });
-      return get.status;
+      const head = await fetchStorefront(url, { method: 'HEAD', redirect: 'follow', signal: controller.signal, headers: this.headers('*/*') }, this.retries);
+      if (head.status !== 405 && head.status !== 501) return isTemporaryRefusal(head.status) ? 0 : head.status;
+      const get = await fetchStorefront(url, { method: 'GET', redirect: 'follow', signal: controller.signal, headers: this.headers('text/html') }, this.retries);
+      return isTemporaryRefusal(get.status) ? 0 : get.status;
     } catch {
       // 0 means "not verified" — never reported as a broken link.
       return 0;
@@ -361,11 +369,12 @@ export class StorefrontCrawler {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), env.crawlTimeoutMs);
     try {
-      let response = await fetch(url, { method: 'HEAD', redirect: 'manual', signal: controller.signal, headers: this.headers('text/html') });
+      let response = await fetchStorefront(url, { method: 'HEAD', redirect: 'manual', signal: controller.signal, headers: this.headers('text/html') }, this.retries);
       if (response.status === 405 || response.status === 501) {
-        response = await fetch(url, { method: 'GET', redirect: 'manual', signal: controller.signal, headers: this.headers('text/html') });
+        response = await fetchStorefront(url, { method: 'GET', redirect: 'manual', signal: controller.signal, headers: this.headers('text/html') }, this.retries);
         await response.body?.cancel();
       }
+      if (isTemporaryRefusal(response.status)) return { status: response.status, location: null, reason: 'temporarily_refused' };
       const location = response.status >= 300 && response.status < 400 ? response.headers.get('location') : null;
       return { status: response.status, location: location ? new URL(location, url).toString() : null, reason: null };
     } catch (error) {
@@ -395,7 +404,7 @@ export class StorefrontCrawler {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), env.crawlTimeoutMs);
     try {
-      const response = await fetch(`${this.origin}/`, {
+      const response = await fetchStorefront(`${this.origin}/`, {
         method: 'GET',
         redirect: 'follow',
         signal: controller.signal,
@@ -403,7 +412,7 @@ export class StorefrontCrawler {
         // A gated store should answer a bot exactly as it answers the public, and borrowing our
         // unlocked session would report an open door that no crawler can actually walk through.
         headers: { 'User-Agent': userAgent, Accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.8' },
-      });
+      }, this.retries);
       const body = await response.text();
       return {
         bot,
@@ -411,7 +420,7 @@ export class StorefrontCrawler {
         status: response.status,
         bytes: Buffer.byteLength(body, 'utf8'),
         passwordGated: isPasswordGate(response.url || `${this.origin}/`, response.status),
-        reason: null,
+        reason: response.status === 429 ? 'temporarily_refused' : null,
       };
     } catch (error) {
       // Status 0 with a reason is "not measured". A timeout is not evidence of a block.
@@ -557,7 +566,7 @@ export class StorefrontCrawler {
     } else if (!homeProbe.ok) {
       return {
         ...base,
-        unavailableReason: 'unreachable',
+        unavailableReason: homeProbe.reason === 'temporarily_refused' ? 'temporarily_refused' : 'unreachable',
         failures: [{ url: `${this.origin}/`, pageType: 'home', resourceId: null, reason: homeProbe.reason, status: homeProbe.status, detail: homeProbe.detail }],
         warnings: [...warnings, `The storefront could not be reached (${homeProbe.detail}).`],
       };
@@ -590,7 +599,7 @@ export class StorefrontCrawler {
 
     // ── Non-HTML resources, in parallel with each other ──
     const keyPath = this.indexNowKeyPath();
-    const [robots, sitemap, agentsMd, llmsTxt, indexNowKeyFile] = await Promise.all([
+    const [robots, fetchedSitemap, agentsMd, llmsTxt, indexNowKeyFile] = await Promise.all([
       this.fetchResource('/robots.txt', 'text/plain,*/*;q=0.8'),
       this.fetchResource('/sitemap.xml', 'application/xml,text/xml;q=0.9,*/*;q=0.8'),
       this.fetchResource('/agents.md', 'text/markdown,text/plain;q=0.9,*/*;q=0.8'),
@@ -598,6 +607,7 @@ export class StorefrontCrawler {
       keyPath ? this.fetchResource(keyPath, 'text/plain,*/*;q=0.8') : Promise.resolve(null),
     ]);
 
+    let sitemap = fetchedSitemap;
     const sitemapUrls: string[] = [];
     const sitemapRecords: SitemapEntry[] = [];
     if (robots.body) sitemapUrls.push(...extractRobotsSitemaps(robots.body));
@@ -608,11 +618,15 @@ export class StorefrontCrawler {
         // One level of the index is followed so "the sitemap lists URLs" can be answered from
         // real content rather than inferred from the index alone.
         const children = locations.filter((url) => this.sameOrigin(url)).slice(0, 3);
+        let refused = 0;
         const fetched = await pooled(children, env.crawlConcurrency, async (url) => {
           const response = await this.request(url, 'application/xml,text/xml');
+          if (!response.ok && response.reason === 'temporarily_refused') refused += 1;
           return response.ok && !isPasswordGate(response.finalUrl, response.status) ? response.body : null;
         });
         for (const body of fetched) if (body) sitemapRecords.push(...extractSitemapEntries(body));
+        // An index whose pages were all refused was not read: "it lists nothing" would be untrue.
+        if (children.length > 0 && refused === children.length) sitemap = { ...sitemap, status: 429, body: null, reason: 'temporarily_refused' };
       } else {
         sitemapRecords.push(...extractSitemapEntries(sitemap.body));
       }
@@ -649,7 +663,8 @@ export class StorefrontCrawler {
       origin: this.origin,
       startedAt,
       available: pages.length > 0,
-      unavailableReason: pages.length > 0 ? null : 'unreachable',
+      unavailableReason: pages.length > 0 ? null
+        : failures.length > 0 && failures.every((failure) => failure.reason === 'temporarily_refused') ? 'temporarily_refused' : 'unreachable',
       passwordGated: false,
       pages,
       failures,

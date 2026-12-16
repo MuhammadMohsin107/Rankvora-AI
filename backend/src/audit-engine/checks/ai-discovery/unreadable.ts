@@ -40,6 +40,8 @@ export function unreadableReason(resource: FetchedResource | null): string | nul
       return 'The response was too large to read';
     case 'aborted':
       return 'The request was cancelled before it finished';
+    case 'temporarily_refused':
+      return `The storefront answered HTTP ${resource.status}, which means “not now”, so this was not read`;
     default:
       break;
   }

@@ -26,6 +26,8 @@ function Overview() {
   const ga4 = state.connections.find((c) => c.id === 'ga4'); const last28 = state.traffic.slice(-28); const aiVisits = last28.reduce((a, d) => a + d.aiReferral, 0);
   const promptArea = ps.areas.find((a) => a.area.id === 'prompt-tracking'); const agentReady = state.products.filter(ready).length; const ai = state.aiSettings;
   const files = [ai.llmsPublished, ai.agentsPublished, ai.indexNowPublished].filter(Boolean).length;
+  // "0 of 3" is a claim about the storefront: when the files could not be read, there is no number to show.
+  const filesUnread = isLive && (!ai.agentFiles || ai.agentFiles.some((f) => /llms\.txt|agents\.md/.test(f.path) && (f.state === 'unreadable' || f.state === 'password')));
   const facts = useMemo(() => (isLive ? [] : truthFacts(state)), [state.products, state.truthResolutions, isLive]); const verified = facts.filter((f) => f.status === 'verified').length;
   const readiness = state.productReadiness.live; const referrals = ai.aiReferrals;
   return (
@@ -39,7 +41,7 @@ function Overview() {
         {isLive
           ? <StatTile icon="product" tone="info" label="Agent-ready products" value={readiness ? readiness.healthy : null} sub={readiness ? `of ${readiness.analyzed} checked` : 'Not checked yet. Press Check my products.'} href="/ai/products" />
           : <StatTile icon="product" tone="info" label="Agent-ready products" value={agentReady} sub={`of ${state.products.length} · description, GTIN and category`} href="/ai/products" />}
-        <StatTile icon="file" tone={files === 3 ? 'success' : 'warning'} label="Discovery files live" value={`${files}/3`} sub="llms.txt, agents.md, IndexNow key" href="/ai/crawlers" />
+        <StatTile icon="file" tone={files === 3 ? 'success' : 'warning'} label="Discovery files live" value={filesUnread ? null : `${files}/3`} sub={filesUnread ? 'Your storefront files could not be read' : 'llms.txt, agents.md, IndexNow key'} href="/ai/crawlers" />
         {isLive
           ? <StatTile icon="check-circle" tone="neutral" label="Verified product facts" value={null} sub="Not measured for a connected store yet" href="/ai/products" />
           : <StatTile icon="check-circle" tone="success" label="Verified product facts" value={Math.round((verified / (facts.length || 1)) * 100)} unit="%" sub={`${fmtNum(verified)} of ${fmtNum(facts.length)}`} href="/ai/products" />}
