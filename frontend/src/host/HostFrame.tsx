@@ -39,7 +39,12 @@ export function HostFrame({ children }: { children: ReactNode }) {
   // Inside the admin the way back is the arrow in Shopify's title bar. Home, setup and the first analysis have
   // nowhere to fall back to, so they show it only after another page.
   const noWayOut = location.pathname === '/dashboard' || location.pathname === AUDIT_STORE_PATH || onboarding;
-  const goBack = useBack(noWayOut ? undefined : parent ?? '/dashboard');
+  const { path, to, goBack } = useBack(noWayOut ? undefined : parent ?? '/dashboard');
+  // The title bar writes the way back as a link, so it carries the name of the page it goes to.
+  const headings = useRef(new Map<string, string>());
+  const heading = pageInfo?.heading;
+  useEffect(() => { if (heading) headings.current.set(path, heading); else headings.current.delete(path); }, [path, heading]);
+  const backName = to === null ? '' : headings.current.get(to) ?? PRIMARY_NAV.find((p) => p.id === sectionForPath(to.split('?')[0]))!.title;
   useEffect(() => { setOpen(false); }, [location.pathname]);
   // Moving to another section moves keyboard and screen-reader focus to the content, not back to the top of the sidebar.
   const firstSection = useRef(true);
@@ -59,8 +64,8 @@ export function HostFrame({ children }: { children: ReactNode }) {
         </s-app-nav>
         {goBack && (
           // App Bridge draws this in the admin's title bar; nothing of it appears inside the page.
-          <ui-title-bar title={pageInfo?.heading ?? secDef.title}>
-            <button variant="breadcrumb" type="button" onClick={goBack}>Back</button>
+          <ui-title-bar title={heading ?? secDef.title}>
+            <button variant="breadcrumb" type="button" onClick={goBack}>{backName}</button>
           </ui-title-bar>
         )}
         <main className="host-main" id="app-main" tabIndex={-1}>

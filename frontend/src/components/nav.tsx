@@ -6,13 +6,14 @@ import { SECTION_TABS, type SectionId } from '../routes';
 const SHOPIFY_PARAMS = ['embedded', 'hmac', 'host', 'id_token', 'locale', 'session', 'shop', 'timestamp'];
 
 /**
- * A way back to the page the merchant was on before this one, or null when there is none.
+ * The page the merchant was on before this one: where it is (`to`) and how to get there (`goBack`), both
+ * null when there is none. `path` is the page being shown, written the same way as `to`.
  *
  * The app keeps its own list of pages visited: the browser's history inside the admin's frame also holds
  * entries App Bridge made, and cannot say which page came before. `fallback` is used when the app was
  * opened straight on an inner page, so that page still has a way out.
  */
-export function useBack(fallback: string | undefined): (() => void) | null {
+export function useBack(fallback: string | undefined): { path: string; to: string | null; goBack: (() => void) | null } {
   const { pathname, search } = useLocation(); const type = useNavigationType(); const navigate = useNavigate();
   const params = new URLSearchParams(search); SHOPIFY_PARAMS.forEach((name) => params.delete(name));
   const path = params.size > 0 ? `${pathname}?${params}` : pathname;
@@ -34,7 +35,7 @@ export function useBack(fallback: string | undefined): (() => void) | null {
 
   const target = visited[visited.length - 2] ?? fallback;
   const goBack = useCallback(() => { if (target) { goingBack.current = true; navigate(target); } }, [navigate, target]);
-  return target ? goBack : null;
+  return { path, to: target ?? null, goBack: target ? goBack : null };
 }
 
 /** Intercepts clicks on Polaris links/buttons with in-app hrefs so React Router handles them. */

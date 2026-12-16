@@ -123,7 +123,9 @@ describe('App integration routing and auth gates', () => {
     act(() => { window.history.pushState({}, '', '/integrations'); window.dispatchEvent(new PopStateEvent('popstate')); });
     expect(await screen.findByText('route: integrations')).toBeInTheDocument();
 
-    fireEvent.click(container.querySelector('ui-title-bar button[variant="breadcrumb"]')!);
+    const back = container.querySelector('ui-title-bar button[variant="breadcrumb"]')!;
+    expect(back).toHaveTextContent('Dashboard');
+    fireEvent.click(back);
     expect(await screen.findByText('route: dashboard')).toBeInTheDocument();
     expect(container.querySelector('ui-title-bar')).toBeNull();
   });
