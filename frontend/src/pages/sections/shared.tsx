@@ -210,7 +210,7 @@ export function PillarSummary({ pillar, children }: { pillar: PillarId; children
           </div>
         </div>
         <div className="rv-col" style={{ gap: 12 }}>
-          <span className="rv-muted">{open.length} open issue{open.length === 1 ? '' : 's'} across {ps.measured} of {ps.total} measured areas</span>
+          <span className="rv-muted">{open.length} open issue{open.length === 1 ? '' : 's'} · {ps.measured} of {ps.total} areas measured</span>
           <SeverityBar counts={counts} />
         </div>
       </div>

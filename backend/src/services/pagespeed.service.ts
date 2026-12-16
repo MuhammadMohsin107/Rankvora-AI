@@ -360,9 +360,9 @@ function parseOpportunities(audits: Record<string, LighthouseAudit> | undefined)
  */
 function describeApiFailure(status: number, googleStatus: string | undefined, subject: string): string {
   if (status === 429 || googleStatus === 'RESOURCE_EXHAUSTED') {
-    return pagespeedKeyed()
-      ? 'Google’s PageSpeed Insights quota for this server’s API key is exhausted. Measurements resume when the quota resets.'
-      : 'Google rate-limited this measurement. This server calls PageSpeed Insights without an API key, which shares a small anonymous quota — set PAGESPEED_API_KEY to get a quota of its own.';
+    // Shown to the merchant, who can do nothing about this server’s key or quota, so neither is named.
+    // `npm run verify:pagespeed` tells the operator whether a key is set.
+    return 'Google’s speed test is not available right now because Google rate-limited the request. Try again later.';
   }
   if (status === 400 || googleStatus === 'INVALID_ARGUMENT') {
     return `Google could not load ${subject} to measure it. It must be reachable from the public internet — check that it is not password-protected, blocked to bots, or behind a redirect loop.`;

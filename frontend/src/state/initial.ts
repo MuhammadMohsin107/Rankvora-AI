@@ -12,7 +12,7 @@ import { NOW } from '../fixtures/util';
 import { applyScenario } from './scenarios';
 import { overallScore } from './scoring';
 
-export const STATE_VERSION = 40;
+export const STATE_VERSION = 41;
 
 /** Which sub-areas can be measured given connections and settings. */
 export function measuredAreas(state: Pick<DemoState, 'subAreas' | 'connections' | 'aiSettings' | 'prompts'>): SubArea[] {
