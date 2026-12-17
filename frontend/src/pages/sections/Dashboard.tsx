@@ -1,4 +1,6 @@
+import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
+import type { Signal } from '../../data/dashboard/signals.repository';
 import { SRC } from '../../state/sources';
 import { ListTable } from '../../components/table';
 import { useStore } from '../../state/store';
@@ -14,6 +16,18 @@ import { fmtDateTime, fmtRelative, fmtNum } from '../../fixtures/util';
 import { useToast } from '../../host/Toast';
 import { hasFirstAudit } from '../../state/firstAudit';
 import { useMatchHeight } from '../../lib/useMatchHeight';
+
+/**
+ * What an outcome tile says under its "—" when the server had no reading to give: the one action that
+ * would fix it, the server's own sentence, or — when the server did not answer at all — that.
+ */
+function noReading(signal: Signal<unknown> | undefined, connect: { href: string; connect: string; property: string }): ReactNode {
+  if (!signal) return 'Could not be read right now';
+  if (signal.status === 'ready') return null;
+  if (signal.reason === 'not_connected') return <s-link href={connect.href}>{connect.connect}</s-link>;
+  if (signal.reason === 'no_property') return <s-link href={connect.href}>{connect.property}</s-link>;
+  return signal.message;
+}
 
 export function Dashboard() {
   const { state, isLive } = useStore(); const toast = useToast(); const fit = useMatchHeight();
@@ -36,14 +50,17 @@ export function Dashboard() {
     );
   }
   const o = overallScore(state); const all = findings(state); const open = all.filter((f) => f.result.status === 'open'); const passed = all.filter((f) => f.result.status === 'passed'); const counts = sevCounts(open);
-  const scan = lastCompleteScan(state); const running = runningWork(state); const approvals = waitingApprovals(state); const verified = recentlyVerified(state); const next = nextScanAt(state);
+  const scan = lastCompleteScan(state); const running = runningWork(state); const approvals = waitingApprovals(state); const verified = recentlyVerified(state); const next = nextScanAt(state, isLive);
   const history = state.scoreHistory; const prev = history.length > 1 ? history[history.length - 2] : null; const delta = o.score !== null && prev?.overall != null ? o.score - prev.overall : null;
   const gsc = state.connections.find((c) => c.id === 'gsc'); const ga4 = state.connections.find((c) => c.id === 'ga4'); const psi = state.connections.find((c) => c.id === 'psi');
   const last28 = state.traffic.slice(-28); const clicks = last28.reduce((a, d) => a + d.organicClicks, 0); const aiVisits = last28.reduce((a, d) => a + d.aiReferral, 0);
+  // A connected store's two Google outcome tiles come from the server's own readings: a real number, or the reason there is none. Never a 0 for a source that was not read.
+  const sigs = state.dashboardSignals; const searchSig = sigs?.searchTraffic; const referralSig = sigs?.aiReferrals;
+  const search = searchSig?.status === 'ready' ? searchSig.data : null; const referrals = referralSig?.status === 'ready' ? referralSig.data : null;
   const lcp = state.speedTests.filter((t) => t.templateId === 'tpl-product' && t.device === 'mobile').sort((a, b) => b.runAt.localeCompare(a.runAt))[0];
   const promptArea = o.pillars.ai.areas.find((a) => a.area.id === 'prompt-tracking');
   const expired = state.connections.filter((c) => c.status === 'expired' || c.status === 'failed');
-  const todo = [!state.prompts.length && { title: 'AI prompt monitoring', text: 'Add the questions customers ask, to see whether assistants name your store.', href: '/ai/visibility', cta: 'Add questions' }, !state.aiSettings.indexNowPublished && { title: 'IndexNow key', text: 'Publish a key file so page changes reach Bing and other engines at once.', href: '/ai/visibility', cta: 'Set up' }, !state.aiSettings.llmsPublished && { title: 'llms.txt and agents.md', text: 'Generate both files from the catalogue and publish them at the storefront root.', href: '/ai/crawlers', cta: 'Generate' }].filter(Boolean) as { title: string; text: string; href: string; cta: string }[];
+  const todo = [!state.prompts.length && { title: 'AI prompt monitoring', text: 'Add the questions customers ask, to see whether assistants name your store.', href: '/ai/visibility', cta: 'Add questions' }, !state.aiSettings.indexNowPublished && { title: 'IndexNow key', text: 'Publish a key file so page changes reach Bing and other engines at once.', href: areaHref('sitemap-indexability'), cta: 'Set up' }, !state.aiSettings.llmsPublished && { title: 'llms.txt and agents.md', text: 'Generate both files from the catalogue and publish them at the storefront root.', href: '/ai/crawlers', cta: 'Generate' }].filter(Boolean) as { title: string; text: string; href: string; cta: string }[];
   const healthy = PILLARS.reduce((a, p) => a + o.pillars[p.id].healthy, 0); const analyzed = PILLARS.reduce((a, p) => a + o.pillars[p.id].analyzed, 0);
   const exportCsv = () => {
     const rows = [['date', 'overall', 'seo', 'content', 'speed', 'ai', 'issuesOpen', 'note'], ...history.map((h) => [h.date, h.overall, h.seo, h.content, h.speed, h.ai, h.issuesOpen, h.note ?? ''])];
@@ -52,6 +69,13 @@ export function Dashboard() {
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); const a = document.createElement('a'); a.href = url; a.download = `rankvora-report-${history[history.length - 1]?.date ?? 'latest'}.csv`; a.click(); URL.revokeObjectURL(url); toast('Report exported as CSV');
   };
   const critical = open.filter((f) => f.severity === 'critical');
+  // A connected store says what the server says: off, the date it gave, due now (the next check starts it), or not known yet. Only the demo works a date out itself.
+  const scheduleLine = !isLive ? `Next scheduled audit: ${next ? fmtDateTime(next) : 'on demand'}.`
+    : state.schedule.enabled === undefined ? 'Next scheduled audit: not known yet.'
+    : !state.schedule.enabled ? 'Automatic audits are off.'
+    : !next ? 'Next scheduled audit: on demand.'
+    : new Date(next).getTime() <= Date.now() ? 'Next scheduled audit: due now, it starts at the next check.'
+    : `Next scheduled audit: ${fmtDateTime(next)}.`;
   // A connected store counts areas, not the demo's list of sample checks, which a live audit never ran.
   const measuredAreas = PILLARS.flatMap((p) => o.pillars[p.id].areas).filter((a) => a.status === 'measured' && a.score !== null);
   const goodAreas = measuredAreas.filter((a) => (a.score ?? 0) >= 75).length;
@@ -80,7 +104,7 @@ export function Dashboard() {
               <StatTile icon="heart" tone="success" label="Healthy items" value={healthy} sub={`of ${fmtNum(analyzed)} analyzed`} />
             </div>
             <SeverityBar counts={counts} />
-            <div className="rv-muted" style={{ fontSize: 12.5 }}>Next scheduled audit: {next ? fmtDateTime(next) : 'on demand'}. <s-link href="/onboarding/finish">Change schedule</s-link></div>
+            <div className="rv-muted" style={{ fontSize: 12.5 }}>{scheduleLine} <s-link href="/onboarding/finish">Change schedule</s-link></div>
           </div>
         </div>
       </Card>
@@ -103,10 +127,14 @@ export function Dashboard() {
         </Card>
         <Card source={'Google Search Console, Google Analytics, PageSpeed Insights and AI assistants'} title="Outcomes" subtitle="Read from your own connected sources. They never feed the health score.">
         <div className="rv-tiles">
-          <StatTile icon="cursor" tone="info" label="Organic clicks (28 d)" value={gsc?.status === 'connected' ? clicks : null} spark={gsc?.status === 'connected' ? last28.map((d) => d.organicClicks) : undefined} sub={gsc?.status === 'connected' ? 'Google Search Console' : <s-link href="/integrations/gsc">Connect Search Console</s-link>} />
+          {isLive
+            ? <StatTile icon="cursor" tone="info" label="Organic clicks (28 d)" value={search ? search.clicks : null} spark={search?.daily && search.daily.length > 1 ? search.daily.map((d) => d.clicks) : undefined} sub={search ? `Google Search Console${search.changePercent !== null ? ` · ${search.changePercent > 0 ? '+' : ''}${search.changePercent}% vs the 28 days before` : ''}` : noReading(searchSig, { href: '/integrations/gsc', connect: 'Connect Search Console', property: 'Choose a Search Console property' })} />
+            : <StatTile icon="cursor" tone="info" label="Organic clicks (28 d)" value={gsc?.status === 'connected' ? clicks : null} spark={gsc?.status === 'connected' ? last28.map((d) => d.organicClicks) : undefined} sub={gsc?.status === 'connected' ? 'Google Search Console' : <s-link href="/integrations/gsc">Connect Search Console</s-link>} />}
           <StatTile icon="bolt" tone={lcp && lcp.lab.lcp > 2.5 ? 'warning' : 'success'} label="Mobile LCP (product)" value={psi?.status === 'connected' && lcp ? lcp.lab.lcp : null} unit={psi?.status === 'connected' && lcp ? 's' : undefined} valueTone={lcp && lcp.lab.lcp > 2.5 && psi?.status === 'connected' ? 'warning' : undefined} sub={psi?.status === 'connected' ? <s-link href="/speed">PageSpeed lab test · good is 2.5 s</s-link> : 'PageSpeed measurement unavailable'} />
           <StatTile icon="chat" tone="accent" label="AI mention rate" value={promptArea?.score ?? null} unit={promptArea?.score != null ? '%' : undefined} spark={state.prompts[0]?.trend.map((t) => t.mentionRate)} sub={promptArea?.score != null ? `${state.prompts.length} tracked questions` : <s-link href="/ai/visibility">Track shopper questions</s-link>} />
-          <StatTile icon="wand" tone="success" label="AI referral visits (28 d)" value={ga4?.status === 'connected' ? aiVisits : null} spark={ga4?.status === 'connected' ? last28.map((d) => d.aiReferral) : undefined} sub={ga4?.status === 'connected' ? 'Google Analytics 4' : <s-link href="/integrations/ga4">Connect Google Analytics</s-link>} />
+          {isLive
+            ? <StatTile icon="wand" tone="success" label="AI referral visits (28 d)" value={referrals ? referrals.sessions : null} sub={referrals ? 'Google Analytics 4 · a minimum, not a full count' : noReading(referralSig, { href: '/integrations/ga4', connect: 'Connect Google Analytics', property: 'Choose a Google Analytics property' })} />
+            : <StatTile icon="wand" tone="success" label="AI referral visits (28 d)" value={ga4?.status === 'connected' ? aiVisits : null} spark={ga4?.status === 'connected' ? last28.map((d) => d.aiReferral) : undefined} sub={ga4?.status === 'connected' ? 'Google Analytics 4' : <s-link href="/integrations/ga4">Connect Google Analytics</s-link>} />}
         </div>
       </Card>
       </div>

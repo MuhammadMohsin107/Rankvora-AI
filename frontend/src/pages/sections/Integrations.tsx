@@ -9,7 +9,7 @@ import { ListTable } from '../../components/table';
 import { useStore } from '../../state/store';
 import { Page, Card, StatTile, Pill, Meter, Donut, KV, Bar, type Tone, Notice } from '../../components/viz';
 import { LineChart } from '../../components/charts';
-import { SECTION_TABS } from '../../routes';
+import { SECTION_TABS, areaHref } from '../../routes';
 import { InlineSkeleton } from '../../components/Skeleton';
 import { useToast } from '../../host/Toast';
 import { fmtRelative, fmtNum, fmtMoney } from '../../fixtures/util';
@@ -113,7 +113,7 @@ function BingData() {
       <div className="rv-tiles">
         <StatTile icon="cursor" tone="info" label="Bing clicks (28 d)" value={clicks} spark={d.map((x) => Math.round(x.organicClicks * 0.07))} />
         <StatTile icon="page" tone="success" label="Pages indexed by Bing" value={261} sub={`of ${state.store.counts.publicUrls} public URLs`} />
-        <StatTile icon="key" tone={ai.indexNowPublished ? 'success' : 'warning'} label="IndexNow" value={ai.indexNowPublished ? 'Live' : 'Not set up'} valueTone={ai.indexNowPublished ? 'success' : 'warning'} href="/ai/visibility" sub="Instant change submission" />
+        <StatTile icon="key" tone={ai.indexNowPublished ? 'success' : 'warning'} label="IndexNow" value={ai.indexNowPublished ? 'Live' : 'Not set up'} valueTone={ai.indexNowPublished ? 'success' : 'warning'} href={areaHref('sitemap-indexability')} sub="Instant change submission" />
         <StatTile icon="alert-triangle" tone="warning" label="Crawl errors" value={4} sub="404 responses in the last crawl" />
       </div>
       <Card source={SRC.bing} title="Coverage in Bing" subtitle="Bing also powers Copilot answers, so its index matters for AI discovery"><div className="rv-meters"><Meter label="Indexed" value={261} max={state.store.counts.publicUrls} tone="success" suffix={`261 of ${state.store.counts.publicUrls}`} /><Meter label="Discovered, not crawled" value={18} max={state.store.counts.publicUrls} tone="warning" suffix="18" /><Meter label="Blocked or erroring" value={6} max={state.store.counts.publicUrls} tone="critical" suffix="6" /></div></Card>

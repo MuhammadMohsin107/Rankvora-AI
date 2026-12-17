@@ -12,6 +12,7 @@ import { buildStepPayloads, countryNameFor, pillarFor } from './onboardingMappin
 import { fetchIntegrations, type IntegrationRecord } from '../data/integrations.repository';
 import { fetchGoogleStatus, fetchGooglePerformance, disconnectGoogle, startGoogleConnect, selectGoogleSite, type SearchConsoleStatus } from '../data/google.repository';
 import { fetchAnalyticsStatus, fetchAnalyticsPerformance, selectAnalyticsProperty, type AnalyticsStatus } from '../data/analytics.repository';
+import { fetchDashboardSignals } from '../data/dashboard/signals.repository';
 import { fetchPageSpeedStatus, runPageSpeedMeasurement, type PageSpeedStatus } from '../data/pagespeed.repository';
 import { fetchShopifyStatus, syncShopifyStore, disconnectShopify, type ShopifyStatus } from '../data/shopify.repository';
 import {
@@ -485,6 +486,9 @@ function applyOnboarding(state: DemoState, snap: OnboardingSnapshot | null): voi
     state.permissions.mode = a.automationConsent === 'low_risk' ? 'autopilot' : 'analysis';
   }
   state.schedule.auditInterval = mapAuditInterval(snap.schedule.frequency);
+  // Whether scheduled audits run, and when the next one starts, are the server's answer: it knows the store's timezone, preferred hour and last run. The page does not work them out.
+  state.schedule.enabled = snap.schedule.enabled;
+  state.schedule.nextScanAt = snap.schedule.nextScanAt;
   state.schedule.timezone = snap.schedule.timeZone || state.store.timezone || 'UTC';
 }
 
@@ -1218,6 +1222,7 @@ export async function hydrateLiveStateDetailed(user: UserRow): Promise<LiveHydra
     draftsRes,
     productFieldsRes,
     notifRes,
+    signalsRes,
   ] = await Promise.allSettled([
     api.get<StoreRow>('/stores/current'),
     fetchShopifyStatus(),
@@ -1241,6 +1246,7 @@ export async function hydrateLiveStateDetailed(user: UserRow): Promise<LiveHydra
     fetchDrafts(),
     fetchProductFields(null),
     fetchNotifications({ limit: 50 }),
+    fetchDashboardSignals(),
   ]);
 
   applyStoreAndShopify(state, settled(storeRes), settled(shopifyRes));
@@ -1314,6 +1320,8 @@ export async function hydrateLiveStateDetailed(user: UserRow): Promise<LiveHydra
   }
 
   void settled(notifRes);
+  // The Dashboard's outcome cards read this, not `state.traffic`: each figure is a real Google reading, or an explicit "unavailable" with its reason.
+  state.dashboardSignals = settled(signalsRes);
   state.botTests = recentBotTests();
 
   const core: Array<[string, PromiseSettledResult<unknown>]> = [['your store', storeRes], ['your setup answers', onboardingRes], ['your Shopify connection', shopifyRes]];

@@ -4,6 +4,7 @@ import * as apiMod from '../lib/api';
 import * as shopifyRepo from '../data/shopify.repository';
 import * as onboardingRepo from '../data/onboarding.repository';
 import * as dashRepo from '../data/dashboard/dashboard.repository';
+import * as signalsRepo from '../data/dashboard/signals.repository';
 import * as reportsRepo from '../data/reports.repository';
 import * as findingsRepo from '../data/findings.repository';
 import * as fixCenterRepo from '../data/fixCenter.repository';
@@ -111,7 +112,7 @@ describe('backendSync', () => {
         preferredScanHour: 3,
       },
       capabilities: [],
-      schedule: { enabled: true, frequency: 'weekly', preferredHour: 3, timeZone: 'America/New_York', nextScanAt: null, lastAnalyzedAt: null },
+      schedule: { enabled: true, frequency: 'weekly', preferredHour: 3, timeZone: 'America/New_York', nextScanAt: '2026-01-09T08:00:00.000Z', lastAnalyzedAt: null },
       trackedQuestions: [{ id: 1, query: 'Best linen throws', active: true }],
       firstAuditAt: '2026-01-02T00:00:00.000Z',
       detection: { available: true, unavailableReason: null, shop: null },
@@ -207,6 +208,14 @@ describe('backendSync', () => {
     vi.spyOn(studioRepo, 'fetchDrafts').mockResolvedValue([]);
     vi.spyOn(fieldsRepo, 'fetchProductFields').mockResolvedValue({ currency: 'USD', products: [], skipped: 0, nextCursor: null });
     vi.spyOn(notifRepo, 'fetchNotifications').mockResolvedValue({ items: [], unreadCount: 0, total: 0, matching: 0 });
+    // The server's own readings for the Dashboard's outcome tiles: one real, one with the reason there is none.
+    vi.spyOn(signalsRepo, 'fetchDashboardSignals').mockResolvedValue({
+      searchTraffic: { status: 'ready', data: { siteUrl: 'sc-domain:cedarandloom.com', days: 28, startDate: '2026-01-01', endDate: '2026-01-28', clicks: 412, previousClicks: 380, changePercent: 8.4, daily: [] } },
+      mobileSpeed: { status: 'unavailable', reason: 'not_measured', message: 'Run a PageSpeed test to measure mobile speed.' },
+      aiMentions: { status: 'unavailable', reason: 'no_queries', message: 'Add the questions your shoppers ask to start measuring.' },
+      aiReferrals: { status: 'unavailable', reason: 'no_property', message: 'Choose which Analytics property this store reports on.' },
+      approvals: { status: 'ready', data: { total: 0, areas: [] } },
+    });
 
     const live = await hydrateLiveState({
       id: 1,
@@ -236,6 +245,12 @@ describe('backendSync', () => {
     // A saved key proves nothing about the key file: it is only "published" after a real check of the storefront.
     expect(live.aiSettings.indexNowPublished).toBe(false);
     expect(live.aiSettings.indexNowCheck).toBeNull();
+    // The Dashboard's Google outcome tiles carry the server's readings as they came, a real number or the reason there is none.
+    expect(live.dashboardSignals?.searchTraffic).toMatchObject({ status: 'ready', data: { clicks: 412 } });
+    expect(live.dashboardSignals?.aiReferrals).toMatchObject({ status: 'unavailable', reason: 'no_property' });
+    // Whether scheduled audits run, and when the next one starts, is the server's answer, not a date the page works out.
+    expect(live.schedule.enabled).toBe(true);
+    expect(live.schedule.nextScanAt).toBe('2026-01-09T08:00:00.000Z');
     expect(live.scans).toHaveLength(1);
     const titleIssue = live.results.find((r) => r.issueId === 'title-long');
     expect(titleIssue?.status).toBe('open');

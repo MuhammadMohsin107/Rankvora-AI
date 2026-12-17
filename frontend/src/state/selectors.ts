@@ -34,8 +34,12 @@ export function resourceHref(type: ResourceType, id: string): string {
   return '/seo';
 }
 
-export function nextScanAt(state: DemoState): string | null {
-  const s = state.schedule; if (s.auditInterval === 'on-demand') return null;
+export function nextScanAt(state: DemoState, isLive = false): string | null {
+  const s = state.schedule;
+  // A connected store: the server's own answer. It knows whether scheduled audits run at all, the store's
+  // timezone and preferred hour, and when the last audit ran. Null = off, or not known yet; never a guess.
+  if (isLive) return s.enabled ? s.nextScanAt ?? null : null;
+  if (s.auditInterval === 'on-demand') return null;
   const days = { daily: 1, 'every-3-days': 3, weekly: 7, monthly: 30 }[s.auditInterval];
   const last = lastCompleteScan(state); const base = last ? new Date(last.startedAt) : new Date();
   const next = new Date(base.getTime() + days * 86400000); const [h, m] = s.time.split(':').map(Number); next.setUTCHours(h + 5, m, 0, 0);

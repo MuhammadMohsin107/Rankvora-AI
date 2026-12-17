@@ -1,5 +1,7 @@
 // Shared domain types for the RankVora AI demo. All data is fictional.
 
+import type { DashboardSignals } from '../data/dashboard/signals.repository';
+
 export type PillarId = 'seo' | 'content' | 'speed' | 'ai';
 export type Severity = 'critical' | 'high' | 'medium' | 'low';
 export type ResourceType = 'product' | 'collection' | 'page' | 'article' | 'homepage' | 'template' | 'store';
@@ -162,6 +164,10 @@ export interface Connection {
 
 export interface Schedule {
   auditInterval: 'on-demand' | 'daily' | 'every-3-days' | 'weekly' | 'monthly';
+  /** Live only: whether the server runs scheduled audits for this store at all. Undefined until the server has answered. */
+  enabled?: boolean;
+  /** Live only: when the server will start the next scheduled audit (its own answer, in the store's timezone). */
+  nextScanAt?: string | null;
   time: string; timezone: string; weekday: string; monthDay: number;
   aiPromptChecks: 'off' | 'monthly' | 'weekly' | 'daily';
   contentPreparation: 'off' | 'weekly' | 'monthly';
@@ -279,6 +285,12 @@ export interface DemoState {
   prompts: AiPrompt[];
   traffic: TrafficDay[];
   trafficPartialFrom?: string | null;
+  /**
+   * Live only: the outcome readings the server took from Google (organic clicks, AI referral visits, ...).
+   * Each is `ready` with a real number, or `unavailable` with the reason and the sentence to show, so a
+   * source that is not connected or did not answer is never shown as a 0. Null = the server did not answer at all.
+   */
+  dashboardSignals?: DashboardSignals | null;
   speedTemplates: SpeedTemplate[];
   speedTests: SpeedTest[];
   indexInspections: IndexInspection[];
