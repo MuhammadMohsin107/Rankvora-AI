@@ -105,6 +105,18 @@ export function fetchLatestLinkScan(): Promise<LatestLinkScan> {
   return api.get<LatestLinkScan>('/link-scans/latest');
 }
 
+/** How many pages of the store link to one page, counted from the newest finished scan. `pages` is null when it could not be counted. */
+export interface InboundLinks {
+  measured: boolean;
+  reason: 'no_scan' | 'partial_scan' | null;
+  pages: number | null;
+  scannedAt: string | null;
+}
+
+export function fetchInboundLinks(path: string): Promise<InboundLinks> {
+  return api.get<InboundLinks>(`/link-scans/inbound?path=${encodeURIComponent(path)}`);
+}
+
 export function startLinkScan(): Promise<LinkScan> {
   return api.post<LinkScan>('/link-scans');
 }

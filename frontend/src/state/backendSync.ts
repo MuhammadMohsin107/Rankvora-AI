@@ -1120,10 +1120,12 @@ function applyAiAndSearch(
     }));
   }
 
+  // The shop's own currency, as Shopify reports it with the product list.
+  if (productFields?.currency) state.store.currency = productFields.currency;
   if (productFields && productFields.products.length > 0) {
     state.products = productFields.products.map((p): Product => ({
       id: p.id,
-      handle: p.url ? p.url.split('/').pop() || p.id : p.id,
+      handle: p.handle,
       title: p.title,
       description: p.description,
       type: p.productType,
@@ -1135,10 +1137,12 @@ function applyAiAndSearch(
       locale: 'en',
       category: p.category,
       attributes: { vendor: p.vendor },
-      seoTitle: p.title,
-      seoDescription: '',
-      imageAlt: '',
+      // What Shopify holds, empty when nothing is set. Nothing is copied from the title.
+      seoTitle: p.seoTitle,
+      seoDescription: p.seoDescription,
+      imageAlt: p.imageAlt,
       imageCount: p.images.length,
+      onlineStoreUrl: p.url,
       gtin: p.variants[0]?.gtin || p.variants[0]?.barcode || undefined,
       inventory: p.variants.filter((v) => v.available).length,
       variants: p.variants.map((v) => ({
@@ -1149,7 +1153,8 @@ function applyAiAndSearch(
         available: v.available ? 1 : 0,
       })),
       metafields: {},
-      updatedAt: new Date().toISOString(),
+      // When Shopify last changed the product. Empty when Shopify did not say, so no age is claimed.
+      updatedAt: p.updatedAt ?? '',
     }));
   }
 }

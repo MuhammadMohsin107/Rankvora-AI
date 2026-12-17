@@ -1,8 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { SRC } from '../../state/sources';
 import { useParams, useLocation } from 'react-router-dom';
 import { useStore } from '../../state/store';
-import { Page, Card, Tabs, TabPanel, Pill, SemiGauge, Bar, Crumb } from '../../components/viz';
+import { Page, Card, Tabs, TabPanel, Pill, SemiGauge, Bar, Crumb, Notice } from '../../components/viz';
 import { Empty, SerpPreview, PublishBadge } from '../../components/ui';
 import { RichEditor, textToHtml } from '../../components/RichEditor';
 import { Dialog } from '../../components/Dialog';
@@ -12,19 +12,20 @@ import { descriptionFor, collectionIntroFor, articleDraftFor, fixText, ruleText 
 import { subjects, words } from '../../fixtures/results';
 import { useToast } from '../../host/Toast';
 import { NotConnectedNotice } from '../../components/NotConnected';
-import { fmtDate, fmtMoney, uid } from '../../fixtures/util';
+import { fmtDate, fmtPrice, uid } from '../../fixtures/util';
+import { fetchInboundLinks } from '../../data/linkScan.repository';
 import type { ResourceType } from '../../state/types';
 
 const LIST: Record<string, [string, string]> = { product: ['/content/products', 'Products'], collection: ['/content/collections', 'Collections'], page: ['/content/pages', 'Pages'], article: ['/content/articles', 'Articles'] };
 const SUBJECTS = ['Size and dimensions', 'Care', 'Shipping', 'Returns or warranty', 'Where it is made', 'Who it suits'];
-const order = { bad: 0, ok: 1, good: 2 } as const; const groupName = { bad: 'Problems', ok: 'Improvements', good: 'Good' } as const;
+const order = { bad: 0, ok: 1, good: 2, unknown: 3 } as const; const groupName = { bad: 'Problems', ok: 'Improvements', good: 'Good', unknown: 'Not measured' } as const;
 
 /** Check list in three groups, worst first, each with a coloured dot and one line saying what to do. */
 function Checks({ checks }: { checks: ScoreCheck[] }) {
   const sorted = [...checks].sort((a, b) => order[a.status] - order[b.status]);
   return (
     <div className="rv-col" style={{ gap: 14 }}>
-      {(['bad', 'ok', 'good'] as const).map((st) => { const list = sorted.filter((c) => c.status === st); if (!list.length) return null;
+      {(['bad', 'ok', 'good', 'unknown'] as const).map((st) => { const list = sorted.filter((c) => c.status === st); if (!list.length) return null;
         return <div key={st} className="rv-col" style={{ gap: 6 }}><span className="rv-strong">{groupName[st]} ({list.length})</span><ul className="rv-checks">{list.map((c) => <li key={c.id}><span className={`dot ${c.status}`} role="img" aria-label={groupName[c.status]} /><span><b>{c.label}</b><span className="rv-muted">{c.detail}</span></span></li>)}</ul></div>; })}
     </div>
   );
@@ -38,7 +39,17 @@ const Counter = ({ n, min, max }: { n: number; min: number; max: number }) => <P
 function ResourceEditor({ type, id }: { type: ResourceType; id: string }) {
   const { state, dispatch, isLive } = useStore(); const toast = useToast();
   const saved = useMemo(() => savedDraft(state, type, id), [state, type, id]);
-  const p = type === 'product' ? state.products.find((x) => x.id === id) : undefined; const c = type === 'collection' ? state.collections.find((x) => x.id === id) : undefined; const a = type === 'article' ? state.articles.find((x) => x.id === id) : undefined; const g = type === 'page' ? state.pages.find((x) => x.id === id) : undefined;
+  const p = type === 'product' ? state.products.find((x) => x.id === id) : undefined;
+  // For a connected store the number of pages linking here comes from the newest finished link scan; null while it loads or when no scan can say.
+  const [inbound, setInbound] = useState<number | null>(null);
+  const productPath = (() => { try { return p?.onlineStoreUrl ? new URL(p.onlineStoreUrl).pathname : null; } catch { return null; } })();
+  useEffect(() => {
+    if (!isLive || !productPath) { setInbound(null); return; }
+    let current = true;
+    fetchInboundLinks(productPath).then((r) => { if (current) setInbound(r.measured ? r.pages : null); }).catch(() => { if (current) setInbound(null); });
+    return () => { current = false; };
+  }, [isLive, productPath]);
+  const measures = isLive ? { inboundLinks: type === 'product' ? inbound : null } : undefined; const c = type === 'collection' ? state.collections.find((x) => x.id === id) : undefined; const a = type === 'article' ? state.articles.find((x) => x.id === id) : undefined; const g = type === 'page' ? state.pages.find((x) => x.id === id) : undefined;
   const savedHtml = saved ? state.html[id] ?? textToHtml(saved.text, a?.outline) : '';
   const [draft, setDraft] = useState<PageDraft | null>(saved); const [html, setHtml] = useState(savedHtml); const [editorKey, setEditorKey] = useState(0); const [tab, setTab] = useState<ScoreTab>('content');
   const [date, setDate] = useState(a?.scheduledFor?.slice(0, 10) ?? ''); const [confirm, setConfirm] = useState<'publish' | 'schedule' | null>(null);
@@ -46,7 +57,7 @@ function ResourceEditor({ type, id }: { type: ResourceType; id: string }) {
   const inStudio = useLocation().pathname.startsWith('/studio'); const [back, backLabel] = inStudio ? ['/studio/articles', 'Articles'] : LIST[type];
   if (!saved || !draft) return <Page heading="Not found"><Crumb href={back}>{backLabel}</Crumb><Empty heading="This page does not exist" /></Page>;
   const set = (patch: Partial<PageDraft>) => setDraft((d) => (d ? { ...d, ...patch } : d));
-  const score = scorePage(state, type, id, draft); const before = scorePage(state, type, id, saved);
+  const score = scorePage(state, type, id, draft, measures); const before = scorePage(state, type, id, saved, measures);
   const dirty = JSON.stringify(draft) !== JSON.stringify(saved);
   const handle = p ? `/products/${p.handle}` : c ? `/collections/${c.handle}` : a ? `/blogs/journal/${a.handle}` : `/pages/${g!.handle}`;
   const loadText = (text: string, headings: string[] = []) => { const h = textToHtml(text, headings); setHtml(h); setDraft((d) => (d ? { ...d, text: text.replace(/\n\n(?=\S)/g, '\n\n'), headings: headings.length } : d)); setEditorKey((k) => k + 1); };
@@ -60,21 +71,24 @@ function ResourceEditor({ type, id }: { type: ResourceType; id: string }) {
     const fields = Object.keys(patch).filter((k) => k !== 'html' && k !== 'title').length;
     toast(fields ? `Saved to your store. Score ${before.overall} to ${score.overall}.` : 'Saved', fields ? { action: { label: 'Undo', onAction: () => { dispatch({ type: 'UNDO_REF', ref }); toast('Change undone. Previous values restored.'); } } } : undefined);
   };
-  const tabChecks = (t: ScoreTab) => score.checks.filter((ch) => ch.tab === t); const open = (t: ScoreTab) => tabChecks(t).filter((ch) => ch.status !== 'good').length;
+  const tabChecks = (t: ScoreTab) => score.checks.filter((ch) => ch.tab === t); const open = (t: ScoreTab) => tabChecks(t).filter((ch) => ch.status === 'bad' || ch.status === 'ok').length;
   const bars: [ScoreTab, string, number][] = [['content', 'Content', score.content], ['seo', 'SEO', score.seo], ['ai', 'AI search', score.ai]];
   const area = type === 'product' || type === 'collection' ? 'description' : 'text';
   const firstSentence = draft.text.split(/(?<=[.!?])\s/)[0] ?? '';
+  const money = (n: number) => fmtPrice(n, state.store.currency);
+  const notOnStore = isLive && p !== undefined && p.onlineStoreUrl === null;
   const kind = type === 'article' ? 'Blog post' : type[0].toUpperCase() + type.slice(1);
   const live = a ? a.status === 'published' : (p ?? c ?? g)!.status === 'active';
-  const adminUrl = `admin.shopify.com/store/${state.store.myshopifyDomain.split('.')[0]}/${type === 'article' ? 'content/articles' : `${type}s`}/${id}`; const storeUrl = `${state.store.domain}${handle}`;
+  const adminUrl = `admin.shopify.com/store/${state.store.myshopifyDomain.split('.')[0]}/${type === 'article' ? 'content/articles' : `${type}s`}/${id}`; const storeUrl = `${state.store.domain}${handle}`; const storeHref = p?.onlineStoreUrl ?? `https://${storeUrl}`;
   const publish = (when?: string) => { dispatch({ type: 'ARTICLE_PUBLISH', ids: [id], date: when }); setConfirm(null); toast(when ? `Scheduled for ${fmtDate(when)}` : 'Published to your blog'); };
   return (
-    <Page heading={draft.title || saved.title} description={`${handle} · ${kind}${p ? ` · ${fmtMoney(p.price)}` : ''}`} actions={<>
+    <Page heading={draft.title || saved.title} description={`${handle} · ${kind}${p ? ` · ${money(p.price)}` : ''}`} actions={<>
       {isLive ? <s-button icon="external" href={`https://${adminUrl}`} target="_blank">View in Shopify</s-button> : <s-button icon="external" onClick={() => toast(`In the live app this opens ${adminUrl} in a new tab.`)}>View in Shopify</s-button>}
-      {isLive ? <s-button icon="view" href={`https://${storeUrl}`} target="_blank">{live ? 'View on storefront' : 'Preview on storefront'}</s-button> : <s-button icon="view" onClick={() => toast(`In the live app this opens ${storeUrl} in a new tab.`)}>{live ? 'View on storefront' : 'Preview on storefront'}</s-button>}
+      {notOnStore ? null : isLive ? <s-button icon="view" href={storeHref} target="_blank">{live ? 'View on storefront' : 'Preview on storefront'}</s-button> : <s-button icon="view" onClick={() => toast(`In the live app this opens ${storeUrl} in a new tab.`)}>{live ? 'View on storefront' : 'Preview on storefront'}</s-button>}
     </>}>
       <Crumb href={inStudio ? '/studio' : '/content'}>{inStudio ? 'AI Content Studio' : 'Content Optimization'}</Crumb><Crumb href={back}>{backLabel}</Crumb>
-      <NotConnectedNotice>Editing this {kind.toLowerCase()} from Rankvora is not connected to your Shopify store yet, so nothing typed here can be saved or published. To change store content, use the fixes on the Findings pages, or edit it in Shopify with the link above.</NotConnectedNotice>
+      {notOnStore && <Notice tone="warning" heading="Not on your Online Store"><s-paragraph>Shopify reports no storefront page for this product, because it is not published to the Online Store channel. Shoppers cannot open it on your site. Publish it to the Online Store in Shopify to give it a page.</s-paragraph></Notice>}
+      <NotConnectedNotice>Editing this {kind.toLowerCase()} from Rankvora is not connected to your Shopify store yet, so the text here is shown read-only and nothing can be saved or published. To change store content, use the fixes on the Findings pages, or edit it in Shopify with the link above.</NotConnectedNotice>
       <div className="rv-edit">
         <div className="rv-stack rv-edit-main">
           <Tabs label="Page editor" active={tab} onChange={(t) => setTab(t as ScoreTab)} tabs={bars.map(([t, label]) => ({ id: t, label, count: open(t), tone: open(t) ? ('warning' as const) : ('success' as const) }))} />
@@ -82,9 +96,9 @@ function ResourceEditor({ type, id }: { type: ResourceType; id: string }) {
             {tab === 'content' && (
               <Card title={type === 'article' ? 'Article' : 'Description'} subtitle={`${words(draft.text)} words`} actions={<s-button icon="wand" disabled={isLive} onClick={rewrite}>Rewrite with AI</s-button>}>
                 <div className="rv-col" style={{ gap: 12 }}>
-                  {a && <s-text-field label="Title" value={draft.title} onInput={(e) => set({ title: e.currentTarget.value })} />}
-                  <RichEditor key={id} html={html} resetKey={editorKey} label={`${kind} ${area}`} minHeight={a ? 360 : 220} onChange={(h, text, headings) => { setHtml(h); set({ text, headings }); }} />
-                  <span className="rv-muted" style={{ fontSize: 12 }}>AI rewrite uses sample text built from this page’s own facts. No AI service is called in this preview.</span>
+                  {a && <s-text-field label="Title" readOnly={isLive} value={draft.title} onInput={(e) => set({ title: e.currentTarget.value })} />}
+                  <RichEditor key={id} readOnly={isLive} html={html} resetKey={editorKey} label={`${kind} ${area}`} minHeight={a ? 360 : 220} onChange={(h, text, headings) => { setHtml(h); set({ text, headings }); }} />
+                  {!isLive && <span className="rv-muted" style={{ fontSize: 12 }}>AI rewrite uses sample text built from this page’s own facts. No AI service is called in this preview.</span>}
                 </div>
               </Card>
             )}
@@ -93,16 +107,16 @@ function ResourceEditor({ type, id }: { type: ResourceType; id: string }) {
               <Card title="Search snippet">
                 <div className="rv-col" style={{ gap: 18 }}>
                   <div className="rv-field">
-                    <s-text-field label="Meta title" value={draft.seoTitle} onInput={(e) => set({ seoTitle: e.currentTarget.value })} />
-                    <div className="rv-field-foot"><Counter n={draft.seoTitle.length} min={30} max={60} /><span className="rv-row"><s-button variant="tertiary" onClick={() => set({ seoTitle: ruleText(state, 'title-tags', type, id) ?? draft.seoTitle })}>Use my template</s-button><s-button variant="tertiary" icon="wand" onClick={() => set({ seoTitle: fixText(state, 'title-tags', type, id, 'ai') ?? draft.seoTitle })}>Rewrite with AI</s-button></span></div>
+                    <s-text-field label="Meta title" readOnly={isLive} value={draft.seoTitle} onInput={(e) => set({ seoTitle: e.currentTarget.value })} />
+                    <div className="rv-field-foot"><Counter n={draft.seoTitle.length} min={30} max={60} /><span className="rv-row"><s-button variant="tertiary" disabled={isLive} onClick={() => set({ seoTitle: ruleText(state, 'title-tags', type, id) ?? draft.seoTitle })}>Use my template</s-button><s-button variant="tertiary" icon="wand" disabled={isLive} onClick={() => set({ seoTitle: fixText(state, 'title-tags', type, id, 'ai') ?? draft.seoTitle })}>Rewrite with AI</s-button></span></div>
                   </div>
                   <div className="rv-field">
-                    <s-text-area label="Meta description" rows={3} value={draft.seoDescription} onInput={(e) => set({ seoDescription: e.currentTarget.value })} />
-                    <div className="rv-field-foot"><Counter n={draft.seoDescription.length} min={120} max={160} /><span className="rv-row"><s-button variant="tertiary" onClick={() => set({ seoDescription: ruleText(state, 'meta-descriptions', type, id) ?? draft.seoDescription })}>Use my template</s-button><s-button variant="tertiary" icon="wand" onClick={() => set({ seoDescription: fixText(state, 'meta-descriptions', type, id, 'ai') ?? draft.seoDescription })}>Rewrite with AI</s-button></span></div>
+                    <s-text-area label="Meta description" rows={3} readOnly={isLive} value={draft.seoDescription} onInput={(e) => set({ seoDescription: e.currentTarget.value })} />
+                    <div className="rv-field-foot"><Counter n={draft.seoDescription.length} min={120} max={160} /><span className="rv-row"><s-button variant="tertiary" disabled={isLive} onClick={() => set({ seoDescription: ruleText(state, 'meta-descriptions', type, id) ?? draft.seoDescription })}>Use my template</s-button><s-button variant="tertiary" icon="wand" disabled={isLive} onClick={() => set({ seoDescription: fixText(state, 'meta-descriptions', type, id, 'ai') ?? draft.seoDescription })}>Rewrite with AI</s-button></span></div>
                   </div>
                   <div className="rv-field">
-                    <div className="rv-field-img">{type !== 'page' && <ResourceThumb type={type} id={id} />}<div><s-text-field label="Main image alt text" value={draft.imageAlt} onInput={(e) => set({ imageAlt: e.currentTarget.value })} /></div></div>
-                    <div className="rv-field-foot"><Counter n={draft.imageAlt.length} min={10} max={125} /><span className="rv-row"><s-button variant="tertiary" onClick={() => set({ imageAlt: ruleText(state, 'image-alt', type, id) ?? draft.imageAlt })}>Use my template</s-button></span></div>
+                    <div className="rv-field-img">{type !== 'page' && <ResourceThumb type={type} id={id} />}<div><s-text-field label="Main image alt text" readOnly={isLive} value={draft.imageAlt} onInput={(e) => set({ imageAlt: e.currentTarget.value })} /></div></div>
+                    <div className="rv-field-foot"><Counter n={draft.imageAlt.length} min={10} max={125} /><span className="rv-row"><s-button variant="tertiary" disabled={isLive} onClick={() => set({ imageAlt: ruleText(state, 'image-alt', type, id) ?? draft.imageAlt })}>Use my template</s-button></span></div>
                   </div>
                 </div>
               </Card>
@@ -112,9 +126,9 @@ function ResourceEditor({ type, id }: { type: ResourceType; id: string }) {
               <Card source={SRC.pageScore} title="Questions this page answers" subtitle="Assistants recommend pages that answer the question asked">
                 <ul className="rv-checks">{SUBJECTS.map((label, i) => { const ok = subjects[i].test(draft.text.toLowerCase()); return <li key={label}><span className={`dot ${ok ? 'good' : 'bad'}`} role="img" aria-label={ok ? 'Answered' : 'Not answered'} /><span><b>{label}</b><span className="rv-muted">{ok ? 'Answered in the text.' : 'Not mentioned. Add a sentence in the Content tab.'}</span></span></li>; })}</ul>
               </Card>
-              {p && <Card source={SRC.shopify} title="Facts agents read" subtitle="Shopping agents match and compare products on these"><ul className="ob-summary"><li><span>Material</span><b>{p.attributes.Material ?? p.material}</b></li><li><span>Price</span><b>{fmtMoney(p.price)} · {p.inventory > 0 ? 'In stock' : 'Out of stock'}</b></li><li><span>GTIN</span><b>{p.gtin ?? 'Missing'}</b></li><li><span>Category</span><b>{p.category || 'Missing'}</b></li><li><span>Options</span><b>{p.variants.length} variant{p.variants.length === 1 ? '' : 's'}</b></li></ul></Card>}
+              {p && <Card source={SRC.shopify} title="Facts agents read" subtitle="Shopping agents match and compare products on these"><ul className="ob-summary">{!isLive && <li><span>Material</span><b>{p.attributes.Material ?? p.material}</b></li>}<li><span>Price</span><b>{money(p.price)} · {p.inventory > 0 ? 'In stock' : 'Out of stock'}</b></li><li><span>GTIN</span><b>{p.gtin ?? 'Missing'}</b></li><li><span>Category</span><b>{p.category || 'Missing'}</b></li><li><span>Options</span><b>{p.variants.length} variant{p.variants.length === 1 ? '' : 's'}</b></li></ul></Card>}
             </>)}
-            <Card source={SRC.pageScore} title={`${bars.find((b) => b[0] === tab)![1]} checks`} subtitle={`${tabChecks(tab).filter((ch) => ch.status === 'good').length} of ${tabChecks(tab).length} good`}><Checks checks={tabChecks(tab)} /></Card>
+            <Card source={SRC.pageScore} title={`${bars.find((b) => b[0] === tab)![1]} checks`} subtitle={`${tabChecks(tab).filter((ch) => ch.status === 'good').length} of ${tabChecks(tab).filter((ch) => ch.status !== 'unknown').length} good`}><Checks checks={tabChecks(tab)} /></Card>
           </TabPanel>
         </div>
         <aside className="rv-stack rv-edit-side" aria-label="Page score and publishing">
@@ -136,15 +150,15 @@ function ResourceEditor({ type, id }: { type: ResourceType; id: string }) {
           )}
           <Card source={SRC.pageScore} title="Page score" subtitle="Updates as you type">
             <div className="rv-col" style={{ gap: 16 }}>
-              <div style={{ display: 'grid', justifyItems: 'center' }}><SemiGauge value={score.overall} label="Overall" size={190} caption={dirty && score.overall !== before.overall ? `${before.overall} saved · ${score.overall} with your changes` : `${score.checks.filter((ch) => ch.status === 'good').length} of ${score.checks.length} checks good`} /></div>
+              <div style={{ display: 'grid', justifyItems: 'center' }}><SemiGauge value={score.overall} label="Overall" size={190} caption={dirty && score.overall !== before.overall ? `${before.overall} saved · ${score.overall} with your changes` : `${score.checks.filter((ch) => ch.status === 'good').length} of ${score.checks.filter((ch) => ch.status !== 'unknown').length} checks good${score.checks.some((ch) => ch.status === 'unknown') ? `, ${score.checks.filter((ch) => ch.status === 'unknown').length} not measured` : ''}`} /></div>
               {bars.map(([t, label, n]) => <button key={t} type="button" className={`rv-scorebar${tab === t ? ' on' : ''}`} onClick={() => setTab(t)} aria-label={`${label} score ${n} of 100. Open ${label} tab`}><span className="rv-row rv-between" style={{ flexWrap: 'nowrap' }}><span className="rv-strong">{label}</span><span className="rv-row" style={{ gap: 8, flexWrap: 'nowrap' }}><span className="rv-muted" style={{ fontSize: 12 }}>{open(t) ? `${open(t)} to improve` : 'All good'}</span><Pill tone={scoreTone(n)}>{n}</Pill></span></span><Bar value={n} tone={scoreTone(n)} label={`${label} score`} /></button>)}
-              <s-text-field label="Focus keyword" value={draft.keyword} details="The search phrase this page should rank for." onInput={(e) => set({ keyword: e.currentTarget.value })} />
+              <s-text-field label="Focus keyword" value={draft.keyword} details={isLive ? 'The search phrase to score this page against. It is used here only and is not saved.' : 'The search phrase this page should rank for.'} onInput={(e) => set({ keyword: e.currentTarget.value })} />
             </div>
           </Card>
         </aside>
       </div>
       <div className={`rv-savebar${dirty ? ' dirty' : ''}`} role="group" aria-label="Save changes">
-        <span className="rv-muted">{dirty ? 'You have unsaved changes.' : 'All changes saved.'}</span>
+        <span className="rv-muted">{isLive ? 'Preview only. Saving to your Shopify store is not connected yet, so nothing here changes your store.' : dirty ? 'You have unsaved changes.' : 'All changes saved.'}</span>
         <span className="rv-row"><s-button disabled={!dirty} onClick={discard}>Discard</s-button><s-button variant="primary" disabled={!dirty || isLive} onClick={save}>Save</s-button></span>
       </div>
       <Dialog open={confirm !== null} onClose={() => setConfirm(null)} heading={confirm === 'publish' ? 'Publish this article now?' : `Schedule for ${date ? fmtDate(date) : ''}?`} footer={<><s-button onClick={() => setConfirm(null)}>Cancel</s-button><s-button variant="primary" onClick={() => publish(confirm === 'schedule' ? new Date(`${date}T14:00:00Z`).toISOString() : undefined)}>{confirm === 'publish' ? 'Publish now' : 'Schedule'}</s-button></>}>

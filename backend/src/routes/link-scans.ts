@@ -1,11 +1,11 @@
 import { Router } from 'express';
-import { getExport, getLatest, getLinks, getScan, getSources, postCancel, postLinkScan } from '../controllers/link-scan.controller.js';
+import { getExport, getInbound, getLatest, getLinks, getScan, getSources, postCancel, postLinkScan } from '../controllers/link-scan.controller.js';
 import { asyncHandler } from '../middleware/asyncHandler.js';
 import { authenticate } from '../middleware/authenticate.js';
 import { perUserKey, rateLimit } from '../middleware/rateLimit.js';
 import { validateRequest } from '../middleware/validateRequest.js';
 import { storeIdQuerySchema } from '../schemas/common.schema.js';
-import { linkScanIdParamSchema, linkScanLinksQuerySchema, linkScanUrlParamSchema } from '../schemas/link-scan.schema.js';
+import { linkScanIdParamSchema, linkScanInboundQuerySchema, linkScanLinksQuerySchema, linkScanUrlParamSchema } from '../schemas/link-scan.schema.js';
 
 /**
  * The complete link scan: start one, follow it, read what it found.
@@ -25,6 +25,8 @@ linkScansRouter.post(
 );
 // Declared before '/:id' so 'latest' is never read as a scan id.
 linkScansRouter.get('/latest', validateRequest({ query: storeIdQuerySchema }), asyncHandler(getLatest));
+// How many pages link to one page — also before '/:id'.
+linkScansRouter.get('/inbound', validateRequest({ query: linkScanInboundQuerySchema }), asyncHandler(getInbound));
 linkScansRouter.get('/:id', validateRequest({ params: linkScanIdParamSchema, query: storeIdQuerySchema }), asyncHandler(getScan));
 linkScansRouter.get('/:id/links', validateRequest({ params: linkScanIdParamSchema, query: linkScanLinksQuerySchema }), asyncHandler(getLinks));
 linkScansRouter.get('/:id/links/:urlId/sources', validateRequest({ params: linkScanUrlParamSchema, query: storeIdQuerySchema }), asyncHandler(getSources));

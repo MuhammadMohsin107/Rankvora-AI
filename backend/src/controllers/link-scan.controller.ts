@@ -2,6 +2,7 @@ import type { Request, Response } from 'express';
 import { optionalStoreId, requireUserId } from '../lib/requestContext.js';
 import {
   cancelLinkScan,
+  countInboundLinks,
   exportLinkScanCsv,
   getLatestLinkScan,
   getLinkScan,
@@ -31,6 +32,10 @@ export async function getLinks(req: Request, res: Response) {
 
 export async function getSources(req: Request, res: Response) {
   res.json({ data: await listLinkSources(requireUserId(req), Number(req.params.id), Number(req.params.urlId), optionalStoreId(req)) });
+}
+
+export async function getInbound(req: Request, res: Response) {
+  res.json({ data: await countInboundLinks(requireUserId(req), String(req.query.path), optionalStoreId(req)) });
 }
 
 export async function postCancel(req: Request, res: Response) {

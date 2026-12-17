@@ -41,13 +41,15 @@ const QUERY = `
         handle
         status
         publishedAt
+        updatedAt
         onlineStoreUrl
+        seo { title description }
         vendor
         productType
         descriptionHtml
         category { fullName }
         seoHidden: metafield(namespace: "seo", key: "hidden") { value }
-        media(first: 10, query: "media_type:IMAGE") { nodes { ... on MediaImage { image { url } } } }
+        media(first: 10, query: "media_type:IMAGE") { nodes { ... on MediaImage { image { url altText } } } }
         variantsCount { count }
         variants(first: ${VARIANT_LIMIT}) {
           nodes { id title sku barcode price availableForSale selectedOptions { name value } }
@@ -63,13 +65,15 @@ interface ProductNode {
   handle: string | null;
   status: string | null;
   publishedAt: string | null;
+  updatedAt: string | null;
   onlineStoreUrl: string | null;
+  seo: { title: string | null; description: string | null } | null;
   vendor: string | null;
   productType: string | null;
   descriptionHtml: string | null;
   category: { fullName: string | null } | null;
   seoHidden: { value: string | null } | null;
-  media: { nodes: Array<{ image?: { url: string | null } | null }> } | null;
+  media: { nodes: Array<{ image?: { url: string | null; altText?: string | null } | null }> } | null;
   variantsCount: { count: number } | null;
   variants: { nodes: Array<{ id: string; title: string | null; sku: string | null; barcode: string | null; price: string | null; availableForSale: boolean | null; selectedOptions: Array<{ name: string; value: string }> | null }> } | null;
 }
@@ -98,6 +102,9 @@ export interface ProductVariantRecord {
 export interface ProductRecord {
   id: string;
   title: string;
+  /** The address part of the product URL, as Shopify holds it. */
+  handle: string;
+  /** The storefront address. Null when the product is not on the Online Store channel. */
   url: string | null;
   adminUrl: string;
   vendor: string;
@@ -106,6 +113,13 @@ export interface ProductRecord {
   /** Plain text, shortened to what shopping files accept. */
   description: string;
   images: string[];
+  /** The meta title and description set in Shopify. Empty when none is set. */
+  seoTitle: string;
+  seoDescription: string;
+  /** Alt text of the first image. Empty when it has none. */
+  imageAlt: string;
+  /** When the product last changed in Shopify. Null if Shopify did not say. */
+  updatedAt: string | null;
   variants: ProductVariantRecord[];
   /** True when the product has more variants than one read returns. */
   variantsCut: boolean;
@@ -174,6 +188,7 @@ function toRecord(node: ProductNode, shopDomain: string): ProductRecord {
   const record: Omit<ProductRecord, 'missing'> = {
     id,
     title: node.title ?? '',
+    handle: node.handle?.trim() ?? '',
     url: node.onlineStoreUrl,
     adminUrl: `https://${shopDomain}/admin/products/${id}`,
     vendor: node.vendor?.trim() ?? '',
@@ -181,6 +196,10 @@ function toRecord(node: ProductNode, shopDomain: string): ProductRecord {
     category: node.category?.fullName?.trim() ?? '',
     description: htmlToText(node.descriptionHtml ?? '').slice(0, MAX_DESCRIPTION),
     images: (node.media?.nodes ?? []).flatMap((media) => (media.image?.url ? [media.image.url] : [])),
+    seoTitle: node.seo?.title?.trim() ?? '',
+    seoDescription: node.seo?.description?.trim() ?? '',
+    imageAlt: (node.media?.nodes ?? []).find((media) => media.image?.url)?.image?.altText?.trim() ?? '',
+    updatedAt: node.updatedAt ?? null,
     variants,
     variantsCut: (node.variantsCount?.count ?? variants.length) > variants.length,
   };

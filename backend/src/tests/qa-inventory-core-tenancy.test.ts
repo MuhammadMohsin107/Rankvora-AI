@@ -59,6 +59,7 @@ const PATHS: Record<string, string> = {
   'GET /api/shopify/install': '/api/shopify/install?shop=qa-victim.myshopify.com',
   'DELETE /api/ai-discovery/competitors': '/api/ai-discovery/competitors?domain=example.com',
   'DELETE /api/research/keywords/tracked': '/api/research/keywords/tracked?keyword=shoes',
+  'GET /api/link-scans/inbound': '/api/link-scans/inbound?path=/products/x',
 };
 const BODIES: Record<string, unknown> = {
   'PUT /api/stores/current': { name: 'Hijacked' },

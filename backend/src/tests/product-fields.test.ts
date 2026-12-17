@@ -21,9 +21,10 @@ const variant = (id: number, over: Record<string, unknown> = {}) => ({
 });
 
 const product = (id: number, over: Record<string, unknown> = {}) => ({
-  id: `gid://shopify/Product/${id}`, title: `Product ${id}`, handle: `product-${id}`, status: 'ACTIVE', publishedAt: '2026-01-01T00:00:00Z',
+  id: `gid://shopify/Product/${id}`, title: `Product ${id}`, handle: `product-${id}`, status: 'ACTIVE', publishedAt: '2026-01-01T00:00:00Z', updatedAt: '2026-03-01T10:00:00Z',
+  seo: { title: 'Meta title ' + id, description: 'Meta description ' + id },
   onlineStoreUrl: `https://shop.example/products/product-${id}`, vendor: 'Clay Co', productType: 'Mugs', descriptionHtml: LONG,
-  category: { fullName: 'Home & Garden > Mugs' }, seoHidden: null, media: { nodes: [{ image: { url: `https://cdn.shopify.com/${id}.jpg` } }] },
+  category: { fullName: 'Home & Garden > Mugs' }, seoHidden: null, media: { nodes: [{ image: { url: `https://cdn.shopify.com/${id}.jpg`, altText: `Alt ${id}` } }] },
   variantsCount: { count: 1 }, variants: { nodes: [variant(id)] }, ...over,
 });
 
@@ -37,7 +38,7 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
   const second = variables.after === 'p2';
   const nodes = second
     ? [product(3, {
-        vendor: '', productType: '', category: null, descriptionHtml: '<p>Short.</p>', seoHidden: { value: '1' }, media: { nodes: [] },
+        vendor: '', productType: '', category: null, descriptionHtml: '<p>Short.</p>', seoHidden: { value: '1' }, media: { nodes: [] }, onlineStoreUrl: null, seo: { title: null, description: null }, updatedAt: null,
         variantsCount: { count: 70 },
         variants: { nodes: [variant(31, { barcode: '', sku: '', price: '0.00', availableForSale: false, title: 'Red', selectedOptions: [{ name: 'Color', value: 'Red' }] }), variant(32, { barcode: '123' })] },
       })]
@@ -85,6 +86,25 @@ describe('product fields', () => {
     assert.equal(bare!.variants[0]!.options, 'Color: Red');
     assert.equal(bare!.variants[1]!.gtin, '', 'a malformed barcode is not offered as a GTIN');
     assert.equal(queries.every((query) => !query.includes('mutation')), true);
+  });
+
+  it('carries the real handle, meta fields, alt text and update time, and says nothing it was not told', async () => {
+    const { storeId } = await fixture();
+    const [complete, bare] = (await listProductFields(storeId)).products;
+    assert.equal(complete!.handle, 'product-1');
+    assert.equal(complete!.url, 'https://shop.example/products/product-1');
+    assert.equal(complete!.seoTitle, 'Meta title 1');
+    assert.equal(complete!.seoDescription, 'Meta description 1');
+    assert.equal(complete!.imageAlt, 'Alt 1');
+    assert.equal(complete!.updatedAt, '2026-03-01T10:00:00Z');
+    // Nothing set in Shopify: empty, never a copy of the title. Not on the Online Store: no storefront address.
+    assert.equal(bare!.handle, 'product-3');
+    assert.equal(bare!.url, null);
+    assert.equal(bare!.seoTitle, '');
+    assert.equal(bare!.seoDescription, '');
+    assert.equal(bare!.imageAlt, '');
+    assert.equal(bare!.updatedAt, null);
+    assert.ok(queries.every((q) => q.includes('updatedAt') && q.includes('seo { title description }') && q.includes('altText')));
   });
 
   it('needs a connected store', async () => {

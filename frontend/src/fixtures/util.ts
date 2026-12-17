@@ -62,6 +62,10 @@ export function fmtRelative(iso: string | null | undefined, now = new Date().toI
 export function fmtMoney(n: number, currency = 'USD'): string {
   return new Intl.NumberFormat('en-US', { style: 'currency', currency, maximumFractionDigits: 0 }).format(n);
 }
+/** A price in the store's own currency, with cents only when there are some. An unknown currency code is shown as written, not swapped for dollars. */
+export function fmtPrice(n: number, currency: string): string {
+  try { return new Intl.NumberFormat('en-US', { style: 'currency', currency, minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 }).format(n); } catch { return `${currency} ${n}`; }
+}
 export function fmtNum(n: number): string { return new Intl.NumberFormat('en-US').format(n); }
 export function pct(n: number, d: number): number { return d === 0 ? 0 : Math.round((n / d) * 100); }
 export function uid(prefix: string): string { return `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`; }

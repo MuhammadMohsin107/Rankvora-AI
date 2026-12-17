@@ -272,6 +272,45 @@ export async function listLinkSources(userId: number, scanId: number, urlId: num
   return { url: target.url, inSitemap: target.inSitemap, total: target.sourceCount ?? sources.length, sources };
 }
 
+// ─── Links into one page ─────────────────────────────────────────────
+
+export interface InboundLinks {
+  /** False when no finished, complete scan can answer. Then `pages` is null and nothing is guessed. */
+  measured: boolean;
+  /** Why it could not be measured. */
+  reason: 'no_scan' | 'partial_scan' | null;
+  /** How many other pages of the store link to the address. Null when not measured. */
+  pages: number | null;
+  scannedAt: string | null;
+}
+
+/**
+ * How many pages of the store link to one page, counted from the newest finished link scan. A link counts
+ * whether or not it goes through a collection (`/collections/x/products/y`) or carries a query (`?variant=`),
+ * and the page itself does not count. With no finished scan, or one a safety ceiling cut short, the answer is
+ * "not measured" — never a number made up to fill the gap.
+ */
+export async function countInboundLinks(userId: number, path: string, storeId?: number): Promise<InboundLinks> {
+  const { lastCompleted } = await getLatestLinkScan(userId, storeId);
+  if (!lastCompleted) return { measured: false, reason: 'no_scan', pages: null, scannedAt: null };
+  if (lastCompleted.limitReached) return { measured: false, reason: 'partial_scan', pages: null, scannedAt: lastCompleted.finishedAt ? new Date(lastCompleted.finishedAt).toISOString() : null };
+
+  const scannedAt = lastCompleted.finishedAt ? new Date(lastCompleted.finishedAt).toISOString() : null;
+  const quoted = JSON.stringify(path).slice(1, -1);
+  const [row] = await db
+    .select({ pages: count() })
+    .from(linkScanUrls)
+    .where(
+      and(
+        eq(linkScanUrls.scanId, lastCompleted.id),
+        eq(linkScanUrls.role, 'page'),
+        sql`(instr(${linkScanUrls.outlinks}, ${`${quoted}",`}) > 0 OR instr(${linkScanUrls.outlinks}, ${`${quoted}?`}) > 0)`,
+        sql`substr(${linkScanUrls.url}, -${path.length}) <> ${path}`,
+      ),
+    );
+  return { measured: true, reason: null, pages: row?.pages ?? 0, scannedAt };
+}
+
 // ─── Stopping ────────────────────────────────────────────────────────
 
 export async function cancelLinkScan(userId: number, scanId: number, storeId?: number) {

@@ -27,3 +27,9 @@ export const linkScanLinksQuerySchema = z.object({
 }).strict();
 
 export type LinkScanLinksQuery = z.infer<typeof linkScanLinksQuerySchema>;
+
+/** The address of one page of the store, as a path (/products/blue-mug). */
+export const linkScanInboundQuerySchema = z.object({
+  path: z.string().trim().min(2).max(300).regex(/^\/[A-Za-z0-9%._~\-/]+$/, 'Use a path such as /products/blue-mug'),
+  ...storeIdQueryShape,
+}).strict();

@@ -11,13 +11,13 @@ const BLOCKS: [string, string, string][] = [['H2', 'Heading', 'h2'], ['H3', 'Sub
  * Small rich text editor: bold, italic, headings, lists and links. Pasted content is inserted as plain text so no
  * outside markup enters the page. `resetKey` reloads the content (after Discard or an AI rewrite).
  */
-export function RichEditor({ html, resetKey, label, onChange, minHeight = 220 }: { html: string; resetKey: string | number; label: string; onChange: (html: string, text: string, headings: number) => void; minHeight?: number }) {
+export function RichEditor({ html, resetKey, label, onChange, minHeight = 220, readOnly = false }: { readOnly?: boolean; html: string; resetKey: string | number; label: string; onChange: (html: string, text: string, headings: number) => void; minHeight?: number }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { if (ref.current) ref.current.innerHTML = html; }, [resetKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const emit = () => { const el = ref.current; if (!el) return; const text = [...el.children].length ? [...el.children].map((c) => (c as HTMLElement).innerText.trim()).filter(Boolean).join('\n\n') : el.innerText.trim(); onChange(el.innerHTML, text, el.querySelectorAll('h2, h3').length); };
   const run = (cmd: string, value?: string) => { ref.current?.focus(); document.execCommand(cmd, false, value); emit(); };
   const link = () => { const url = window.prompt('Link address', 'https://'); if (url && /^(https?:\/\/|\/)/.test(url)) run('createLink', url); };
-  const btn = (text: string, name: string, onClick: () => void, style?: React.CSSProperties) => <button type="button" key={name} aria-label={name} title={name} onMouseDown={(e) => e.preventDefault()} onClick={onClick} style={style}>{text}</button>;
+  const btn = (text: string, name: string, onClick: () => void, style?: React.CSSProperties) => <button type="button" key={name} aria-label={name} title={name} onMouseDown={(e) => e.preventDefault()} onClick={onClick} style={style} disabled={readOnly}>{text}</button>;
   return (
     <div className="rv-editor">
       <div className="rv-editor-bar" role="toolbar" aria-label={`${label} formatting`}>
@@ -29,7 +29,7 @@ export function RichEditor({ html, resetKey, label, onChange, minHeight = 220 }:
         <span className="sep" aria-hidden="true" />
         {btn('Clear', 'Clear formatting', () => { run('removeFormat'); run('formatBlock', 'p'); })}
       </div>
-      <div ref={ref} className="rv-editor-body" style={{ minHeight }} contentEditable suppressContentEditableWarning role="textbox" aria-multiline="true" aria-label={label} onInput={emit}
+      <div ref={ref} className="rv-editor-body" style={{ minHeight }} contentEditable={!readOnly} suppressContentEditableWarning role="textbox" aria-multiline="true" aria-readonly={readOnly} aria-label={label} onInput={emit}
         onPaste={(e) => { e.preventDefault(); document.execCommand('insertText', false, e.clipboardData.getData('text/plain')); }} />
     </div>
   );

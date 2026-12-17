@@ -4,7 +4,8 @@ import type { DemoState, ResourceType } from './types';
 import { subjectsCovered, words } from '../fixtures/results';
 import { areaConfig, featureState } from './rules';
 
-export type CheckStatus = 'good' | 'ok' | 'bad';
+/** `unknown`: the figure could not be measured, so the check is shown as such and left out of every score. */
+export type CheckStatus = 'good' | 'ok' | 'bad' | 'unknown';
 export type ScoreTab = 'content' | 'seo' | 'ai';
 export interface ScoreCheck { id: string; tab: ScoreTab; label: string; status: CheckStatus; detail: string }
 export interface PageDraft { title: string; text: string; headings: number; seoTitle: string; seoDescription: string; imageAlt: string; keyword: string }
@@ -33,7 +34,13 @@ export function savedDraft(state: DemoState, type: ResourceType, id: string): Pa
   const g = state.pages.find((x) => x.id === id); return g ? { title: g.title, text: g.body, headings: (state.html[id]?.match(/<h[23]/g) ?? []).length, seoTitle: g.seoTitle, seoDescription: g.seoDescription, imageAlt: g.imageAlt ?? '', keyword } : null;
 }
 
-export function scorePage(state: DemoState, type: ResourceType, id: string, d: PageDraft): PageScore {
+/**
+ * What the server measured about a page, passed in so the score never makes it up. `inboundLinks` is how many other pages link
+ * here, null when no link scan could say. Left out (the demo), the demo's own figure is used.
+ */
+export interface PageMeasures { inboundLinks: number | null }
+
+export function scorePage(state: DemoState, type: ResourceType, id: string, d: PageDraft, measured?: PageMeasures): PageScore {
   const kw = d.keyword.trim(); const checks: ScoreCheck[] = [];
   const add = (tab: ScoreTab, cid: string, label: string, status: CheckStatus, detail: string) => checks.push({ id: cid, tab, label, status, detail });
   const p = type === 'product' ? state.products.find((x) => x.id === id) : undefined; const a = type === 'article' ? state.articles.find((x) => x.id === id) : undefined;
@@ -43,13 +50,15 @@ export function scorePage(state: DemoState, type: ResourceType, id: string, d: P
   // SEO
   if (!kw) add('seo', 'kw', 'Focus keyword', 'bad', 'Set a focus keyword so the other checks have something to measure.');
   else add('seo', 'kw-title', 'Focus keyword in the meta title', has(d.seoTitle, kw) ? (lc(d.seoTitle).indexOf(lc(kw)) < 25 ? 'good' : 'ok') : 'bad', has(d.seoTitle, kw) ? (lc(d.seoTitle).indexOf(lc(kw)) < 25 ? 'The keyword is near the start of the title.' : 'The keyword is in the title. Move it closer to the start.') : `“${kw}” is not in the meta title.`);
-  const tl = d.seoTitle.length; add('seo', 'title-length', 'Meta title length', tl >= 30 && tl <= 60 ? 'good' : tl === 0 || tl > 70 ? 'bad' : 'ok', tl === 0 ? 'There is no meta title.' : `${tl} characters. Aim for 30 to 60 so Google shows it in full.`);
+  const tl = d.seoTitle.length; add('seo', 'title-length', 'Meta title length', tl >= 30 && tl <= 60 ? 'good' : tl === 0 || tl > 70 ? 'bad' : 'ok', tl === 0 ? 'No meta title is set, so Shopify uses the product title.' : `${tl} characters. Aim for 30 to 60 so Google shows it in full.`);
   const dl = d.seoDescription.length; add('seo', 'desc-length', 'Meta description length', dl >= 120 && dl <= 160 ? 'good' : dl === 0 || dl > 175 ? 'bad' : 'ok', dl === 0 ? 'There is no meta description. Google will pick its own text.' : `${dl} characters. Aim for 120 to 160.`);
   if (kw) add('seo', 'kw-desc', 'Focus keyword in the meta description', has(d.seoDescription, kw) ? 'good' : dl ? 'ok' : 'bad', has(d.seoDescription, kw) ? 'Google shows the keyword in bold when it matches the search.' : `“${kw}” is not in the meta description.`);
   if (kw) { const parts = lc(kw).split(/\s+/); const hit = parts.filter((w) => handle.includes(w)).length; add('seo', 'kw-url', 'Focus keyword in the URL', hit === parts.length ? 'good' : hit ? 'ok' : 'bad', hit === parts.length ? `/${handle} contains the keyword.` : `/${handle} contains ${hit} of ${parts.length} keyword words. Change a live URL only with a redirect.`); }
   const hasImage = p ? p.imageCount > 0 : type === 'page' ? state.pages.find((x) => x.id === id)?.imageAlt !== undefined : true;
   add('seo', 'alt', 'Image alt text', !hasImage ? 'ok' : !d.imageAlt ? 'bad' : kw && has(d.imageAlt, kw.split(' ').slice(-1)[0]) ? 'good' : 'ok', !hasImage ? `This ${what} has no image.` : !d.imageAlt ? 'The main image has no alt text.' : 'The main image has alt text.');
-  const links = p ? p.collectionIds.length + (p.price % 3) : (id.length * 7) % 4; add('seo', 'links', 'Internal links to this page', links >= 2 ? 'good' : links === 1 ? 'ok' : 'bad', `${links} other page${links === 1 ? '' : 's'} on your store link here.`);
+  const links = measured ? measured.inboundLinks : p ? p.collectionIds.length + (p.price % 3) : (id.length * 7) % 4;
+  if (links === null) add('seo', 'links', 'Internal links to this page', 'unknown', 'Not counted yet. Run a link scan under SEO › Internal links to count the pages that link here.');
+  else add('seo', 'links', 'Internal links to this page', links >= 2 ? 'good' : links === 1 ? 'ok' : 'bad', `${links} other page${links === 1 ? '' : 's'} on your store link here.`);
   const schemaId = type === 'product' ? 'product' : type === 'collection' ? 'collection' : type === 'article' ? 'article' : id === 'pg-faq' ? 'faq' : 'breadcrumb';
   const sf = areaConfig('schema').features.find((f) => f.id === schemaId); const schemaOn = sf ? featureState(state, 'schema', sf).on : false;
   add('seo', 'schema', 'Structured data', schemaOn ? 'good' : type === 'product' ? 'ok' : 'bad', schemaOn ? `Rankvora adds ${sf?.title} schema to this ${what}.` : type === 'product' ? 'Only your theme’s Product markup is present. Switch on Product schema in SEO › Schema.' : `No ${sf?.title ?? ''} schema. Switch it on in SEO › Schema.`);
@@ -71,11 +80,12 @@ export function scorePage(state: DemoState, type: ResourceType, id: string, d: P
   if (p) add('ai', 'identifiers', 'Product identifiers', p.gtin && p.category ? 'good' : p.gtin || p.category ? 'ok' : 'bad', `${p.gtin ? 'GTIN set' : 'No GTIN'}, ${p.category ? 'category set' : 'no product category'}. Shopping agents match products by these.`);
   else add('ai', 'brand', 'Names your brand', has(d.text, state.store.name) ? 'good' : 'ok', has(d.text, state.store.name) ? 'The text names the store, so a quote stays attributed to you.' : `The text never says “${state.store.name}”.`);
   const faq = areaConfig('schema').features.find((f) => f.id === 'faq'); const faqOn = faq ? featureState(state, 'schema', faq).on : false; add('ai', 'faq', 'Question and answer markup', faqOn ? 'good' : /\?/.test(d.text) ? 'ok' : 'bad', faqOn ? 'FAQ schema is on, so questions on the page are marked up.' : 'FAQ schema is off. Switch it on in SEO › Schema.');
-  const updated = p?.updatedAt ?? a?.updatedAt ?? state.collections.find((x) => x.id === id)?.updatedAt ?? state.pages.find((x) => x.id === id)?.updatedAt; const age = updated ? (Date.now() - new Date(updated).getTime()) / 86400000 : 999;
-  add('ai', 'fresh', 'Recently updated', age <= 180 ? 'good' : age <= 365 ? 'ok' : 'bad', `Last updated ${Math.round(age)} days ago. Assistants favour pages that look current.`);
+  const updated = p?.updatedAt ?? a?.updatedAt ?? state.collections.find((x) => x.id === id)?.updatedAt ?? state.pages.find((x) => x.id === id)?.updatedAt; const age = updated ? (Date.now() - new Date(updated).getTime()) / 86400000 : null;
+  if (age === null || Number.isNaN(age)) add('ai', 'fresh', 'Recently updated', 'unknown', 'Shopify did not say when this was last changed.');
+  else add('ai', 'fresh', 'Recently updated', age <= 180 ? 'good' : age <= 365 ? 'ok' : 'bad', `Last updated ${Math.round(age)} days ago. Assistants favour pages that look current.`);
   const policy = state.onboarding.setup.crawlerPolicy; add('ai', 'crawl', 'AI crawlers can read this page', policy === 'block-all' ? 'bad' : 'good', policy === 'block-all' ? 'AI crawlers are blocked in onboarding, so assistants cannot read your store.' : 'AI crawlers are allowed.');
 
-  const rate = (tab: ScoreTab) => { const list = checks.filter((c) => c.tab === tab); return list.length ? Math.round((list.reduce((s, c) => s + (c.status === 'good' ? 1 : c.status === 'ok' ? 0.5 : 0), 0) / list.length) * 100) : 0; };
+  const rate = (tab: ScoreTab) => { const list = checks.filter((c) => c.tab === tab && c.status !== 'unknown'); return list.length ? Math.round((list.reduce((s, c) => s + (c.status === 'good' ? 1 : c.status === 'ok' ? 0.5 : 0), 0) / list.length) * 100) : 0; };
   const content = rate('content'); const seo = rate('seo'); const ai = rate('ai');
   return { checks, content, seo, ai, overall: Math.round(seo * 0.4 + content * 0.35 + ai * 0.25) };
 }

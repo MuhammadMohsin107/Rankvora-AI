@@ -206,7 +206,7 @@ describe('backendSync', () => {
       thresholds: { minImpressions: 10, lowCtrMinImpressions: 50 },
     });
     vi.spyOn(studioRepo, 'fetchDrafts').mockResolvedValue([]);
-    vi.spyOn(fieldsRepo, 'fetchProductFields').mockResolvedValue({ currency: 'USD', products: [], skipped: 0, nextCursor: null });
+    vi.spyOn(fieldsRepo, 'fetchProductFields').mockResolvedValue({ currency: 'PKR', products: [{ id: '11', title: 'Linen throw', handle: 'linen-throw', url: 'https://cedarandloom.com/products/linen-throw', adminUrl: 'https://cedar-loom.myshopify.com/admin/products/11', vendor: 'Cedar', productType: 'Throws', category: 'Home', description: 'Soft.', images: ['https://cdn.example/a.jpg'], seoTitle: 'Linen throw | Cedar & Loom', seoDescription: 'A soft linen throw.', imageAlt: 'A grey linen throw', updatedAt: '2026-02-03T04:05:06Z', variants: [{ id: '1', title: '', sku: 'S', barcode: '', gtin: '', price: '615.00', available: true, options: '' }], variantsCut: false, missing: [] }, { id: '12', title: 'Linen throw', adminUrl: 'https://cedar-loom.myshopify.com/admin/products/12', vendor: 'Cedar', productType: 'Throws', category: 'Home', description: 'Soft.', images: ['https://cdn.example/a.jpg'], variants: [{ id: '1', title: '', sku: 'S', barcode: '', gtin: '', price: '615.00', available: true, options: '' }], variantsCut: false, missing: [], handle: 'bare-mug', url: null, seoTitle: '', seoDescription: '', imageAlt: '', updatedAt: null }], skipped: 0, nextCursor: null });
     vi.spyOn(notifRepo, 'fetchNotifications').mockResolvedValue({ items: [], unreadCount: 0, total: 0, matching: 0 });
     // The server's own readings for the Dashboard's outcome tiles: one real, one with the reason there is none.
     vi.spyOn(signalsRepo, 'fetchDashboardSignals').mockResolvedValue({
@@ -237,6 +237,12 @@ describe('backendSync', () => {
     expect(live.store.name).toBe('Cedar & Loom');
     expect(live.store.myshopifyDomain).toBe('cedar-loom.myshopify.com');
     expect(live.store.counts.products).toBe(42);
+    // The shop's own currency, and each product exactly as Shopify holds it: its handle, meta fields, alt text and update time.
+    expect(live.store.currency).toBe('PKR');
+    const [full, bare] = live.products;
+    expect(full).toMatchObject({ handle: 'linen-throw', seoTitle: 'Linen throw | Cedar & Loom', seoDescription: 'A soft linen throw.', imageAlt: 'A grey linen throw', updatedAt: '2026-02-03T04:05:06Z', onlineStoreUrl: 'https://cedarandloom.com/products/linen-throw' });
+    // Nothing set in Shopify stays empty (no copy of the title, no page-load time) and a product off the Online Store has no storefront address.
+    expect(bare).toMatchObject({ handle: 'bare-mug', seoTitle: '', seoDescription: '', imageAlt: '', updatedAt: '', onlineStoreUrl: null });
     expect(live.onboarding.completed).toBe(true);
     // The first audit is the server's word (firstAuditAt), not anything the page did.
     expect(live.onboarding.audit).toEqual({ firstAuditAt: '2026-01-02T00:00:00.000Z', running: false, stage: null });

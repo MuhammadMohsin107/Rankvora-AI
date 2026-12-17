@@ -57,6 +57,8 @@ export interface Product {
   seoTitle: string; seoDescription: string; imageAlt: string; imageCount: number; status: 'active' | 'draft';
   locale: 'en'; updatedAt: string; category: string; attributes: Record<string, string>;
   gtin?: string; inventory: number; metafields: Record<string, string | null>;
+  /** Live store only: the storefront address, or null when the product is not on the Online Store channel. Left out in the demo. */
+  onlineStoreUrl?: string | null;
 }
 export interface Collection {
   id: string; handle: string; title: string; description: string; seoTitle: string; seoDescription: string;
