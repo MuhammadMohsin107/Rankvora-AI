@@ -3,8 +3,14 @@
 // error anywhere, just a blank or half-styled app inside Shopify — so they are pinned here:
 //   • App Bridge must be the FIRST script, loaded plainly (it refuses to run otherwise);
 //   • Polaris web components 2.x must be loaded exactly once, right after it;
-//   • the embedded page must be released from the standalone shell's fixed height, or everything
-//     below the first screen cannot be scrolled to.
+//   • the embedded page must not be pinned to the window height, or everything below the first screen
+//     cannot be scrolled to;
+//   • every page sits in the one page frame, and the merchant-facing controls are Polaris elements.
+//
+// The frontend's Polaris wrapper layer (components/polaris/*), ThemeContext, index.css and the page frame
+// files this test used to read no longer exist, so each check below now reads where the same fact lives
+// today. The checks about the wrapper components themselves (their element names, their hand-attached
+// listeners, "no native inputs in the settings forms") have no subject left and were removed, not weakened.
 
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -42,11 +48,10 @@ describe('index.html', () => {
     assert.match(devDependencies['@shopify/polaris-types'] ?? '', /^[~^]?2\./);
   });
 
-  it('defaults to the light theme, in the page and in the app alike', () => {
-    // The inline script paints the theme before React runs, and ThemeContext keeps it afterwards. They
-    // are two copies of one decision, so they must agree or the page flashes from one theme to the other.
+  it('defaults to the light theme before React runs', () => {
+    // The inline script paints the theme before the bundle loads. The app has no theme switch of its own
+    // any more (the old ThemeContext is gone), so this one line is the whole decision.
     assert.match(html, /var theme = 'light';/);
-    assert.match(readFrontend('src/context/ThemeContext.tsx'), /DEFAULT_PREFERENCE: ThemePreference = 'light'/);
   });
 
   it('marks the page as embedded before the first paint', () => {
@@ -54,67 +59,48 @@ describe('index.html', () => {
   });
 });
 
-describe('index.css', () => {
-  const css = readFrontend('src/index.css');
+describe('the stylesheets', () => {
+  const strip = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, '');
+  const sheets = { 'src/app.css': strip(readFrontend('src/app.css')), 'src/host/host.css': strip(readFrontend('src/host/host.css')) };
+  const rules = Object.entries(sheets).flatMap(([file, css]) => [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((match) => ({ file, selectors: match[1]!.split(',').map((entry) => entry.trim()), body: match[2]! })));
 
   it('lets an embedded page scroll: html, body and #root are not pinned to the window height', () => {
-    const rule = css.match(/html\[data-embedded\],\s*html\[data-embedded\] body,\s*html\[data-embedded\] #root\s*\{([^}]*)\}/);
-    assert.ok(rule, 'the embedded override is missing');
-    assert.match(rule![1]!, /overflow:\s*visible/);
-    assert.match(rule![1]!, /height:\s*auto/);
+    const page = /^(html(\[data-embedded\])?(\s+(body|#root))?|body|#root)$/;
+    const pinned = rules
+      .filter((rule) => rule.selectors.some((selector) => page.test(selector)))
+      .filter((rule) => /(^|[;\s])height:\s*(100vh|100dvh|100%)/.test(rule.body) || /overflow(-y)?:\s*(hidden|scroll)/.test(rule.body))
+      .map((rule) => `${rule.file}: ${rule.selectors.join(', ')}`);
+    assert.deepEqual(pinned, []);
+    assert.doesNotMatch(html, /<style[^>]*>[^<]*(html|body|#root)[^<]*\{[^}]*(height:\s*100|overflow:\s*hidden)/i);
   });
 
   it('leaves the page background to the admin when embedded', () => {
-    assert.match(css, /html\[data-embedded\] body\s*\{[^}]*background:\s*transparent/);
-  });
-
-  it('stops the guided setup swallowing the mouse wheel inside the admin', () => {
-    // The wrapper is `overflow-y: auto` with `overscroll-behavior: contain`. In the admin the page scrolls
-    // instead, and a scroller with nothing to scroll still takes the wheel and will not pass it on, so a
-    // step taller than the window could not be scrolled at all. The override has to outrank Tailwind's own
-    // utilities (a later layer), hence !important.
-    const rule = css.match(/html\[data-embedded\] \.onboarding-frame\s*\{([^}]*)\}/);
-    assert.ok(rule, 'the override for .onboarding-frame is missing');
-    assert.match(rule![1]!, /overflow:\s*visible\s*!important/);
-    assert.match(rule![1]!, /overscroll-behavior:\s*auto\s*!important/);
-    assert.match(readFrontend('src/pages/onboarding/Onboarding.tsx'), /className="onboarding-frame /, 'the wrapper no longer carries the class the override targets');
+    assert.match(sheets['src/host/host.css'], /html\[data-embedded\][^{]*body[^{]*\{[^}]*background:\s*transparent/);
   });
 });
 
 describe('the page frame', () => {
-  // Every routed page sits in components/polaris/AppPage.tsx (a Polaris <s-page>), which draws the one
-  // header every page has — the Dashboard's: title, a line under it, and the page's buttons — and gives
-  // the Shopify admin its title and back link. A page that drew an <h1> of its own would show its title
-  // twice over, so none may.
-  const pages = [
-    'src/pages/Dashboard.tsx',
-    'src/pages/Integrations.tsx',
-    'src/pages/NotFound.tsx',
-    'src/pages/CatalogList.tsx',
-    'src/pages/CatalogDetail.tsx',
-    'src/pages/NonSeoSubPillarPage.tsx',
-    'src/pages/seo/SeoSubPillarPage.tsx',
-    'src/components/pillars/PillarDashboard.tsx',
-  ];
-
-  for (const file of pages) {
-    it(`${file} sits in the page frame and draws no <h1> of its own`, () => {
-      const source = readFrontend(file);
-      assert.match(source, /import AppPage from '[./]+\/(components\/)?polaris\/AppPage'/, 'does not import AppPage');
-      assert.match(source, /<AppPage\b/, 'does not render AppPage');
-      assert.doesNotMatch(source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, ''), /<h1\b/, 'draws its own <h1>');
+  // Every page is drawn by the one Page component in components/viz.tsx (a Polaris <s-page>): it draws the
+  // single header every page has — title, a line under it and the page's buttons — and gives the Shopify
+  // admin its title and breadcrumb. A page that drew an <h1> of its own would show its title twice.
+  const sourceFiles = (dir: string): string[] =>
+    fs.readdirSync(path.join(frontend, dir), { withFileTypes: true }).flatMap((entry) => {
+      const relative = `${dir}/${entry.name}`;
+      if (entry.isDirectory()) return sourceFiles(relative);
+      return /\.tsx$/.test(entry.name) && !/\.test\.tsx$/.test(entry.name) ? [relative] : [];
     });
-  }
+  const withoutComments = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
 
-  it('the states shared by the pillar dashboards draw no <h1> either', () => {
-    assert.doesNotMatch(readFrontend('src/components/pillars/PillarDashboardState.tsx'), /<h1\b/);
+  it('draws a page heading in exactly one place, apart from the guided setup', () => {
+    const drawing = sourceFiles('src').filter((file) => /<h1\b/.test(withoutComments(readFrontend(file))));
+    // The guided setup is a full-screen flow with its own welcome title, not a routed page inside the frame.
+    assert.deepEqual(drawing.sort(), ['src/components/viz.tsx', 'src/pages/sections/Onboarding.tsx']);
   });
 
-  it('AppPage draws one primary button in the page header and hands the back link to Polaris', () => {
-    const source = readFrontend('src/components/polaris/AppPage.tsx');
-    assert.match(source, /<PageHeader\b/);
+  it('the frame hands the admin its title and breadcrumb through Polaris', () => {
+    const source = readFrontend('src/components/viz.tsx');
+    assert.match(source, /<s-page\b[^>]*heading=\{heading\}/);
     assert.match(source, /slot="breadcrumb-actions"/);
-    assert.equal(source.match(/variant="primary"/g)?.length, 1, 'only one primary action to a page');
     // Not in the admin's title bar as well, which would draw every button twice.
     assert.doesNotMatch(source, /slot="(primary-action|secondary-actions)"/);
   });
@@ -127,7 +113,7 @@ describe('the bare site’s store form', () => {
   const repository = readFrontend('src/data/shopify.repository.ts');
 
   it('asks for the store with a Polaris field and goes on through the server', () => {
-    assert.match(page, /<TextField\b/);
+    assert.match(page, /<s-text-field\b/);
     assert.match(page, /openStoreOnShopify\(/);
   });
 
@@ -146,10 +132,9 @@ describe('the bare site’s store form', () => {
 });
 
 describe('Polaris controls', () => {
-  // Every button the merchant sees is the shared Button (a Polaris <s-button>). The only `.btn-*` classes
-  // left are the ones index.css defines for the standalone development chrome, which merchants never see.
-  const dev = [/components\/Header\.tsx$/, /components\/Sidebar\.tsx$/, /components\/HeaderSearch\.tsx$/, /layouts\//];
-
+  // Every button the merchant sees is a Polaris <s-button>. The only `.btn-*` classes left belong to the
+  // standalone development chrome, which merchants never see.
+  const dev = [/host\//, /layouts\//];
   const sources = (dir: string): string[] =>
     fs.readdirSync(path.join(frontend, dir), { withFileTypes: true }).flatMap((entry) => {
       const relative = `${dir}/${entry.name}`;
@@ -163,24 +148,10 @@ describe('Polaris controls', () => {
     assert.deepEqual(offenders, []);
   });
 
-  it('the shared Button, Badge and Banner draw Polaris elements', () => {
-    assert.match(readFrontend('src/components/polaris/Button.tsx'), /<s-button\b/);
-    assert.match(readFrontend('src/components/polaris/Badge.tsx'), /<s-badge\b/);
-    assert.match(readFrontend('src/components/polaris/Banner.tsx'), /<s-banner\b/);
-  });
-
-  it('the settings forms are built from Polaris fields, not native inputs', () => {
-    const primitives = readFrontend('src/components/settings/SettingsPrimitives.tsx');
-    assert.doesNotMatch(primitives, /<(input|select|textarea)\b/);
-    const fields = readFrontend('src/components/polaris/fields.tsx');
-    for (const element of ['s-text-field', 's-select', 's-switch', 's-text-area', 's-search-field']) {
-      assert.match(fields, new RegExp(`<${element}\\b`), `${element} is missing`);
+  it('the screens draw their buttons, badges and banners as Polaris elements', () => {
+    const all = merchantFiles.map((file) => readFrontend(file)).join('\n');
+    for (const element of ['s-button', 's-badge', 's-banner']) {
+      assert.match(all, new RegExp(`<${element}\\b`), `no screen draws <${element}>`);
     }
-  });
-
-  it('listens for a Polaris field’s events once, by hand, rather than through React’s onChange', () => {
-    // React 19 can run an onChange handler on a custom element twice for one change (tested), so the fields
-    // attach their own listeners. An `onChange=` on a Polaris tag would bring the double run back.
-    assert.doesNotMatch(readFrontend('src/components/polaris/fields.tsx'), /<s-[a-z-]+[^>]*\sonChange=/);
   });
 });

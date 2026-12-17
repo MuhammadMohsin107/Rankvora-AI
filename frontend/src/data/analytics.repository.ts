@@ -60,8 +60,8 @@ export interface AnalyticsPerformance {
   totals: {
     sessions: number;
     engagedSessions: number;
-    /** A fraction as Google returns it: 0.0432 = 4.32%. */
-    engagementRate: number;
+    /** A fraction as Google returns it: 0.0432 = 4.32%. Null when Google had no data for the window. */
+    engagementRate: number | null;
     conversions: number;
   };
   topLandingPages: AnalyticsRow[];

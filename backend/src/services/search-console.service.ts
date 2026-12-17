@@ -54,10 +54,16 @@ export interface SearchConsoleSite {
 export interface SearchConsoleTotals {
   clicks: number;
   impressions: number;
-  /** Click-through rate as a fraction (0.0432 = 4.32%), exactly as Google returns it. */
-  ctr: number;
-  /** Average position. Lower is better; 1 is the top result. */
-  position: number;
+  /**
+   * Click-through rate as a fraction (0.0432 = 4.32%), exactly as Google returns it. Null when Google
+   * returned no row for the window: a rate over zero impressions is undefined, not 0%.
+   */
+  ctr: number | null;
+  /**
+   * Average position. Lower is better; 1 is the top result. Null when Google returned no row for the
+   * window: a page that was never shown has no position, and "position 0" does not exist.
+   */
+  position: number | null;
 }
 
 export interface SearchConsoleRow {
@@ -318,13 +324,14 @@ export async function getSearchConsolePerformance(storeId: number, days = 28): P
     siteUrl: connection.siteUrl,
     startDate: range.startDate,
     endDate: range.endDate,
-    // A property with no traffic in the window returns no rows at all. That is a real zero, and it
-    // is reported as zero rather than as an error or an empty state that implies a failure.
+    // A property with no traffic in the window returns no rows at all. Clicks and impressions are
+    // then a real zero. A rate and an average position over nothing are not zero, they are unknown,
+    // so they are null rather than a number Google never reported.
     totals: {
       clicks: total?.clicks ?? 0,
       impressions: total?.impressions ?? 0,
-      ctr: total?.ctr ?? 0,
-      position: total?.position ?? 0,
+      ctr: total?.ctr ?? null,
+      position: total?.position ?? null,
     },
     topQueries: toRows(queriesResponse),
     topPages: toRows(pagesResponse),

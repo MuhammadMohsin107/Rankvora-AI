@@ -134,8 +134,8 @@ async function main(): Promise<number> {
     console.log(`  range        : ${performance.startDate} to ${performance.endDate}`);
     console.log(`  clicks       : ${totals.clicks}`);
     console.log(`  impressions  : ${totals.impressions}`);
-    console.log(`  CTR          : ${formatPercent(totals.ctr)}`);
-    console.log(`  avg position : ${totals.position > 0 ? totals.position.toFixed(1) : '—'}`);
+    console.log(`  CTR          : ${totals.ctr === null ? '—' : formatPercent(totals.ctr)}`);
+    console.log(`  avg position : ${totals.position === null ? '—' : totals.position.toFixed(1)}`);
     console.log(`  top queries  : ${performance.topQueries.length} rows`);
     console.log(`  top pages    : ${performance.topPages.length} rows`);
 

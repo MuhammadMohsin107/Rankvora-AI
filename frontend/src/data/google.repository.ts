@@ -45,7 +45,8 @@ export interface SearchConsolePerformance {
   /** The dates actually queried. Search Console lags ~3 days, so this is never "today". */
   startDate: string;
   endDate: string;
-  totals: { clicks: number; impressions: number; ctr: number; position: number };
+  /** `ctr` and `position` are null when Google had no data for the window: a rate over nothing is unknown, not 0. */
+  totals: { clicks: number; impressions: number; ctr: number | null; position: number | null };
   topQueries: SearchConsoleRow[];
   topPages: SearchConsoleRow[];
 }

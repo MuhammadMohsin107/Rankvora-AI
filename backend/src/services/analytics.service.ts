@@ -68,8 +68,11 @@ export interface AnalyticsProperty {
 export interface AnalyticsTotals {
   sessions: number;
   engagedSessions: number;
-  /** Engagement rate as a fraction (0.0432 = 4.32%), exactly as Google returns it. */
-  engagementRate: number;
+  /**
+   * Engagement rate as a fraction (0.0432 = 4.32%), exactly as Google returns it. Null when Google
+   * returned no row for the window: a rate over zero sessions is undefined, not 0%.
+   */
+  engagementRate: number | null;
   conversions: number;
 }
 
@@ -379,7 +382,7 @@ export async function getAnalyticsPerformance(storeId: number, days = 28): Promi
     totals: {
       sessions: metric(total, 0),
       engagedSessions: metric(total, 1),
-      engagementRate: metric(total, 2),
+      engagementRate: total ? metric(total, 2) : null,
       conversions: metric(total, 3),
     },
     topLandingPages: toRows(landingResponse),
