@@ -4,6 +4,7 @@ import { agentsMdCheck } from '../audit-engine/checks/ai-discovery/agents-md.js'
 import { sitemapIndexabilityCheck } from '../audit-engine/checks/seo/sitemap-indexability.js';
 import { probeStorefront } from '../audit-engine/store-data/storefront-probe.js';
 import { StorefrontCrawler } from '../audit-engine/storefront/crawler.js';
+import { MAX_ATTEMPTS } from '../audit-engine/storefront/refusals.js';
 import type { StoreSnapshot } from '../audit-engine/store-data/types.js';
 import type { AuditCheck, SubPillarResult } from '../audit-engine/types.js';
 
@@ -51,7 +52,7 @@ describe('agents.md and llms.txt when the storefront says “not now”', () => 
     assert.equal(result.analyzedCount, 0);
     assert.deepEqual(result.findings, []);
     assert.match(result.details.unavailableReason ?? '', /HTTP 429/);
-    assert.equal(requests.filter((p) => p === '/agents.md').length, 2, 'the refused file is asked once more');
+    assert.equal(requests.filter((p) => p === '/agents.md').length, MAX_ATTEMPTS, 'the refused file is asked again, up to the limit, and no more');
   });
 
   it('is not measured when the home page is refused too', async () => {

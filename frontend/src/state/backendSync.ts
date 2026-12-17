@@ -160,13 +160,13 @@ export function mapConnectionProvider(key: string, fallbackName: string): Connec
 }
 
 /** Why the storefront crawl read no page, as a sentence for the merchant. */
-function crawlReasonText(reason: string | null): string {
+export function crawlReasonText(reason: string | null, refusedStatus: number | null = null): string {
   switch (reason) {
     case 'password_gated': return 'The storefront is password-protected, so no page could be read.';
     case 'unreachable': return 'The storefront could not be reached.';
     case 'disabled': return 'Reading the storefront is switched off.';
     case 'no_targets': return 'There were no published pages to read.';
-    case 'temporarily_refused': return 'The storefront answered “try again later”, so no page could be read.';
+    case 'temporarily_refused': return `The storefront answered “try again later”${refusedStatus ? ` (HTTP ${refusedStatus})` : ''}, so no page could be read.`;
     default: return 'No storefront page could be read.';
   }
 }
@@ -759,7 +759,7 @@ export function applyAuditAndFindings(
     // Pages the crawl actually loaded. An audit saved before that was recorded says only whether the
     // crawl produced anything; with no answer at all, planned stands in rather than a zero nobody measured.
     const crawled = crawlInfo ? crawlInfo.pagesLoaded : scanInfo?.crawlCovered === false ? 0 : planned;
-    const crawlNote = crawlInfo?.available === false || (!crawlInfo && scanInfo?.crawlCovered === false) ? crawlReasonText(crawlInfo?.reason ?? null) : undefined;
+    const crawlNote = crawlInfo?.available === false || (!crawlInfo && scanInfo?.crawlCovered === false) ? crawlReasonText(crawlInfo?.reason ?? null, crawlInfo?.refusedStatus ?? null) : undefined;
 
     state.liveScores = {
       overall: dash.overallScore.measured ? dash.overallScore.score : null,

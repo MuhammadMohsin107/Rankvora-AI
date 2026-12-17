@@ -1,4 +1,5 @@
 import type { SnapshotStorefront, StorefrontProbe } from './types.js';
+import { env } from '../../config/env.js';
 import { RetryBudget, fetchStorefront } from '../storefront/refusals.js';
 
 /**
@@ -14,17 +15,13 @@ import { RetryBudget, fetchStorefront } from '../storefront/refusals.js';
  */
 
 const PROBE_TIMEOUT_MS = 12_000;
-const USER_AGENT = 'ScoreloAuditBot/1.0 (+https://scorelo.app/bot)';
 
 async function probe(url: string, captureBody: boolean, retries: RetryBudget): Promise<StorefrontProbe> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
   try {
     const response = await fetchStorefront(url, {
       redirect: 'follow',
-      signal: controller.signal,
-      headers: { 'User-Agent': USER_AGENT, Accept: 'text/html,text/plain,application/xml;q=0.9,*/*;q=0.8' },
-    }, retries);
+      headers: { 'User-Agent': env.crawlUserAgent, Accept: 'text/html,text/plain,application/xml;q=0.9,*/*;q=0.8' },
+    }, retries, PROBE_TIMEOUT_MS);
     // Shopify's storefront gate answers with a redirect chain ending at /password.
     const passwordGated = new URL(response.url).pathname === '/password';
     const body = captureBody && response.ok ? (await response.text()).slice(0, 65_536) : undefined;
@@ -32,8 +29,6 @@ async function probe(url: string, captureBody: boolean, retries: RetryBudget): P
   } catch {
     // Network failure is status 0 — "could not look", which checks report as unavailable.
     return { status: 0, passwordGated: false };
-  } finally {
-    clearTimeout(timer);
   }
 }
 

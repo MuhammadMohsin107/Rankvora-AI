@@ -85,7 +85,7 @@ export interface CrawlOptions {
 
 function classifyError(error: unknown): { reason: CrawlFailureReason; detail: string } {
   if (error instanceof Error) {
-    if (error.name === 'AbortError') return { reason: 'timeout', detail: `timed out after ${env.crawlTimeoutMs}ms` };
+    if (error.name === 'AbortError' || error.name === 'TimeoutError') return { reason: 'timeout', detail: `timed out after ${env.crawlTimeoutMs}ms` };
     const cause = (error as { cause?: { code?: string } }).cause;
     const code = cause?.code ?? '';
     if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') return { reason: 'dns', detail: 'host could not be resolved' };
@@ -125,6 +125,8 @@ export class StorefrontCrawler {
   /** Cookie jar for the storefront password, when one is configured. Public-page cookies only —
    * no Shopify Admin credential ever enters this class. */
   private cookie: string | null = null;
+  /** The status the password form answered when it said "not now", so that is not reported as a wrong password. */
+  private unlockRefusedWith: number | null = null;
 
   constructor(origin: string, options: CrawlOptions = {}) {
     const url = new URL(origin);
@@ -181,14 +183,18 @@ export class StorefrontCrawler {
         return { ok: false, reason: 'blocked', status: 0, detail: 'redirected off the storefront origin', finalUrl: current };
       }
 
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), env.crawlTimeoutMs);
+      // The storefront has refused request after request: stop adding to the load. Nothing is asked, so the
+      // page is reported as refused, which reads as "not measured", never as a missing page.
+      if (this.retries.givenUp) {
+        const status = this.retries.lastRefusedStatus ?? 0;
+        return { ok: false, reason: 'temporarily_refused', status, detail: `HTTP ${status}, not asked again after repeated refusals`, finalUrl: current };
+      }
+
       try {
         const response = await fetchStorefront(current, {
           redirect: 'manual',
-          signal: controller.signal,
           headers: this.headers(accept),
-        }, this.retries);
+        }, this.retries, env.crawlTimeoutMs);
 
         if (isTemporaryRefusal(response.status)) {
           return { ok: false, reason: 'temporarily_refused', status: response.status, detail: `HTTP ${response.status}`, finalUrl: current };
@@ -223,8 +229,6 @@ export class StorefrontCrawler {
       } catch (error) {
         const { reason, detail } = classifyError(error);
         return { ok: false, reason, status: 0, detail, finalUrl: current };
-      } finally {
-        clearTimeout(timer);
       }
     }
 
@@ -245,6 +249,7 @@ export class StorefrontCrawler {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), env.crawlTimeoutMs);
     try {
+      await this.retries.pacer.slot();
       const response = await fetch(`${this.origin}${PASSWORD_PATH}`, {
         method: 'POST',
         redirect: 'manual',
@@ -255,6 +260,11 @@ export class StorefrontCrawler {
         },
         body: new URLSearchParams({ form_type: 'storefront_password', utf8: '✓', password }).toString(),
       });
+
+      if (isTemporaryRefusal(response.status)) {
+        this.unlockRefusedWith = response.status;
+        return false;
+      }
 
       // Cookies are captured, never logged — the digest is as good as the password.
       const setCookie = response.headers.getSetCookie?.() ?? [];
@@ -343,19 +353,15 @@ export class StorefrontCrawler {
   /** HEAD-first status check for internal link targets, falling back to GET when HEAD is refused
    * (Shopify answers 405 on some routes, which is not evidence of a broken link). */
   private async checkLink(url: string): Promise<number> {
-    if (!this.sameOrigin(url)) return 0;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), env.crawlTimeoutMs);
+    if (!this.sameOrigin(url) || this.retries.givenUp) return 0;
     try {
-      const head = await fetchStorefront(url, { method: 'HEAD', redirect: 'follow', signal: controller.signal, headers: this.headers('*/*') }, this.retries);
+      const head = await fetchStorefront(url, { method: 'HEAD', redirect: 'follow', headers: this.headers('*/*') }, this.retries);
       if (head.status !== 405 && head.status !== 501) return isTemporaryRefusal(head.status) ? 0 : head.status;
-      const get = await fetchStorefront(url, { method: 'GET', redirect: 'follow', signal: controller.signal, headers: this.headers('text/html') }, this.retries);
+      const get = await fetchStorefront(url, { method: 'GET', redirect: 'follow', headers: this.headers('text/html') }, this.retries);
       return isTemporaryRefusal(get.status) ? 0 : get.status;
     } catch {
       // 0 means "not verified" — never reported as a broken link.
       return 0;
-    } finally {
-      clearTimeout(timer);
     }
   }
 
@@ -366,12 +372,11 @@ export class StorefrontCrawler {
    */
   private async probeCanonical(url: string): Promise<CanonicalTargetStatus> {
     if (!this.sameOrigin(url)) return { status: 0, location: null, reason: 'blocked' };
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), env.crawlTimeoutMs);
+    if (this.retries.givenUp) return { status: this.retries.lastRefusedStatus ?? 0, location: null, reason: 'temporarily_refused' };
     try {
-      let response = await fetchStorefront(url, { method: 'HEAD', redirect: 'manual', signal: controller.signal, headers: this.headers('text/html') }, this.retries);
+      let response = await fetchStorefront(url, { method: 'HEAD', redirect: 'manual', headers: this.headers('text/html') }, this.retries);
       if (response.status === 405 || response.status === 501) {
-        response = await fetchStorefront(url, { method: 'GET', redirect: 'manual', signal: controller.signal, headers: this.headers('text/html') }, this.retries);
+        response = await fetchStorefront(url, { method: 'GET', redirect: 'manual', headers: this.headers('text/html') }, this.retries);
         await response.body?.cancel();
       }
       if (isTemporaryRefusal(response.status)) return { status: response.status, location: null, reason: 'temporarily_refused' };
@@ -379,8 +384,6 @@ export class StorefrontCrawler {
       return { status: response.status, location: location ? new URL(location, url).toString() : null, reason: null };
     } catch (error) {
       return { status: 0, location: null, reason: classifyError(error).reason };
-    } finally {
-      clearTimeout(timer);
     }
   }
 
@@ -401,13 +404,11 @@ export class StorefrontCrawler {
    * Redirects are followed, because a redirect to the real page is not a block.
    */
   private async probeBot(bot: string, userAgent: string): Promise<BotAccessProbe> {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), env.crawlTimeoutMs);
+    if (this.retries.givenUp) return { bot, userAgent, status: this.retries.lastRefusedStatus ?? 0, bytes: 0, passwordGated: false, reason: 'temporarily_refused' };
     try {
       const response = await fetchStorefront(`${this.origin}/`, {
         method: 'GET',
         redirect: 'follow',
-        signal: controller.signal,
         // Deliberately NOT this.headers(): the storefront-password cookie must not be sent here.
         // A gated store should answer a bot exactly as it answers the public, and borrowing our
         // unlocked session would report an open door that no crawler can actually walk through.
@@ -420,13 +421,11 @@ export class StorefrontCrawler {
         status: response.status,
         bytes: Buffer.byteLength(body, 'utf8'),
         passwordGated: isPasswordGate(response.url || `${this.origin}/`, response.status),
-        reason: response.status === 429 ? 'temporarily_refused' : null,
+        reason: isTemporaryRefusal(response.status) ? 'temporarily_refused' : null,
       };
     } catch (error) {
       // Status 0 with a reason is "not measured". A timeout is not evidence of a block.
       return { bot, userAgent, status: 0, bytes: 0, passwordGated: false, reason: classifyError(error).reason };
-    } finally {
-      clearTimeout(timer);
     }
   }
 
@@ -460,6 +459,24 @@ export class StorefrontCrawler {
   }
 
   /**
+   * robots.txt, sitemap.xml, agents.md, llms.txt and the IndexNow key file, within the same limit on requests
+   * in flight as every other fetch the crawl makes. (They used to be asked all at once, which put five
+   * requests on a shop in the same instant whatever the limit was set to.)
+   */
+  private async fetchSiteFiles(): Promise<[FetchedResource, FetchedResource, FetchedResource, FetchedResource, FetchedResource | null]> {
+    const keyPath = this.indexNowKeyPath();
+    const files: Array<[string, string]> = [
+      ['/robots.txt', 'text/plain,*/*;q=0.8'],
+      ['/sitemap.xml', 'application/xml,text/xml;q=0.9,*/*;q=0.8'],
+      ['/agents.md', 'text/markdown,text/plain;q=0.9,*/*;q=0.8'],
+      ['/llms.txt', 'text/plain,*/*;q=0.8'],
+    ];
+    if (keyPath) files.push([keyPath, 'text/plain,*/*;q=0.8']);
+    const fetched = await pooled(files, env.crawlConcurrency, ([path, accept]) => this.fetchResource(path, accept));
+    return [fetched[0]!, fetched[1]!, fetched[2]!, fetched[3]!, fetched[4] ?? null];
+  }
+
+  /**
    * Fetches the resources Shopify serves whether or not the storefront is gated.
    *
    * robots.txt comes from the CDN edge and is readable on a password-protected store; the others
@@ -468,14 +485,7 @@ export class StorefrontCrawler {
    * which is what stops the gate's HTML being mistaken for the file's contents.
    */
   private async fetchGateIndependentResources(): Promise<Pick<StorefrontCrawl, 'robots' | 'sitemap' | 'agentsMd' | 'llmsTxt' | 'sitemapUrls' | 'sitemapEntries' | 'sitemapRecords' | 'indexNowKeyFile'>> {
-    const keyPath = this.indexNowKeyPath();
-    const [robots, sitemap, agentsMd, llmsTxt, indexNowKeyFile] = await Promise.all([
-      this.fetchResource('/robots.txt', 'text/plain,*/*;q=0.8'),
-      this.fetchResource('/sitemap.xml', 'application/xml,text/xml;q=0.9,*/*;q=0.8'),
-      this.fetchResource('/agents.md', 'text/markdown,text/plain;q=0.9,*/*;q=0.8'),
-      this.fetchResource('/llms.txt', 'text/plain,*/*;q=0.8'),
-      keyPath ? this.fetchResource(keyPath, 'text/plain,*/*;q=0.8') : Promise.resolve(null),
-    ]);
+    const [robots, sitemap, agentsMd, llmsTxt, indexNowKeyFile] = await this.fetchSiteFiles();
 
     const sitemapUrls: string[] = [];
     const sitemapRecords: SitemapEntry[] = [];
@@ -549,6 +559,16 @@ export class StorefrontCrawler {
     const homeProbe = await this.request(`${this.origin}/`, 'text/html');
     if (homeProbe.ok && isPasswordGate(homeProbe.finalUrl, homeProbe.status)) {
       const opened = await this.unlock();
+      if (!opened && this.unlockRefusedWith !== null) {
+        // The storefront said "not now" to the password form. That is not a wrong or missing password, and
+        // calling it one would send the merchant to change a setting that is fine.
+        return {
+          ...base,
+          unavailableReason: 'temporarily_refused',
+          failures: [{ url: `${this.origin}${PASSWORD_PATH}`, pageType: 'home', resourceId: null, reason: 'temporarily_refused', status: this.unlockRefusedWith, detail: `HTTP ${this.unlockRefusedWith}` }],
+          warnings: [...warnings, `The storefront answered HTTP ${this.unlockRefusedWith} to the password form.`],
+        };
+      }
       if (!opened) {
         // No rendered page can be read — but robots.txt is served from the CDN edge and reaches
         // us regardless of the gate, so it is still fetched. Skipping it would report a store's
@@ -598,14 +618,7 @@ export class StorefrontCrawler {
     }
 
     // ── Non-HTML resources, in parallel with each other ──
-    const keyPath = this.indexNowKeyPath();
-    const [robots, fetchedSitemap, agentsMd, llmsTxt, indexNowKeyFile] = await Promise.all([
-      this.fetchResource('/robots.txt', 'text/plain,*/*;q=0.8'),
-      this.fetchResource('/sitemap.xml', 'application/xml,text/xml;q=0.9,*/*;q=0.8'),
-      this.fetchResource('/agents.md', 'text/markdown,text/plain;q=0.9,*/*;q=0.8'),
-      this.fetchResource('/llms.txt', 'text/plain,*/*;q=0.8'),
-      keyPath ? this.fetchResource(keyPath, 'text/plain,*/*;q=0.8') : Promise.resolve(null),
-    ]);
+    const [robots, fetchedSitemap, agentsMd, llmsTxt, indexNowKeyFile] = await this.fetchSiteFiles();
 
     let sitemap = fetchedSitemap;
     const sitemapUrls: string[] = [];

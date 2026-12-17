@@ -1,3 +1,4 @@
+import { env } from '../config/env.js';
 import { eq } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { googleConnections } from '../db/schema.js';
@@ -251,7 +252,7 @@ async function fetchText(url: string): Promise<{ body: string; cut: boolean } | 
       if (!(await mayRequest(current)).ok) return null;
       const response = await fetch(current, {
         signal: AbortSignal.timeout(SITEMAP_TIMEOUT_MS),
-        headers: { 'User-Agent': 'Scorelo/1.0 (+https://scorelo.app/bot)' },
+        headers: { 'User-Agent': env.crawlUserAgent },
         redirect: 'manual',
       });
       if (response.status >= 300 && response.status < 400) {

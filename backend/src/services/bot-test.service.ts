@@ -1,3 +1,4 @@
+import { env } from '../config/env.js';
 import {
   AI_CRAWLERS,
   PROBEABLE_CRAWLERS,
@@ -133,7 +134,7 @@ async function readRobots(origin: string, userAgentToken: string) {
   try {
     const { response } = await guardedFetch(new URL('/robots.txt', origin).toString(), {
       signal: controller.signal,
-      headers: { 'User-Agent': 'Scorelo/1.0 (+https://scorelo.app/bot)' },
+      headers: { 'User-Agent': env.crawlUserAgent },
     });
     if (!response.ok) return { ...EMPTY_ROBOTS, text: '' };
     const text = await response.text();

@@ -71,6 +71,6 @@ describe('large catalogue', () => {
   });
 
   it('crawlSummary says "disabled"/"unreachable" rather than guessing a page count', () => {
-    assert.deepEqual(crawlSummary(snapshot([])), { available: false, pagesLoaded: 0, pagesAttempted: 0, reason: 'disabled' });
+    assert.deepEqual(crawlSummary(snapshot([])), { available: false, pagesLoaded: 0, pagesAttempted: 0, reason: 'disabled', refusedStatus: null });
   });
 });

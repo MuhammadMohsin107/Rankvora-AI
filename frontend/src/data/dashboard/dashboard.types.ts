@@ -123,7 +123,7 @@ export interface ScanCoverage {
   /** Products, collections, pages and articles the audit read from Shopify. Null when the audit did not say. */
   resources: { products: number; collections: number; pages: number; articles: number } | null;
   /** The storefront crawl: pages loaded and planned. Null when the audit predates the record of it. */
-  crawl: { available: boolean; pagesLoaded: number; pagesAttempted: number; reason: string | null } | null;
+  crawl: { available: boolean; pagesLoaded: number; pagesAttempted: number; reason: string | null; /** What the storefront answered when it said "try again later" (429, 503...). Absent on audits saved before it was recorded. */ refusedStatus?: number | null } | null;
   /** Whether the storefront crawl produced any rendered page, when the audit says. */
   crawlCovered: boolean | null;
 }

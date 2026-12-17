@@ -170,14 +170,17 @@ async function runChecks(
  * "0 pages read, the storefront is password-protected" rather than guess a number. `pagesAttempted`
  * is the pages the crawl requested (loaded plus failed), not a count of the store's URLs.
  */
-export function crawlSummary(snapshot: StoreSnapshot): { available: boolean; pagesLoaded: number; pagesAttempted: number; reason: string | null } {
+export function crawlSummary(snapshot: StoreSnapshot): { available: boolean; pagesLoaded: number; pagesAttempted: number; reason: string | null; refusedStatus: number | null } {
   const crawl = snapshot.crawl;
-  if (!crawl) return { available: false, pagesLoaded: 0, pagesAttempted: 0, reason: 'disabled' };
+  if (!crawl) return { available: false, pagesLoaded: 0, pagesAttempted: 0, reason: 'disabled', refusedStatus: null };
+  // What the storefront actually answered when it said "not now" (429, 503...), so the page can say it.
+  const refused = crawl.available ? null : crawl.failures.find((failure) => failure.reason === 'temporarily_refused' && failure.status > 0)?.status ?? null;
   return {
     available: crawl.available,
     pagesLoaded: crawl.pages.length,
     pagesAttempted: crawl.pages.length + crawl.failures.length,
     reason: crawl.available ? null : crawl.unavailableReason ?? 'unreachable',
+    refusedStatus: refused,
   };
 }
 

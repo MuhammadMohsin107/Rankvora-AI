@@ -215,10 +215,12 @@ export const env = {
   crawlMaxPages: Number(process.env.CRAWL_MAX_PAGES ?? 40),
   /** Per-request timeout. A slow storefront must not hold an audit open. */
   crawlTimeoutMs: Number(process.env.CRAWL_TIMEOUT_MS ?? 12_000),
-  /** Simultaneous in-flight requests to ONE merchant's storefront. */
-  crawlConcurrency: Number(process.env.CRAWL_CONCURRENCY ?? 3),
-  /** Identifies Rankvora AI to the merchant's logs and to Shopify. Keep the contact URL. */
-  crawlUserAgent: process.env.CRAWL_USER_AGENT ?? 'ScoreloAuditBot/1.0 (+https://scorelo.app/bot)',
+  /** Simultaneous in-flight requests to ONE merchant's storefront. Two: a shop serving real customers is not a load test. */
+  crawlConcurrency: Number(process.env.CRAWL_CONCURRENCY ?? 2),
+  /** The least time between the STARTS of two requests to one storefront, however many are in flight. 0 turns the spacing off. */
+  crawlDelayMs: positiveNumber('CRAWL_DELAY_MS', 300, true),
+  /** Identifies Rankvora AI to the merchant's logs and to Shopify, and says where to read about it. Every request this app makes to a storefront sends it. */
+  crawlUserAgent: process.env.CRAWL_USER_AGENT ?? `RankvoraAuditBot/1.0 (storefront audit${process.env.BACKEND_URL ? `; +${process.env.BACKEND_URL}` : ''})`,
   /**
    * Optional storefront password for a shop still behind Shopify's "Restrict access" gate.
    *

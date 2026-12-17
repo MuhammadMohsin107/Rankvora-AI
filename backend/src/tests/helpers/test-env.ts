@@ -54,3 +54,7 @@ const REAL_SERVICE_SETTINGS = /^(GOOGLE_|PAGESPEED_|AI_|OPENAI_|GEMINI_|ANTHROPI
 for (const name of Object.keys(process.env)) {
   if (REAL_SERVICE_SETTINGS.test(name)) delete process.env[name];
 }
+
+// No pause between storefront requests: the crawler spaces them 300 ms apart by default, which would make every
+// crawl test wait. The spacing itself is tested with its own clock (storefront-pacing.test.ts).
+process.env.CRAWL_DELAY_MS = '0';
