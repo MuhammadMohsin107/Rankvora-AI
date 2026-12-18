@@ -63,6 +63,9 @@ describe('POST /api/link-scans', () => {
       useLinkScanStarter(async (scan) => { starts.push(scan); });
     }
     assert.equal((await activeScans(t.storeId)).length, 0);
+    // What the Internal Links page shows for the closed-out scan is a fixed sentence, not the runner's own error text.
+    const [closedOut] = await db.select().from(linkScans).where(and(eq(linkScans.storeId, t.storeId), eq(linkScans.status, 'failed')));
+    assert.equal(closedOut?.error, 'The link scan could not be started. Please try again in a moment.');
     assert.ok((await startLinkScan(t.userId, t.storeId)).id);
   });
 });

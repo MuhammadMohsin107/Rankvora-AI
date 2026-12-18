@@ -7,6 +7,7 @@ import { mayRequest } from '../link-scan/network-guard.js';
 import { resolveShopifyClient } from '../audit-engine/store-data/index.js';
 import { fetchShopIdentity } from '../audit-engine/store-data/shopify.queries.js';
 import { extractSitemapEntries, isSitemapIndex } from '../audit-engine/storefront/html-parser.js';
+import { readBounded } from '../lib/bounded-body.js';
 import { describeError } from '../lib/logger.js';
 
 /**
@@ -108,25 +109,8 @@ const DEFAULT_MAX_BYTES = 3_000_000;
 const DEFAULT_MAX_REDIRECTS = 5;
 
 async function readCapped(response: Response, maxBytes: number): Promise<{ text: string; truncated: boolean }> {
-  const reader = response.body?.getReader();
-  if (!reader) return { text: '', truncated: false };
-
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  let truncated = false;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (size + value.byteLength > maxBytes) {
-      chunks.push(value.subarray(0, maxBytes - size));
-      truncated = true;
-      await reader.cancel().catch(() => {});
-      break;
-    }
-    chunks.push(value);
-    size += value.byteLength;
-  }
-  return { text: Buffer.concat(chunks).toString('utf8'), truncated };
+  const { bytes, truncated } = await readBounded(response, maxBytes);
+  return { text: bytes.toString('utf8'), truncated };
 }
 
 const isPasswordPath = (url: string) => {

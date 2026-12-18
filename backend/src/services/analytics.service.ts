@@ -181,7 +181,16 @@ export async function callApi<T>(connection: GoogleConnection, url: string, body
     throw new ApiError(502, 'Google Analytics could not be reached. Try again shortly.', 'GA4_UNAVAILABLE');
   }
 
-  return (await response.json()) as T;
+  // A 200 whose body is not a JSON object (a proxy's error page, an empty reply, a read that broke off) is no
+  // answer at all: the same "could not be reached" as an HTTP 5xx, not a SyntaxError that nothing handles and the
+  // merchant meets as a 500. A list or a bare value parses but would read as "no rows", which shows a failed read as
+  // a real zero. The body is not logged: it is whatever its sender chose to put there.
+  const payload: unknown = await response.json().catch(() => null);
+  if (payload === null || typeof payload !== 'object' || Array.isArray(payload)) {
+    console.error('[scorelo-google] Analytics API returned a body that could not be read');
+    throw new ApiError(502, 'Google Analytics could not be reached. Try again shortly.', 'GA4_UNAVAILABLE');
+  }
+  return payload as T;
 }
 
 /**

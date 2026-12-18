@@ -2,6 +2,13 @@ import { z } from 'zod';
 import { checkAddress } from '../link-scan/network-guard.js';
 
 /**
+ * Whether a storefront address is an ordinary public website the server may request: http or https, no credentials,
+ * no private or local host, no unusual port. Exported so that every place a merchant can type the store's address
+ * (Settings here, guided setup in services/onboarding.service.ts) applies this one rule and cannot drift apart.
+ */
+export const isPublicStorefrontAddress = (value: string): boolean => checkAddress(value).ok;
+
+/**
  * The storefront address is requested by the server (bot test, index coverage, publishing checks), so it has to be an
  * ordinary public website: http or https, no credentials, no private or local host. Anything else is refused when it
  * is saved, not only when it is used.
@@ -11,7 +18,7 @@ const storefrontUrl = z
   .trim()
   .url()
   .max(2048)
-  .refine((value) => checkAddress(value).ok, 'Enter the public web address of your store, starting with https://.');
+  .refine(isPublicStorefrontAddress, 'Enter the public web address of your store, starting with https://.');
 
 export const updateStoreSchema = z.object({
   workspaceName: z.string().trim().min(1).max(160).optional(),

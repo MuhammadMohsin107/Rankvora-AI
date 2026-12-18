@@ -8,6 +8,7 @@ import { decryptToken, encryptToken } from '../lib/crypto.js';
 import { signShopifyState, verifyShopifyState } from '../lib/jwt.js';
 import { ShopifyClient } from '../audit-engine/store-data/shopify-client.js';
 import { fetchShopIdentity } from '../audit-engine/store-data/shopify.queries.js';
+import { StoreDataError } from '../audit-engine/store-data/types.js';
 import { NOTIFICATION_LINKS, createNotification } from './notification.service.js';
 import { getCurrentStoreId } from './store.service.js';
 import { applyShopifyFacts, factsFromShop } from './store-profile.service.js';
@@ -161,6 +162,36 @@ export function verifyCallbackHmac(query: Record<string, unknown>): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
+/**
+ * A token request that failed, with the one thing a caller needs to know about it.
+ *
+ * `refused` is true only when Shopify ANSWERED and said this grant is no good: HTTP 400, 401 or 403 with
+ * an OAuth error body that is not about our own app credentials. That is the only answer that says the
+ * stored tokens are dead. No answer (the shop could not be reached, a timeout), Shopify's own faults
+ * (5xx), a rate limit (429) and a page where JSON should be say nothing about the grant, and a stored
+ * token must not be thrown away because of any of them: Shopify documents that a refresh that timed out
+ * or failed can simply be sent again with the same refresh token.
+ */
+export class ShopifyTokenRequestError extends ApiError {
+  constructor(message: string, code: string, readonly refused: boolean) {
+    super(502, message, code);
+  }
+}
+
+/** Whether a failed token response is Shopify refusing the grant itself. See ShopifyTokenRequestError. */
+async function grantWasRefused(response: Response): Promise<boolean> {
+  if (response.status !== 400 && response.status !== 401 && response.status !== 403) return false;
+  try {
+    const body = (await response.json()) as { error?: unknown };
+    // `invalid_client` is Shopify saying OUR client id or secret is wrong: a fault in this app's own
+    // configuration, not something the merchant's connection can be blamed for or fixed by reconnecting.
+    // A 4xx with no OAuth error in it is a proxy or a security page in front of Shopify, not a refusal.
+    return typeof body.error === 'string' && body.error !== 'invalid_client';
+  } catch {
+    return false;
+  }
+}
+
 /** Shared shape for both grants against POST /admin/oauth/access_token. Shopify documents this
  * endpoint as form-encoded; the response is JSON either way. */
 async function postTokenRequest(shop: string, body: Record<string, string>, failureCode: string): Promise<TokenResponse> {
@@ -175,12 +206,15 @@ async function postTokenRequest(shop: string, body: Record<string, string>, fail
     });
   } catch {
     // The shop could not be reached at all (closed, frozen, DNS, timeout). Not a server fault.
-    throw new ApiError(502, 'Shopify could not be reached for the OAuth token request', failureCode);
+    throw new ShopifyTokenRequestError('Shopify could not be reached for the OAuth token request', failureCode, false);
   }
 
   // Never include the response body in the error: on some failures Shopify echoes back request
-  // parameters, and this request carries the client secret.
-  if (!response.ok) throw new ApiError(502, 'Shopify rejected the OAuth token request', failureCode);
+  // parameters, and this request carries the client secret. It is read only to tell a refusal from
+  // anything else (grantWasRefused), and nothing from it is kept.
+  if (!response.ok) {
+    throw new ShopifyTokenRequestError('Shopify rejected the OAuth token request', failureCode, await grantWasRefused(response));
+  }
 
   let parsed: {
     access_token?: string;
@@ -194,10 +228,10 @@ async function postTokenRequest(shop: string, body: Record<string, string>, fail
   } catch {
     // A shop that has closed answers with a web page, not JSON, and with a success status once
     // redirects are followed. That is Shopify's answer being unusable, not this server failing.
-    throw new ApiError(502, 'Shopify returned an unreadable response to the OAuth token request', failureCode);
+    throw new ShopifyTokenRequestError('Shopify returned an unreadable response to the OAuth token request', failureCode, false);
   }
 
-  if (!parsed.access_token) throw new ApiError(502, 'Shopify returned no access token', failureCode);
+  if (!parsed.access_token) throw new ShopifyTokenRequestError('Shopify returned no access token', failureCode, false);
 
   const now = Date.now();
   const seconds = (value: number | undefined) => (typeof value === 'number' && Number.isFinite(value) ? new Date(now + value * 1000) : null);
@@ -261,7 +295,16 @@ function needsRefresh(connection: ShopifyConnection, nowMs: number): boolean {
   return connection.accessTokenExpiresAt.getTime() - REFRESH_SKEW_MS <= nowMs;
 }
 
-async function persistTokens(connectionId: number, tokens: TokenResponse) {
+/**
+ * Saves the pair a refresh returned, but only if the pair that refresh started from is still the
+ * stored one. Something else may have replaced it while Shopify was answering, and the replacement is
+ * newer: an install from the app opening (which Shopify documents as retiring every other refresh
+ * token for the shop) or another request's own refresh. Writing over it with this older answer would
+ * put back a pair that has just been retired, and the next renewal would fail with the merchant's
+ * connection fine. The new access token is still good for the request that asked for it.
+ */
+async function persistRefreshedTokens(connection: ShopifyConnection, tokens: TokenResponse) {
+  const startedFrom = connection.refreshTokenEncrypted;
   await db
     .update(shopifyConnections)
     .set({
@@ -271,7 +314,102 @@ async function persistTokens(connectionId: number, tokens: TokenResponse) {
       refreshTokenExpiresAt: tokens.refreshTokenExpiresAt,
       ...(tokens.scope ? { scope: tokens.scope } : {}),
     })
-    .where(eq(shopifyConnections.id, connectionId));
+    .where(and(
+      eq(shopifyConnections.id, connection.id),
+      startedFrom === null ? isNull(shopifyConnections.refreshTokenEncrypted) : eq(shopifyConnections.refreshTokenEncrypted, startedFrom),
+    ));
+}
+
+/**
+ * How long the renewal waits. An object only so a test does not have to sit through the pauses: the
+ * values are read each time they are used.
+ */
+export const tokenRenewalPauses = {
+  /** After Shopify refuses a refresh token: time for a request that is saving a newer pair to finish. */
+  recheckAfterRefusalMs: 1_500,
+  /** After Shopify gave no answer to a refresh: before sending the same refresh token again. */
+  retryAfterNoAnswerMs: 400,
+};
+
+const pause = (ms: number) => (ms > 0 ? new Promise<void>((resolve) => setTimeout(resolve, ms)) : Promise.resolve());
+
+const reauthRequired = () => new ApiError(401, 'Shopify authorization has expired — reconnect the store to continue', 'SHOPIFY_REAUTH_REQUIRED');
+
+/** Shopify did not say the grant is dead; it did not answer. The stored tokens have not been touched. */
+const renewalUnavailable = () => new ApiError(
+  502,
+  'Shopify could not be reached to renew the store connection. Try again in a moment.',
+  'SHOPIFY_UNAVAILABLE',
+);
+
+async function readConnection(id: number): Promise<ShopifyConnection | null> {
+  const [row] = await db.select().from(shopifyConnections).where(eq(shopifyConnections.id, id)).limit(1);
+  return row ?? null;
+}
+
+/**
+ * One refresh, sent a second time when Shopify gave no answer to the first. Shopify documents this as
+ * safe: a refresh that timed out or failed with a transient error can be retried with the SAME refresh
+ * token, and during the retry window it returns the credentials it already issued instead of rotating
+ * again. A refusal is final and is not retried.
+ */
+async function refreshWithOneRetry(shop: string, refreshToken: string): Promise<TokenResponse> {
+  try {
+    return await refreshAccessToken(shop, refreshToken);
+  } catch (error) {
+    if (!(error instanceof ShopifyTokenRequestError) || error.refused) throw error;
+    await pause(tokenRenewalPauses.retryAfterNoAnswerMs);
+    return refreshAccessToken(shop, refreshToken);
+  }
+}
+
+/**
+ * Shopify said the refresh token this request held is no good. For the merchant's connection that is
+ * only true if nothing newer replaced it. A refresh token is retired when a newer one is used or when
+ * the app is installed again (the embedded app does that every time it is opened with an expired
+ * connection), and either can land while this request was waiting on Shopify. So: look at what is
+ * stored now. A different pair means another request already renewed the connection, and that pair is
+ * used. The same pair, after a short wait for a request that may still be saving one, means the
+ * connection really is dead.
+ */
+async function pairSavedMeanwhile(connection: ShopifyConnection): Promise<string> {
+  const held = connection.refreshTokenEncrypted;
+  for (let look = 0; look < 2; look += 1) {
+    if (look > 0) await pause(tokenRenewalPauses.recheckAfterRefusalMs);
+    const row = await readConnection(connection.id);
+    // Gone, or already marked as needing the merchant: nothing here to adopt, nothing more to mark.
+    if (!row || row.uninstalledAt || !row.refreshTokenEncrypted) throw reauthRequired();
+    if (row.refreshTokenEncrypted !== held) return decryptToken(row.accessTokenEncrypted);
+  }
+  // Conditional on the pair still being the one that was refused: if a renewal lands between the last
+  // look and this write, it is not wiped.
+  await markReauthRequired(connection, { refreshToken: held });
+  throw reauthRequired();
+}
+
+/** Renews the stored tokens and returns the new access token. See getValidAccessToken for the outcomes. */
+async function renewTokens(connection: ShopifyConnection): Promise<string> {
+  const held = connection.refreshTokenEncrypted;
+  if (!held || (connection.refreshTokenExpiresAt && connection.refreshTokenExpiresAt.getTime() <= Date.now())) {
+    await markReauthRequired(connection, { refreshToken: held });
+    throw reauthRequired();
+  }
+
+  let tokens: TokenResponse;
+  try {
+    // Decrypted inside the try on purpose: a stored value that cannot be read is NOT Shopify refusing
+    // anything, and it must not wipe a connection that may open again once the key is right.
+    tokens = await refreshWithOneRetry(connection.shopDomain, decryptToken(held));
+  } catch (error) {
+    if (!(error instanceof ShopifyTokenRequestError)) throw error;
+    // Without an answer from Shopify nothing is known about the grant. The stored pair is left as it
+    // is, so the next attempt can send the same refresh token again.
+    if (!error.refused) throw renewalUnavailable();
+    return pairSavedMeanwhile(connection);
+  }
+
+  await persistRefreshedTokens(connection, tokens);
+  return tokens.accessToken;
 }
 
 /**
@@ -279,29 +417,44 @@ async function persistTokens(connectionId: number, tokens: TokenResponse) {
  * skew of expiry. The plaintext token is returned to the caller and never persisted, logged or
  * sent to a client.
  *
- * Throws SHOPIFY_REAUTH_REQUIRED when renewal is impossible (refresh token missing or itself
- * expired) — the merchant must reconnect, and the caller should surface that rather than retry.
+ * Throws SHOPIFY_REAUTH_REQUIRED when renewal is impossible (refresh token missing, itself expired,
+ * or refused by Shopify) — the merchant must reconnect, and the caller should surface that rather
+ * than retry. Throws SHOPIFY_UNAVAILABLE when Shopify could not be asked: that is not a statement
+ * about the connection, so nothing is marked and a later attempt may well work.
  */
 export async function getValidAccessToken(connection: ShopifyConnection): Promise<string> {
-  const nowMs = Date.now();
-  if (!needsRefresh(connection, nowMs)) return decryptToken(connection.accessTokenEncrypted);
+  if (!needsRefresh(connection, Date.now())) return decryptToken(connection.accessTokenEncrypted);
+  return renewTokens(connection);
+}
 
-  if (!connection.refreshTokenEncrypted || (connection.refreshTokenExpiresAt && connection.refreshTokenExpiresAt.getTime() <= nowMs)) {
-    await markReauthRequired(connection);
-    throw new ApiError(401, 'Shopify authorization has expired — reconnect the store to continue', 'SHOPIFY_REAUTH_REQUIRED');
-  }
+/**
+ * A replacement for an access token Shopify has just rejected with a 401, for a request that is
+ * already under way. The token in use is whatever the request started with, which may be an hour old:
+ * a long audit outlives a one-hour token, and the merchant's connection is perfectly fine.
+ *
+ * Looks at what is stored first (another request may already have renewed it) and only then spends
+ * the refresh token. Throws a StoreDataError the client passes on as it is: TOKEN_REVOKED when the
+ * connection cannot be renewed (already marked as needing the merchant), API_UNAVAILABLE when Shopify
+ * could not be asked.
+ */
+export async function renewRejectedAccessToken(connectionId: number, rejectedToken: string): Promise<string> {
+  const row = await readConnection(connectionId);
+  if (!row || row.uninstalledAt) throw new StoreDataError('NOT_CONNECTED', 'No connected Shopify store — connect a store first', false);
 
-  let tokens: TokenResponse;
+  const stored = decryptToken(row.accessTokenEncrypted);
+  if (stored !== rejectedToken && !needsRefresh(row, Date.now())) return stored;
+
   try {
-    tokens = await refreshAccessToken(connection.shopDomain, decryptToken(connection.refreshTokenEncrypted));
-  } catch {
-    // Shopify refused the refresh token (revoked, rotated, app uninstalled). Nothing to retry.
-    await markReauthRequired(connection);
-    throw new ApiError(401, 'Shopify authorization has expired — reconnect the store to continue', 'SHOPIFY_REAUTH_REQUIRED');
+    return await renewTokens(row);
+  } catch (error) {
+    if (error instanceof ApiError && error.code === 'SHOPIFY_REAUTH_REQUIRED') {
+      throw new StoreDataError('TOKEN_REVOKED', 'Shopify access token is invalid or was revoked — the merchant must reconnect the store', false);
+    }
+    if (error instanceof ApiError && error.code === 'SHOPIFY_UNAVAILABLE') {
+      throw new StoreDataError('API_UNAVAILABLE', error.message, true);
+    }
+    throw error;
   }
-
-  await persistTokens(connection.id, tokens);
-  return tokens.accessToken;
 }
 
 /** The same, for a caller that only knows the store: Shopify refused the stored token (a 401) mid-request. */
@@ -311,20 +464,33 @@ export async function markShopifyTokenRejected(storeId: number) {
     .from(shopifyConnections)
     .where(and(eq(shopifyConnections.storeId, storeId), isNull(shopifyConnections.uninstalledAt)))
     .limit(1);
-  if (connection) await markReauthRequired(connection);
+  // Only the pair that was just read: a renewal that lands before this write is not wiped by it.
+  if (connection) await markReauthRequired(connection, { refreshToken: connection.refreshTokenEncrypted });
 }
 
-export async function markReauthRequired(connection: ShopifyConnection) {
+/**
+ * Records that the stored tokens are dead and tells the merchant. Returns false, and does neither,
+ * when `onlyIf` says the tokens are no longer the ones that were found dead (a renewal replaced them
+ * in the meantime) or the connection is gone.
+ */
+export async function markReauthRequired(connection: ShopifyConnection, onlyIf?: { refreshToken: string | null }): Promise<boolean> {
   // Record that the stored tokens are dead, not only that the merchant should be told. Embedded, the
   // way back is not a Reconnect button (there is none) but the next time the app is opened: the
   // ID token that open carries is exchanged for fresh tokens — and openEmbeddedSession only does
   // that for a connection it judges no longer current (connectionIsCurrent). A refresh token Shopify
   // refused still looks live by its dates, so without this the shop would stay in "needs attention"
   // for as long as the dates said otherwise. Nothing is lost: both tokens were already unusable.
-  await db
+  const samePair = onlyIf === undefined
+    ? undefined
+    : onlyIf.refreshToken === null
+      ? isNull(shopifyConnections.refreshTokenEncrypted)
+      : eq(shopifyConnections.refreshTokenEncrypted, onlyIf.refreshToken);
+  const marked = await db
     .update(shopifyConnections)
     .set({ accessTokenExpiresAt: new Date(0), refreshTokenEncrypted: null, refreshTokenExpiresAt: null })
-    .where(eq(shopifyConnections.id, connection.id));
+    .where(and(eq(shopifyConnections.id, connection.id), samePair))
+    .returning({ id: shopifyConnections.id });
+  if (marked.length === 0) return false;
 
   await db
     .update(integrations)
@@ -343,6 +509,7 @@ export async function markReauthRequired(connection: ShopifyConnection) {
     link: NOTIFICATION_LINKS.integrations,
     dedupeMinutes: 24 * 60,
   });
+  return true;
 }
 
 /** How far Shopify's signed callback `timestamp` may be from now, in either direction. */

@@ -19,7 +19,7 @@ import { FIELD_RULES, isFixableResourceType, type FixableField } from '../lib/ai
 import { describeError } from '../lib/logger.js';
 import { getFixContext } from './fixability.service.js';
 import { fieldTargetKey, readFieldValues } from './fix-values.service.js';
-import { imageProductGid, loadStoreProposals, restoreField, toGid } from './fix-apply.service.js';
+import { imageProductGid, loadStoreProposals, restoreField, toGid, withFixLock } from './fix-apply.service.js';
 import { automationConsentFor, writeIsPermitted } from './onboarding.service.js';
 import { judgeProtectedPath, protectedPathsFor, readResourcePath } from './protected-paths.service.js';
 
@@ -61,6 +61,12 @@ export async function revertAppliedFix(storeId: number, proposalId: number, user
   const permission = writeIsPermitted(await automationConsentFor(storeId));
   if (!permission.allowed) throw new ApiError(403, permission.reason, 'AUTOMATION_NOT_PERMITTED');
 
+  // Saving and undoing share one lock per store: an undo that ran while the same fix was being saved again
+  // would read the field mid-change and restore the wrong text.
+  return withFixLock(storeId, () => revertWhileHoldingLock(storeId, proposalId, userId));
+}
+
+async function revertWhileHoldingLock(storeId: number, proposalId: number, userId: number): Promise<RevertResult> {
   // The store is part of the lookup, so another store's fix is simply not found.
   const [row] = await loadStoreProposals(storeId, [proposalId]);
   if (!row) throw new ApiError(404, 'That fix was not found.', 'PROPOSAL_NOT_FOUND');

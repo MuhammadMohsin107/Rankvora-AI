@@ -10,6 +10,7 @@ import {
   getGoogleSites,
   getGoogleStatus,
   postGa4Property,
+  postGoogleConnect,
   postGoogleDisconnect,
   postGoogleSite,
 } from '../controllers/google.controller.js';
@@ -59,6 +60,16 @@ googleRouter.get('/auth-url', authenticate, validateRequest({ query: googleAuthU
 // is Google's, and an unexpected shape is handled in the service as a failed connection rather
 // than a 400 the merchant would see as a broken page.
 googleRouter.get('/callback', asyncHandler(getGoogleCallback));
+
+/**
+ * The secret Google's redirect carried back to the app, which confirms the connection (see getGoogleCallback).
+ * Bounded here; whether it is the right one for this merchant is checked against what the callback parked.
+ */
+const googleConnectSchema = z.object({
+  grant: z.string().trim().min(20).max(128),
+}).strict();
+
+googleRouter.post('/connect', authenticate, validateRequest({ query: storeIdQuerySchema, body: googleConnectSchema }), asyncHandler(postGoogleConnect));
 
 googleRouter.get('/status', authenticate, validateRequest({ query: storeIdQuerySchema }), asyncHandler(getGoogleStatus));
 googleRouter.get('/sites', authenticate, validateRequest({ query: storeIdQuerySchema }), asyncHandler(getGoogleSites));

@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { MemoryRouter } from 'react-router-dom';
+import { BrowserRouter, MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { authState, hydrated } = vi.hoisted(() => ({
@@ -34,6 +34,7 @@ import { StoreProvider } from '../../state/store';
 import { ToastProvider } from '../../host/Toast';
 import { Integrations } from './Integrations';
 import * as googleRepo from '../../data/google.repository';
+import { useGoogleReturn } from '../../data/googleReturn';
 
 const cfg = (over: Record<string, unknown> = {}) => ({ configured: true, connected: false, googleEmail: null, siteUrl: null, lastSyncedAt: null, lastError: null, ...over });
 const mount = (path = '/integrations') => render(<MemoryRouter initialEntries={[path]}><ToastProvider><StoreProvider><Integrations /></StoreProvider></ToastProvider></MemoryRouter>);
@@ -123,6 +124,22 @@ describe('Integrations for a connected store', () => {
   it('reads the outcome Google sends the merchant back with', async () => {
     mount('/integrations?google=failed&reason=GOOGLE_ACCESS_DENIED');
     expect(await screen.findByText('Google access was not granted.')).toBeTruthy();
+  });
+
+  // The app finishes the Google connection from the redirect's secret. This page reads the same address on its own
+  // first render; if it removed the marker first, the secret would never be presented and nothing would say so.
+  it('leaves the redirect from Google for the app to finish, then shows the outcome', async () => {
+    const finish = vi.spyOn(googleRepo, 'finishGoogleConnect').mockResolvedValue({} as never);
+    const connected = vi.fn();
+    function Shell({ children }: { children: ReactNode }) { useGoogleReturn(true, connected); return <>{children}</>; }
+    window.history.pushState({}, '', '/integrations?google=pending&grant=SECRET-SECRET-SECRET-1234');
+    render(<BrowserRouter><ToastProvider><StoreProvider><Shell><Integrations /></Shell></StoreProvider></ToastProvider></BrowserRouter>);
+
+    await waitFor(() => expect(finish).toHaveBeenCalledWith('SECRET-SECRET-SECRET-1234'));
+    expect(await screen.findByText('Google connected. Choose a property.')).toBeTruthy();
+    expect(window.location.href).not.toContain('SECRET');
+    expect(connected).toHaveBeenCalledTimes(1);
+    window.history.pushState({}, '', '/');
   });
 });
 

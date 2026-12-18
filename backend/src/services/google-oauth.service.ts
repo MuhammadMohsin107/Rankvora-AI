@@ -1,3 +1,4 @@
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { and, eq, isNull } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { googleConnections, integrations } from '../db/schema.js';
@@ -5,7 +6,7 @@ import { env, googleConfigured } from '../config/env.js';
 import { ApiError } from '../middleware/error.js';
 import { decryptToken, encryptToken } from '../lib/crypto.js';
 import { signGoogleState, verifyGoogleState, type GoogleReturnTo } from '../lib/jwt.js';
-import { claimDocument } from './store-document.service.js';
+import { claimDocument, deleteDocument, readDocument, releaseClaim, writeDocument } from './store-document.service.js';
 import { getCurrentStoreId } from './store.service.js';
 
 /**
@@ -199,15 +200,57 @@ async function fetchAccountEmail(accessToken: string): Promise<string | null> {
 const STATE_CLAIM_MS = 15 * 60 * 1000;
 
 /**
- * Completes the OAuth round trip and stores the connection.
+ * ─── A grant waits to be confirmed from inside the app ───────────────
  *
- * REFUSES A GRANT WITH NO REFRESH TOKEN on a first connection. Storing an access-token-only
- * connection would present as "Connected" and stop working within the hour, with nothing in the
- * UI explaining why — the merchant would see empty search data and no error. An existing refresh
- * token is preserved when Google declines to send a new one, which is the legitimate re-consent
- * case.
+ * Google's callback is a plain browser visit with no Rankvora AI session, so all it can know about who is
+ * connecting is the signed state — and the state says who STARTED the flow, not who APPROVED it. Anyone can start
+ * a flow for their own store and send the consent link to somebody else; if that person approves, their Google
+ * account's tokens were filed against the sender's store, and the sender could read the victim's search data.
+ *
+ * So the callback no longer connects anything. It exchanges the code, parks the (encrypted) tokens for the store
+ * and sends the browser back to the app with a secret that exists nowhere else. The connection is made when the
+ * app, signed in as the person the state names, presents that secret (finishGoogleConnection). The person who
+ * approved at Google has the secret and may have no session in the sender's store; the sender has the session and
+ * never sees the secret. The one person who has both is the merchant who started and approved their own flow.
  */
-export async function handleGoogleCallback(query: Record<string, unknown>): Promise<{ storeId: number }> {
+const GRANT_KEY = 'google-grant';
+/** How long a parked grant can be confirmed. The merchant is sent straight back to the app, so this is generous. */
+const GRANT_TTL_MS = 10 * 60 * 1000;
+
+interface ParkedGrant {
+  /** SHA-256 of the secret. Named `token` so releaseClaim removes exactly this grant, and not a newer one that replaced it. */
+  token: string;
+  userId: number;
+  parkedAt: string;
+  googleEmail: string | null;
+  accessTokenEncrypted: string;
+  refreshTokenEncrypted: string | null;
+  accessTokenExpiresAt: string;
+  scope: string;
+}
+
+const hashOf = (secret: string) => createHash('sha256').update(secret).digest('hex');
+
+/**
+ * REFUSES A GRANT WITH NO REFRESH TOKEN on a first connection. Storing an access-token-only connection would
+ * present as "Connected" and stop working within the hour, with nothing in the UI explaining why — the merchant
+ * would see empty search data and no error. An existing refresh token is preserved when Google declines to send a
+ * new one, which is the legitimate re-consent case.
+ */
+function requireRenewable(storedRefreshToken: string | null | undefined, grantedRefreshToken: string | null): void {
+  if (grantedRefreshToken || storedRefreshToken) return;
+  throw new ApiError(
+    400,
+    'Google did not return a renewable connection. Remove Rankvora AI at myaccount.google.com/permissions, then connect again.',
+    'GOOGLE_NO_REFRESH_TOKEN',
+  );
+}
+
+/**
+ * Completes the OAuth round trip as far as Google's side goes: checks the state, exchanges the code and parks the
+ * grant. Returns the secret that confirms it, for the redirect back to the app. Nothing is connected yet.
+ */
+export async function handleGoogleCallback(query: Record<string, unknown>): Promise<{ storeId: number; grant: string }> {
   const { clientId, clientSecret, redirectUri } = requireConfigured();
 
   if (typeof query.error === 'string') {
@@ -248,7 +291,7 @@ export async function handleGoogleCallback(query: Record<string, unknown>): Prom
   });
 
   const [existing] = await db
-    .select()
+    .select({ refreshTokenEncrypted: googleConnections.refreshTokenEncrypted })
     .from(googleConnections)
     .where(eq(googleConnections.storeId, payload.storeId))
     .limit(1);
@@ -256,24 +299,78 @@ export async function handleGoogleCallback(query: Record<string, unknown>): Prom
   // Google returns a refresh token only on first consent. Keeping the stored one when none comes
   // back is what makes re-authorising safe; having neither is what must be refused.
   const refreshToken = tokens.refresh_token ?? null;
-  if (!refreshToken && !existing?.refreshTokenEncrypted) {
-    throw new ApiError(
-      400,
-      'Google did not return a renewable connection. Remove Rankvora AI at myaccount.google.com/permissions, then connect again.',
-      'GOOGLE_NO_REFRESH_TOKEN',
-    );
-  }
+  requireRenewable(existing?.refreshTokenEncrypted, refreshToken);
 
   const email = await fetchAccountEmail(tokens.access_token!);
-  const expiresAt = new Date(Date.now() + (tokens.expires_in ?? 3600) * 1000);
-
-  const values = {
-    storeId: payload.storeId,
+  const secret = randomBytes(32).toString('base64url');
+  const parked: ParkedGrant = {
+    token: hashOf(secret),
+    userId: payload.sub,
+    parkedAt: new Date().toISOString(),
     googleEmail: email,
     accessTokenEncrypted: encryptToken(tokens.access_token!),
-    ...(refreshToken ? { refreshTokenEncrypted: encryptToken(refreshToken) } : {}),
-    accessTokenExpiresAt: expiresAt,
+    refreshTokenEncrypted: refreshToken ? encryptToken(refreshToken) : null,
+    accessTokenExpiresAt: new Date(Date.now() + (tokens.expires_in ?? 3600) * 1000).toISOString(),
     scope: tokens.scope ?? SCOPES,
+  };
+  // One per store: a newer consent replaces an older one that was never confirmed, so nothing piles up.
+  await writeDocument(payload.storeId, GRANT_KEY, parked);
+
+  console.log(`[scorelo-google] Google approved for store ${payload.storeId}; waiting for the merchant to confirm it in the app`);
+  return { storeId: payload.storeId, grant: secret };
+}
+
+/**
+ * Connects the Google account whose grant was parked by the callback, when the signed-in merchant presents the
+ * secret that came back with the redirect.
+ *
+ * Every way of being refused answers the same: the grant is not there, the secret is wrong, it belongs to another
+ * account, or it is too old. Telling them apart would tell a stranger which of them they had guessed.
+ *
+ * Confirming twice (a double click, a second tab) is harmless: the same grant is written again, and once it has
+ * been confirmed it is taken off the shelf, so a later attempt finds nothing.
+ */
+export async function finishGoogleConnection(userId: number, storeId: number, secret: string): Promise<void> {
+  const refused = () => new ApiError(400, 'This connection link has expired. Connect Google again.', 'GOOGLE_GRANT_INVALID');
+
+  const parked = await readDocument<ParkedGrant>(storeId, GRANT_KEY);
+  if (!parked || typeof parked.token !== 'string') throw refused();
+
+  const presented = Buffer.from(hashOf(secret), 'hex');
+  const held = Buffer.from(parked.token, 'hex');
+  if (held.length !== presented.length || !timingSafeEqual(held, presented)) throw refused();
+  if (parked.userId !== userId) throw refused();
+
+  // Written so that an unreadable date counts as too old.
+  if (!(Date.now() - Date.parse(parked.parkedAt) <= GRANT_TTL_MS)) {
+    await releaseClaim(storeId, GRANT_KEY, parked.token).catch(() => undefined);
+    throw refused();
+  }
+
+  await saveConnection(storeId, parked);
+  // Only THIS grant: a newer consent may have replaced it while this one was being saved.
+  await releaseClaim(storeId, GRANT_KEY, parked.token);
+  console.log(`[scorelo-google] Search Console connected for store ${storeId}`);
+}
+
+/** Writes the connection and its two display rows from a confirmed grant. */
+async function saveConnection(storeId: number, grant: ParkedGrant): Promise<void> {
+  const [existing] = await db
+    .select()
+    .from(googleConnections)
+    .where(eq(googleConnections.storeId, storeId))
+    .limit(1);
+
+  // Checked again: the connection may have been disconnected, and its refresh token destroyed, since the grant was parked.
+  requireRenewable(existing?.refreshTokenEncrypted, grant.refreshTokenEncrypted);
+
+  const values = {
+    storeId,
+    googleEmail: grant.googleEmail,
+    accessTokenEncrypted: grant.accessTokenEncrypted,
+    ...(grant.refreshTokenEncrypted ? { refreshTokenEncrypted: grant.refreshTokenEncrypted } : {}),
+    accessTokenExpiresAt: new Date(grant.accessTokenExpiresAt),
+    scope: grant.scope,
     lastError: null,
     disconnectedAt: null,
   };
@@ -292,17 +389,13 @@ export async function handleGoogleCallback(query: Record<string, unknown>): Prom
   // grant made before Analytics support existed carries only the Search Console scope — writing
   // "connected" for Analytics in either case would put a green badge on a connector that cannot
   // read anything.
-  const grantedScope = tokens.scope ?? SCOPES;
-  await upsertIntegrationRow(payload.storeId, 'search-console', 'connected', email);
+  await upsertIntegrationRow(storeId, 'search-console', 'connected', grant.googleEmail);
   await upsertIntegrationRow(
-    payload.storeId,
+    storeId,
     'analytics',
-    grantedScope.includes(ANALYTICS_SCOPE) ? 'connected' : 'not_connected',
-    grantedScope.includes(ANALYTICS_SCOPE) ? email : null,
+    grant.scope.includes(ANALYTICS_SCOPE) ? 'connected' : 'not_connected',
+    grant.scope.includes(ANALYTICS_SCOPE) ? grant.googleEmail : null,
   );
-
-  console.log(`[scorelo-google] Search Console connected for store ${payload.storeId}`);
-  return { storeId: payload.storeId };
 }
 
 /**
@@ -539,5 +632,7 @@ export async function disconnectGoogle(storeId: number): Promise<void> {
   for (const provider of GOOGLE_PROVIDERS) {
     await upsertIntegrationRow(storeId, provider, 'not_connected', null);
   }
+  // An approval still waiting to be confirmed would bring the account straight back; it goes with the rest.
+  await deleteDocument(storeId, GRANT_KEY);
   console.log(`[scorelo-google] Search Console disconnected for store ${storeId}`);
 }

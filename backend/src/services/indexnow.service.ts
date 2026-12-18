@@ -3,7 +3,7 @@ import { env } from '../config/env.js';
 import { ApiError } from '../middleware/error.js';
 import { describeError } from '../lib/logger.js';
 import { getAiDiscoveryConfig } from './ai-discovery.service.js';
-import { readDocument, writeDocument } from './store-document.service.js';
+import { readDocument, updateDocument } from './store-document.service.js';
 import { fetchPublic, readSitemap, resolveStorefront, type SitemapReading, type SitemapUrl, type Storefront } from './storefront-publishing.js';
 
 /**
@@ -92,19 +92,26 @@ export interface IndexNowSettings {
 
 export type SubmitRequest = { mode: 'all' } | { mode: 'changed' } | { mode: 'selected'; urls: string[] };
 
+const settingsOf = (saved: Partial<IndexNowSettings> | null): IndexNowSettings => ({
+  autoSubmit: saved?.autoSubmit === true,
+  baselineAt: saved?.baselineAt ?? null,
+  retryNotBefore: saved?.retryNotBefore ?? null,
+});
+
 export async function readIndexNowSettings(storeId: number): Promise<IndexNowSettings> {
-  const saved = await readDocument<Partial<IndexNowSettings>>(storeId, SETTINGS_DOCUMENT);
-  return {
-    autoSubmit: saved?.autoSubmit === true,
-    baselineAt: saved?.baselineAt ?? null,
-    retryNotBefore: saved?.retryNotBefore ?? null,
-  };
+  return settingsOf(await readDocument<Partial<IndexNowSettings>>(storeId, SETTINGS_DOCUMENT));
 }
 
+/**
+ * The patch is put on the settings as they are stored when the write is made (updateDocument), not on
+ * the settings read when the request began. A submission saves its baseline a good while after it starts,
+ * so a switch turned over meanwhile would otherwise be written back with the old baseline, or the other way round.
+ */
 async function updateSettings(storeId: number, patch: Partial<IndexNowSettings>): Promise<IndexNowSettings> {
-  const next = { ...(await readIndexNowSettings(storeId)), ...patch };
-  await writeDocument(storeId, SETTINGS_DOCUMENT, next);
-  return next;
+  return updateDocument<Partial<IndexNowSettings>, IndexNowSettings>(storeId, SETTINGS_DOCUMENT, (saved) => {
+    const next = { ...settingsOf(saved), ...patch };
+    return { write: next, result: next };
+  });
 }
 
 export const setIndexNowAutoSubmit = (storeId: number, autoSubmit: boolean) => updateSettings(storeId, { autoSubmit });
@@ -114,9 +121,15 @@ export async function listSubmissions(storeId: number): Promise<SubmissionRecord
   return saved?.entries ?? [];
 }
 
+/**
+ * Adds the attempt to the front of the log through updateDocument, so attempts that end at the same
+ * moment (a manual submission and the one after an analysis) all stay in it.
+ */
 async function logSubmission(storeId: number, record: SubmissionRecord): Promise<SubmissionRecord> {
-  const entries = [record, ...(await listSubmissions(storeId))].slice(0, MAX_LOG_ENTRIES);
-  await writeDocument(storeId, LOG_DOCUMENT, { entries });
+  await updateDocument<{ entries?: SubmissionRecord[] }, void>(storeId, LOG_DOCUMENT, (saved) => ({
+    write: { entries: [record, ...(saved?.entries ?? [])].slice(0, MAX_LOG_ENTRIES) },
+    result: undefined,
+  }));
   return record;
 }
 

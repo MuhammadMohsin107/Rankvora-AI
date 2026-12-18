@@ -40,7 +40,8 @@ export function applyHeadline(r: Pick<ApplyAllResult, 'applied' | 'failed' | 'sk
 /** What happens next to the score, when the server said anything about it. */
 export function reauditNote(reaudit: ApplyAllResult['reaudit'] | RevertFixResult['reaudit']): string | null {
   if (reaudit === 'queued') return 'A new audit was started so your score can catch up. The score does not change until it finishes.';
-  if (reaudit === 'already-running') return 'An audit is already running; it will read these changes. The score does not change until it finishes.';
+  // The running audit read the store when it started, so it may not have these changes: the server starts one more when it ends.
+  if (reaudit === 'already-running') return 'An audit is already running and may have read your store before these changes, so another one will start when it finishes. The score does not change until then.';
   if (reaudit === 'failed') return 'A new audit could not be started. Press Re-analyze to update your score.';
   return null;
 }

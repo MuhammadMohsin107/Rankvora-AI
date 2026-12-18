@@ -1,10 +1,12 @@
-// ─── REPRO IC-006: a merchant can park someone else's address on their own account and block that person's sign-up (npm test) ─
-// Expected to FAIL until fixed. PUT /api/users/me lets any signed-in merchant set `users.email` to ANY well-formed
-// address — nothing proves they own it (services/user.service.ts:26-35 only checks it is not already used). A first
-// open of a new shop creates its account from the shop OWNER's email (services/shopify-account.service.ts:240-255)
-// and REFUSES with 409 SHOPIFY_LOGIN_EMAIL_TAKEN when any account already holds that address. So anyone who knows a
-// future customer's Shopify owner email (it is often public: the store's contact address) can set it on their own
-// profile first, and that customer can then never open Rankvora AI until support intervenes.
+// ─── IC-006 (fixed): a merchant cannot park someone else's address on their own account and block that person's sign-up (npm test) ─
+// Was: PUT /api/users/me let any signed-in merchant set `users.email` to ANY well-formed address — nothing proves they
+// own it. A first open of a new shop creates its account from the shop OWNER's email
+// (services/shopify-account.service.ts) and REFUSES with 409 SHOPIFY_LOGIN_EMAIL_TAKEN when any account already holds
+// that address. So anyone who knew a future customer's Shopify owner email (it is often public: the store's contact
+// address) could set it on their own profile first, and that customer could then never open Rankvora AI until support
+// intervened.
+// Now: the address is Shopify's and read-only on PUT /api/users/me (services/user.service.ts). Any address but the
+// account's own is refused with 403 EMAIL_MANAGED_BY_SHOPIFY, so it cannot be parked, and the victim's first open succeeds.
 // The Shopify side is a local stand-in; nothing leaves the machine.
 import assert from 'node:assert/strict';
 import { after, before, it } from 'node:test';
@@ -42,13 +44,14 @@ function standInForNewShop(shop: string, ownerEmail: string) {
   }) as typeof fetch;
 }
 
-it('IC-006 setting a stranger\'s address on your own profile must not stop their shop from signing up', { skip: 'QA known issue IC-006 / TI-004: needs approval (PUT /api/users/me email is an unverified, editable field; changing it is a breaking contract change)' }, async () => {
+it('IC-006 setting a stranger\'s address on your own profile is refused, so it cannot stop their shop from signing up', async () => {
   const attacker = await makeTenant('ic006');
   const victimShop = `ic006-victim-${process.pid}.myshopify.com`;
   const victimEmail = `owner-${process.pid}@ic006-victim.example`;
 
   const parked = await call('/api/users/me', { method: 'PUT', token: attacker.token(), body: { email: victimEmail } });
-  assert.equal(parked.status, 200, 'precondition: the profile edit is accepted without any proof of ownership');
+  assert.equal(parked.status, 403, 'the address is Shopify\'s: a profile edit cannot put another one on the account');
+  assert.equal(parked.json?.code, 'EMAIL_MANAGED_BY_SHOPIFY');
 
   standInForNewShop(victimShop, victimEmail);
   const opened = await call('/api/auth/shopify/embedded', { method: 'POST', token: idTokenFor(victimShop, { aud: env.shopifyApiKey }) });

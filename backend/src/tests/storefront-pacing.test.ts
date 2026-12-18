@@ -296,7 +296,8 @@ describe('the crawler against a storefront that says "too many requests"', () =>
         if (path === '/password') return html();
         return text();
       });
-      const crawl = await crawlOf(targets(3));
+      // The password is sent only to the connected shop's own myshopify.com address, so the crawler is told which shop this is.
+      const crawl = await new StorefrontCrawler(ORIGIN, { probeBots: false, indexNowKey: null, shopDomain: new URL(ORIGIN).host }).crawl(targets(3));
       assert.equal(crawl.unavailableReason, 'temporarily_refused');
       assert.equal(crawl.passwordGated, false);
       assert.equal(crawlSummary({ crawl } as unknown as StoreSnapshot).refusedStatus, 429);

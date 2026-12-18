@@ -440,10 +440,12 @@ describe('connectionIsCurrent', () => {
 
 describe('POST /api/shopify/webhooks/app-scopes-update', () => {
   const sign = (body: string) => createHmac('sha256', env.shopifyApiSecret!).update(body).digest('base64');
+  // Shopify stamps every delivery with when it was triggered, and one without is not acted on (see
+  // webhook-scopes-update-freshness.test.ts), so a delivery here carries a fresh stamp.
   const send = (shop: string, body: string, hmac: string) =>
     post('/api/shopify/webhooks/app-scopes-update', undefined, {
       body,
-      headers: { 'Content-Type': 'application/json', 'X-Shopify-Hmac-Sha256': hmac, 'X-Shopify-Shop-Domain': shop },
+      headers: { 'Content-Type': 'application/json', 'X-Shopify-Hmac-Sha256': hmac, 'X-Shopify-Shop-Domain': shop, 'X-Shopify-Triggered-At': new Date().toISOString() },
     });
 
   it('records the scopes Shopify says are now granted', async () => {

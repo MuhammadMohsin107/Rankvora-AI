@@ -2,6 +2,8 @@ import type { Request, Response } from 'express';
 import { optionalStoreId, requireUserId } from '../lib/requestContext.js';
 import { ApiError } from '../middleware/error.js';
 import { createAuditJob } from '../services/job.service.js';
+import { noteChangeDuringAudit } from '../services/reaudit-follow-up.service.js';
+import { getCurrentStoreId } from '../services/store.service.js';
 import {
   applyGeneratedProductImage,
   type AttachResult,
@@ -30,6 +32,11 @@ async function withReaudit(userId: number, storeId: number | undefined, result: 
     } catch (error) {
       reaudit = error instanceof ApiError && error.statusCode === 409 ? 'already-running' : 'failed';
       console.warn(`[scorelo-images] re-audit not queued after adding an image (product ${result.productId}): ${reaudit}`);
+      // The run in progress read the product before this image, so one more starts when it finishes
+      // (reaudit-follow-up.service.ts). Best-effort like the rest of this block: it cannot fail the request.
+      if (reaudit === 'already-running') {
+        await getCurrentStoreId(userId, storeId).then(noteChangeDuringAudit).catch(() => undefined);
+      }
     }
   }
   return { ...result, reaudit, reauditJobId };

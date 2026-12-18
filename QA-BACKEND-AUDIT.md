@@ -41,7 +41,7 @@ Generated from the audit workflow wf_9add36dd-eb8. Local, in-memory only. Nothin
 | /api/pagespeed/run | POST | authenticate | getCurrentStoreId; URL from store record | PARTIAL | sweeps only; no rate limit on route (cost) |
 | /api/pagespeed/run-page | POST | authenticate | getCurrentStoreId; only handle used on the store's own host | PARTIAL | TEN 404 with valid body |
 | /api/users/me | GET | authenticate | own user id from token | PASS | VAL/TEN: returns caller's row (id = caller); no credential column exists (publicUser.ts) |
-| /api/users/me | PUT | authenticate | own user id | FAIL | VAL passes: update, 409 EMAIL_IN_USE (case-insensitive), unknown/forbidden fields 400. FAIL: {} -> 500 (IC-001 repro), email squat (IC-006 repro), malformed JSON 500 (IC-002 repro) |
+| /api/users/me | PUT | authenticate | own user id | FAIL | VAL passes: update, unknown/forbidden fields 400. The email is Shopify's and read-only: any address but the account's own is refused 403 EMAIL_MANAGED_BY_SHOPIFY (IC-006 / TI-004, fixed). Fixed since: {} -> 500 (IC-001), malformed JSON 500 (IC-002) |
 | /api/stores | GET | authenticate | stores.ownerId = caller | PASS | VAL: returns only own store, no secrets; TEN: B's list = [B's store] |
 | /api/stores/current | GET | authenticate | getCurrentStoreId/findCurrentStore | PASS | VAL own store; TEN foreign storeId -> 404; bad storeId 400 |
 | /api/stores/current | PUT | authenticate | resolveStore (owner scoped) | FAIL | VAL passes: valid edits saved; private/loopback/metadata/credentialed URLs 400; unknown fields (ownerId,id) 400; enum/range checks. FAIL: {} -> 500 (IC-001); dns names to private IPs accepted (IC-012). TEN 404 foreign |
@@ -220,7 +220,7 @@ Generated from the audit workflow wf_9add36dd-eb8. Local, in-memory only. Nothin
 
 | ID | Sev | Verdict | Outcome | Title | File |
 |---|---|---|---|---|---|
-| IC-006 | P1 | NEEDS_APPROVAL | - | Any merchant can park another person's email on their own account and block that person's first sign-up | backend/src/services/user.service.ts:26 |
+| IC-006 | P1 | CONFIRMED | FIXED | Any merchant can park another person's email on their own account and block that person's first sign-up | backend/src/services/user.service.ts:26 |
 | IC-001 | P2 | CONFIRMED | FIXED | An edit with nothing to change returns 500 on PUT /users/me, PUT /stores/current and PATCH /integrations/:provider | backend/src/services/user.service.ts:37 |
 | IC-002 | P2 | CONFIRMED | FIXED | Malformed JSON, oversized bodies, a `null` body and bad percent-encoding return 500 instead of 400/413 | backend/src/middleware/error.ts:24 |
 | IC-003 | P2 | CONFIRMED | FIXED | POST /api/findings/bulk-status with a repeated id is answered 404 'not found' although every id is real | backend/src/services/finding.service.ts:156 |
@@ -248,7 +248,7 @@ Generated from the audit workflow wf_9add36dd-eb8. Local, in-memory only. Nothin
 | IF-012 | P3 | NEEDS_APPROVAL | - | Upstream error text and (outside production) internal messages are returned in error bodies | backend/src/lib/shopify-errors.ts:20 |
 | IF-013 | P3 | NEEDS_APPROVAL | - | Live Google and Shopify reads are unthrottled per request | backend/src/routes/google.ts:69 |
 | IF-014 | P3 | NEEDS_APPROVAL | - | POST /api/ai-fixes/decisions answers 200 with every id in failed[] for another merchant's storeId | backend/src/services/ai-fix.service.ts:921 |
-| IF-015 | P3 | NEEDS_APPROVAL | - | Staged AI image token is not single-use | backend/src/lib/images/staged-image-token.ts:55 |
+| IF-015 | P3 | CONFIRMED | FIXED | Staged AI image token is not single-use | backend/src/lib/images/staged-image-token.ts:55 |
 | AS-001 | P1 | CONFIRMED | FIXED | OAuth install can be started for any shop, and the state is not bound to the browser: a victim's shop can be filed under an attacker's account | backend/src/controllers/shopify.controller.ts:32 |
 | AS-002 | P2 | CONFIRMED | FIXED | Webhook shop identity comes from the unsigned X-Shopify-Shop-Domain header; signed body shop, topic and freshness are never checked, so a replayed delivery can erase or uninstall a different shop | backend/src/controllers/shopify.controller.ts:149 |
 | AS-004 | P2 | CONFIRMED | FIXED | app/uninstalled is not idempotent or order-safe and leaves the refresh token behind | backend/src/services/shopify-webhook.service.ts:32 |
@@ -260,7 +260,7 @@ Generated from the audit workflow wf_9add36dd-eb8. Local, in-memory only. Nothin
 | TI-001 | P1 | CONFIRMED | FIXED | A store re-connected to another shop keeps serving the FIRST shop's findings, fix history, notifications and signals to the new shop's staff | backend/src/services/finding.service.ts:29 |
 | TI-002 | P2 | CONFIRMED | FIXED | An ID token proves a SHOP, but the request is served from the account's FIRST store | backend/src/middleware/authenticate.ts:59 |
 | TI-003 | P3 | CONFIRMED | FIXED | Per-merchant limits on authenticated routes are keyed by IP, so tenants share them | backend/src/routes/ai-fixes.ts:39 |
-| TI-004 | P2 | NEEDS_APPROVAL | - | Any merchant can claim any e-mail address, which then blocks that address's real owner from signing up | backend/src/schemas/user.schema.ts:5 |
+| TI-004 | P2 | CONFIRMED | FIXED | Any merchant can claim any e-mail address, which then blocks that address's real owner from signing up | backend/src/schemas/user.schema.ts:5 |
 | TI-005 | P3 | CONFIRMED | FIXED | Google OAuth callback files tokens under the state's storeId without re-checking ownership | backend/src/services/google-oauth.service.ts:234 |
 | TI-006 | P2 | NEEDS_APPROVAL | - | Any signed-in merchant can mint a 'connect' link that attaches ANOTHER shop to THEIR account; the OAuth state is not bound to the browser or to the shop that asked | backend/src/controllers/shopify.controller.ts:32 |
 | TI-007 | P3 | NEEDS_APPROVAL | - | Anonymous /api/shopify/open reveals which shops have the app installed | backend/src/services/shopify-embedded.service.ts:84 |
@@ -314,9 +314,6 @@ Generated from the audit workflow wf_9add36dd-eb8. Local, in-memory only. Nothin
 
 ## Needs approval (not changed)
 
-- **IC-006** (P1) Any merchant can park another person's email on their own account and block that person's first sign-up
-  - Why: Removing or changing the editable email field is a breaking change to the PUT /api/users/me contract and to the Settings profile UI.
-  - Proposal: Make `email` read-only on PUT /api/users/me (remove it from updateUserSchema; identity comes from Shopify). If it must stay editable, require verification before it counts as taken. Alternatively, on sign-up collision wi
 - **IC-011** (P3) POST /api/shopify/disconnect (no UI caller for Shopify) logs the caller out of the API immediately
   - Why: Changes the semantics or existence of a public endpoint (breaking API change).
   - Proposal: Remove the route, or make it only mark the integration not_connected and keep the connection row. Document the intended meaning.
@@ -338,9 +335,6 @@ Generated from the audit workflow wf_9add36dd-eb8. Local, in-memory only. Nothin
 - **TI-002** (P2) An ID token proves a SHOP, but the request is served from the account's FIRST store
   - Why: Changes the contract of the tenancy seam used by every service (req.user shape and default store resolution). Multi-store accounts only exist as legacy data, so the exposure is limited.
   - Proposal: Carry the authenticating store through: have findInstalledOwner return {ownerId, storeId} (it already joins stores), set req.user.storeId, and make optionalStoreId/getCurrentStoreId default to it (still ownership-checked
-- **TI-004** (P2) Any merchant can claim any e-mail address, which then blocks that address's real owner from signing up
-  - Why: Changes the users.email uniqueness/semantics and may need a schema or data migration.
-  - Proposal: Treat the profile e-mail as unverified contact data: either drop the cross-account uniqueness for it, or keep unverified contact e-mail in a separate column and key sign-up collisions only on addresses taken from Shopify
 - **TI-006** (P2) Any signed-in merchant can mint a 'connect' link that attaches ANOTHER shop to THEIR account; the OAuth state is not bound to the browser or to the shop that asked
   - Why: Restricts which shop a merchant can connect (agencies that connect a second shop from one admin would be blocked) and adds state storage. This is a product and API decision.
   - Proposal: Smallest fix: expose the authenticated shop from the ID token (req.user.shop in authenticate.ts) and have getInstall require shop === req.user.shop. Add a one-time random nonce to the state, stored server-side or in a co

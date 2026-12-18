@@ -148,15 +148,19 @@ describe('PUT /api/users/me', () => {
     assert.equal((await asMe('/api/users/me')).json.data.fullName, 'Ada Lovelace');
   });
 
-  it('refuses another account\'s email with a 409, whatever its case, and keeps the caller\'s own', async () => {
+  it('refuses any email but the caller\'s own with a 403 — another account\'s in any case and a free one alike — and keeps the caller\'s own', async () => {
     const taken = (await call('/api/users/me', { token: other.token() })).json.data.email as string;
-    for (const email of [taken, taken.toUpperCase()]) {
-      const reply = await asMe('/api/users/me', { method: 'PUT', body: { email } });
-      assert.equal(reply.status, 409, email);
-      assert.equal(reply.json.code, 'EMAIL_IN_USE');
-    }
     const own = (await asMe('/api/users/me')).json.data.email as string;
+    const replies = [];
+    for (const email of [taken, taken.toUpperCase(), `free-${process.pid}@qa.example`]) {
+      const reply = await asMe('/api/users/me', { method: 'PUT', body: { email } });
+      assert.equal(reply.status, 403, email);
+      assert.equal(reply.json.code, 'EMAIL_MANAGED_BY_SHOPIFY');
+      replies.push(reply.text);
+    }
+    assert.equal(new Set(replies).size, 1, 'the refusal does not tell a taken address from a free one');
     assert.equal((await asMe('/api/users/me', { method: 'PUT', body: { email: own } })).status, 200, 'saving your own address again is fine');
+    assert.equal((await asMe('/api/users/me')).json.data.email, own);
   });
 
   it('refuses fields a user must not set (id, role, createdAt) and values outside their type or length', async () => {

@@ -8,6 +8,7 @@ import {
   extractSitemapLocations,
   isSitemapIndex,
 } from '../audit-engine/storefront/html-parser.js';
+import { readBoundedText } from '../lib/bounded-body.js';
 import { mayRequest } from '../link-scan/network-guard.js';
 import {
   getGoogleConnection,
@@ -211,7 +212,9 @@ export async function inspectOne(
     return { ...empty, error: `Google returned HTTP ${response.status} for this URL.` };
   }
 
-  const payload = (await response.json().catch(() => ({}))) as InspectionResponse;
+  // A body that is JSON but not an object (`null`, a number) carries nothing either.
+  const parsed: unknown = await response.json().catch(() => null);
+  const payload = (parsed && typeof parsed === 'object' ? parsed : {}) as InspectionResponse;
   const status = payload.inspectionResult?.indexStatusResult;
   if (!status) {
     return { ...empty, error: 'Google returned no index status for this URL.' };
@@ -240,16 +243,51 @@ export async function inspectOne(
 
 const MAX_SITEMAP_REDIRECTS = 5;
 
+/** An address as it is written in the log: host and path. A query string can carry a token, so it is never kept. */
+function whereIs(url: string): string {
+  try {
+    const { host, pathname } = new URL(url);
+    return `${host}${pathname.length > 120 ? `${pathname.slice(0, 120)}…` : pathname}`;
+  } catch {
+    return 'an invalid address';
+  }
+}
+
+/** What went wrong with a request that threw, in a few words: a timeout, or a network failure with its code (ECONNRESET …). */
+function whyItThrew(error: unknown): string {
+  if (error instanceof Error) {
+    if (error.name === 'TimeoutError' || error.name === 'AbortError') return 'timed out';
+    const code = (error as { cause?: { code?: unknown } }).cause?.code;
+    if (typeof code === 'string' && /^[A-Z0-9_]{2,40}$/.test(code)) return /TIMEOUT|TIMEDOUT/.test(code) ? `timed out (${code})` : `network error ${code}`;
+  }
+  return 'network error';
+}
+
+/**
+ * Says, in one line, that a sitemap was not read, and why. An empty answer would otherwise look the same whether the
+ * store has no sitemap, refused ours, or the connection dropped — and nothing else records which it was. The answer
+ * itself stays null: what could not be read is reported by the caller, never filled in.
+ */
+function unread(url: string, why: string): null {
+  console.warn(`[scorelo-google] sitemap not read (${why}): ${whereIs(url)}`);
+  return null;
+}
+
 /**
  * Fetches one URL as text, bounded in both time and size. The address, and every redirect hop, goes
  * through the link scan's network guard: a sitemap is merchant-controlled, so a child <loc> or a
  * redirect must not be able to aim this server at a private address.
+ *
+ * Size is bounded as the body ARRIVES: it is read up to MAX_SITEMAP_BYTES and the rest is never downloaded, so a
+ * server that streams on without end cannot make this hold more than that in memory (`response.text()` would have
+ * read all of it first, and only then been cut down).
  */
 async function fetchText(url: string): Promise<{ body: string; cut: boolean } | null> {
+  let current = url;
   try {
-    let current = url;
     for (let hop = 0; hop <= MAX_SITEMAP_REDIRECTS; hop += 1) {
-      if (!(await mayRequest(current)).ok) return null;
+      const verdict = await mayRequest(current);
+      if (!verdict.ok) return unread(current, `refused, ${verdict.why}`);
       const response = await fetch(current, {
         signal: AbortSignal.timeout(SITEMAP_TIMEOUT_MS),
         headers: { 'User-Agent': env.crawlUserAgent },
@@ -258,17 +296,26 @@ async function fetchText(url: string): Promise<{ body: string; cut: boolean } | 
       if (response.status >= 300 && response.status < 400) {
         const location = response.headers.get('location');
         await response.body?.cancel().catch(() => {});
-        if (!location) return null;
-        current = new URL(location, current).toString();
+        if (!location) return unread(current, `HTTP ${response.status} with no address to go to`);
+        let next: string;
+        try {
+          next = new URL(location, current).toString();
+        } catch {
+          return unread(current, `HTTP ${response.status} to an invalid address`);
+        }
+        current = next;
         continue;
       }
-      if (!response.ok) return null;
-      const body = await response.text();
-      return body.length > MAX_SITEMAP_BYTES ? { body: body.slice(0, MAX_SITEMAP_BYTES), cut: true } : { body, cut: false };
+      if (!response.ok) {
+        await response.body?.cancel().catch(() => {});
+        return unread(current, `HTTP ${response.status}`);
+      }
+      const { text, truncated } = await readBoundedText(response, MAX_SITEMAP_BYTES);
+      return { body: text, cut: truncated };
     }
-    return null;
-  } catch {
-    return null;
+    return unread(current, 'too many redirects');
+  } catch (error) {
+    return unread(current, whyItThrew(error));
   }
 }
 

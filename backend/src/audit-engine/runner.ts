@@ -4,14 +4,16 @@ import { db } from '../db/client.js';
 import { groupForD1 } from '../db/limits.js';
 import { auditScores, audits, findings, jobs, stores } from '../db/schema.js';
 import { checkRegistry } from './index.js';
+import { jobFailureMessage } from './job-error.js';
 import { scoreOverall, scorePillar } from './scoring.js';
 import { resolveStoreDataProvider, StoreDataError, type StoreDataProvider, type StoreSnapshot } from './store-data/index.js';
 import type { SnapshotProgress, SnapshotStep } from './store-data/types.js';
 import { unavailableResult, type AuditCheck, type PillarKey, type SubPillarResult } from './types.js';
 import { notifyAnalysisFailed, notifyAuditOutcome, notifyScoreMovement } from '../services/notification.service.js';
-import { runPromptSweep } from '../services/prompt-tracking.service.js';
+import { runPromptSweep, sweepFailureWarning } from '../services/prompt-tracking.service.js';
 import { startAutoLinkScan } from '../services/link-scan.service.js';
 import { submitToIndexNowAfterAnalysis } from '../services/indexnow.service.js';
+import { startFollowUpAudit } from '../services/reaudit-follow-up.service.js';
 import { applyShopifyFacts, factsFromShop } from '../services/store-profile.service.js';
 import { findingKey, loadCarriedStatuses } from '../services/finding-carryover.service.js';
 import { loadCheckSettings } from '../services/check-settings.service.js';
@@ -328,6 +330,8 @@ export async function runAuditJob(jobId: number, deps: RunnerDeps = {}): Promise
 
   const refreshPageSpeed = deps.refreshPageSpeed ?? (deps.resolveProvider ? undefined : startPageSpeedRefresh);
   let speed: PageSpeedRefresh | undefined;
+  // When this run began reading the store: a change made after this moment is one it may have missed.
+  const startedAt = new Date();
 
   try {
     // Claim the job: only a still-queued row may start. Workflow steps are at-least-once and a Workflow can
@@ -335,7 +339,7 @@ export async function runAuditJob(jobId: number, deps: RunnerDeps = {}): Promise
     // to claim and stop here instead of auditing again or reviving a job already closed as failed.
     const claimed = await db
       .update(jobs)
-      .set({ status: 'running', startedAt: new Date(), progress: 0, stage: 'Starting' })
+      .set({ status: 'running', startedAt, progress: 0, stage: 'Starting' })
       .where(and(eq(jobs.id, jobId), eq(jobs.status, 'queued')))
       .returning({ id: jobs.id });
     if (claimed.length === 0) {
@@ -363,11 +367,10 @@ export async function runAuditJob(jobId: number, deps: RunnerDeps = {}): Promise
     let promptWarning: string | null = null;
     try {
       const sweep = await runPromptSweep(job.storeId);
+      // Says which assistant failed and why, not only how many: a count cannot tell one expired key from a rate limit on all of them.
+      promptWarning = sweepFailureWarning(sweep.failures);
       if (sweep.checked > 0 || sweep.failures.length > 0) {
-        log('audit.prompt_sweep', { jobId, storeId: job.storeId, checked: sweep.checked, mentioned: sweep.mentioned, failed: sweep.failures.length });
-      }
-      if (sweep.failures.length > 0) {
-        promptWarning = `prompt tracking: ${sweep.failures.length} answer(s) could not be collected and were not recorded.`;
+        log('audit.prompt_sweep', { jobId, storeId: job.storeId, checked: sweep.checked, mentioned: sweep.mentioned, failed: sweep.failures.length, ...(promptWarning ? { why: promptWarning } : {}) });
       }
     } catch (error) {
       // Thrown only when no AI provider is configured, which the check reports on its own.
@@ -466,12 +469,18 @@ export async function runAuditJob(jobId: number, deps: RunnerDeps = {}): Promise
     // Opt-in: pages changed since the last submission are sent to IndexNow. Does nothing unless the
     // merchant switched it on, records what happened, and never throws.
     await submitToIndexNowAfterAnalysis(job.storeId);
+
+    // A fix saved, or an image added, while this analysis was running was probably not read by it (it read
+    // the catalogue at its start). When the store changed after it began, one more analysis is started so the
+    // score ends up describing the store as it is now. Never throws.
+    await startFollowUpAudit(job.storeId, startedAt);
   } catch (error) {
-    // "CODE: message" for a StoreDataError as before, and for a database failure the SQL and the
-    // driver's reason rather than drizzle's message with every bound value in it.
-    const message = describeError(error);
-    await db.update(jobs).set({ status: 'failed', error: message, finishedAt: new Date() }).where(and(eq(jobs.id, jobId), inArray(jobs.status, ['queued', 'running'])));
-    log('audit.failed', { jobId, storeId: job.storeId, error: message }, 'error');
+    // The LOG line keeps the whole story ("CODE: message" for a StoreDataError, and for a database failure
+    // the SQL and the driver's reason rather than drizzle's message with every bound value in it). The job
+    // row is what the merchant reads, so it gets a plain sentence about what to do (job-error.ts).
+    const detail = describeError(error);
+    await db.update(jobs).set({ status: 'failed', error: jobFailureMessage(error), finishedAt: new Date() }).where(and(eq(jobs.id, jobId), inArray(jobs.status, ['queued', 'running'])));
+    log('audit.failed', { jobId, storeId: job.storeId, error: detail }, 'error');
 
     // A failed audit is silent otherwise: the job row records it, and nothing surfaces that until
     // somebody wonders why their scores never updated. Two causes, two notices — a store-data

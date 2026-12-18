@@ -126,6 +126,24 @@ export interface PromptSweepResult {
   skipped: number;
 }
 
+/**
+ * The note an analysis keeps in its metadata when some answers could not be collected: how many, and why — one
+ * clause for each distinct reason, with a count when several answers hit it. `detail` is already a plain sentence
+ * naming the assistant ("Claude: Its service had an error."), and the vendor's own text is in the log, so this adds
+ * nothing that was not already safe to show. Null when every answer was collected.
+ *
+ * A bare count ("3 answers could not be collected") cannot tell an expired key on one assistant from a rate limit
+ * on all of them, and that is the first thing anybody looking at a thin result asks.
+ */
+export function sweepFailureWarning(failures: PromptSweepResult['failures']): string | null {
+  if (failures.length === 0) return null;
+  const counts = new Map<string, number>();
+  for (const failure of failures) counts.set(failure.detail, (counts.get(failure.detail) ?? 0) + 1);
+  const reasons = [...counts].map(([detail, count]) => (count > 1 ? `${detail} (${count} answers)` : detail));
+  const answers = failures.length === 1 ? '1 answer could not be collected and was' : `${failures.length} answers could not be collected and were`;
+  return `prompt tracking: ${answers} not recorded. ${reasons.join(' ')}`;
+}
+
 export interface SweepPair {
   queryId: number;
   engine: EngineId;

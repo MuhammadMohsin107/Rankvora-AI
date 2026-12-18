@@ -1,11 +1,12 @@
-// ─── REPRO TI-004: any merchant can claim any e-mail address, which then blocks that address's real owner from signing up (npm test: FAILS today) ─
-// PUT /api/users/me accepts any `email` (schemas/user.schema.ts: only its shape is checked, nothing proves the caller owns it) and
-// services/user.service.ts stores it once no other account holds it. shopify-account.service.ts then REFUSES to create an account for a
+// ─── TI-004 (fixed): a merchant cannot claim another e-mail address and so block its real owner from signing up (npm test) ─
+// Was: PUT /api/users/me accepted any `email` (only its shape was checked, nothing proved the caller owns it) and
+// services/user.service.ts stored it once no other account held it. shopify-account.service.ts then REFUSES to create an account for a
 // shop whose Shopify owner e-mail an existing account already uses (SHOPIFY_LOGIN_EMAIL_TAKEN, "ACCOUNTS ARE NEVER LINKED BY EMAIL").
-// So merchant M, signed in through their own shop, sets their address to a victim's — a competitor's, or a known agency's — before the
-// victim opens the app for the first time; the victim's shop then can never create its account ("Contact support").
+// So merchant M, signed in through their own shop, could set their address to a victim's — a competitor's, or a known agency's — before
+// the victim opened the app for the first time; the victim's shop could then never create its account ("Contact support").
 //
-// Expected (and asserted): changing the profile e-mail to an unverified address must not be able to block a different shop's sign-up.
+// Now: the address is Shopify's and read-only (services/user.service.ts). A different address is refused with 403 EMAIL_MANAGED_BY_SHOPIFY,
+// so changing the profile e-mail cannot block a different shop's sign-up.
 
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
@@ -23,13 +24,15 @@ before(async () => {
 after(stopApp);
 
 describe('TI-004: squatting a victim\'s e-mail address through Settings → Profile', () => {
-  it('the squatter can set the victim\'s address (the precondition)', async () => {
+  it('the squatter cannot set the victim\'s address, and their own address is left as it was', async () => {
+    const before = (await call('/api/users/me', { token: m.token() })).json.data.email as string;
     const reply = await call('/api/users/me', { method: 'PUT', token: m.token(), body: { email: 'Victim.Owner@brand.example' } });
-    assert.equal(reply.status, 200);
-    assert.equal(reply.json.data.email, 'Victim.Owner@brand.example');
+    assert.equal(reply.status, 403);
+    assert.equal(reply.json.code, 'EMAIL_MANAGED_BY_SHOPIFY');
+    assert.equal((await call('/api/users/me', { token: m.token() })).json.data.email, before);
   });
 
-  it('and the victim\'s shop can still open its account when it first opens the app', { skip: 'QA known issue IC-006 / TI-004: needs approval (PUT /api/users/me email is an unverified, editable field; changing it is a breaking contract change)' }, async () => {
+  it('so the victim\'s shop can still open its account when it first opens the app', async () => {
     const shop = `victim-${process.pid}.myshopify.com`;
     const client = new ShopifyClient({
       shopDomain: 'unused.myshopify.com', accessToken: 'unused',

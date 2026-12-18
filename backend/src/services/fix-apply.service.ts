@@ -1,4 +1,4 @@
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, ne } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { chunkForD1 } from '../db/limits.js';
 import { aiFixProposals } from '../db/schema.js';
@@ -17,12 +17,14 @@ import {
   type SeoResourceType,
 } from '../lib/ai/fix-policy.js';
 import { getFixContext } from './fixability.service.js';
-import { fieldRuleForFinding, resolveManualTarget } from './ai-fix.service.js';
+import { FIX_ALREADY_SAVED, fieldRuleForFinding, resolveManualTarget } from './ai-fix.service.js';
 import { automationConsentFor, writeIsPermitted } from './onboarding.service.js';
 import { judgeProtectedPath, protectedPathsFor, readResourcePath } from './protected-paths.service.js';
 import { fieldTargetKey, readFieldValues } from './fix-values.service.js';
 import { describeError } from '../lib/logger.js';
 import { markShopifyTokenRejected } from './shopify-oauth.service.js';
+import { proposalsOfConnectedShop } from './shop-scope.js';
+import { withStoreClaim } from './store-document.service.js';
 import { throwShopifyError } from '../lib/shopify-errors.js';
 
 /** One write's result. `code` is set when Shopify itself failed (not when it rejected this one value). */
@@ -30,6 +32,51 @@ type WriteOutcome = { ok: true } | { ok: false; detail: string; code?: StoreData
 
 /** Consecutive rows that each exhausted Shopify's retry ladder before the batch stops asking. */
 const MAX_CONSECUTIVE_OUTAGES = 2;
+
+const FIX_LOCK_KEY = 'fix-save-lock';
+/**
+ * Long enough for a full batch of writes, short enough that a request that was cut off (a closed tab
+ * ends the Worker without running its clean-up) does not keep a store from saving or undoing for long.
+ */
+const FIX_LOCK_TTL_MS = 3 * 60 * 1000;
+
+/**
+ * How long a batch keeps starting new writes. The lock above lapses by itself, and a lapsed lock lets a second
+ * save (a double click, another tab, an undo) begin while this one is still writing, which is exactly what the
+ * lock is for. So a big batch on a slow Shopify stops short of that point and leaves the rest untouched, for the
+ * merchant to save again, rather than carrying on without the lock. The margin covers the write already in flight.
+ */
+export const FIX_BATCH_BUDGET_MS = FIX_LOCK_TTL_MS - 60 * 1000;
+export const FIX_BATCH_TOO_LONG = 'This was taking too long, so it was left unsaved. Save it again to continue.';
+
+function summarise(results: ApplyResult[]): ApplySummary {
+  return {
+    applied: results.filter((result) => result.status === 'applied').length,
+    failed: results.filter((result) => result.status === 'failed').length,
+    skipped: results.filter((result) => result.status === 'skipped').length,
+    results,
+  };
+}
+
+/**
+ * Runs `work` as the only save or undo happening for this store.
+ *
+ * A double click, or the same screen open in two tabs, sends the same fixes twice at once. Each
+ * request then reads the field as it is BEFORE writing, so the second one reads what the first has just
+ * written and records THAT as the value to undo to: the undo history ends up pointing at the new text,
+ * and the merchant can no longer get their original back. It also spends Shopify's write budget twice
+ * for one change. Saves are meant to go one at a time anyway (see applyApprovedProposals), so the second
+ * request is told to wait instead.
+ */
+export function withFixLock<T>(storeId: number, work: () => Promise<T>): Promise<T> {
+  return withStoreClaim(
+    storeId,
+    FIX_LOCK_KEY,
+    FIX_LOCK_TTL_MS,
+    () => new ApiError(409, 'Rankvora AI is already saving changes to this store. Wait for that to finish, then try again.', 'FIX_SAVE_IN_PROGRESS'),
+    work,
+  );
+}
 
 /**
  * ─── Applying an approved fix to the merchant's store ────────────────
@@ -391,19 +438,24 @@ export async function applyApprovedProposals(
     throw new ApiError(403, permission.reason, 'AUTOMATION_NOT_PERMITTED');
   }
 
+  // One save at a time for the store, undo included (see withFixLock). Taken before any row is touched.
+  return withFixLock(storeId, () => applyWhileHoldingLock(storeId, fixes, userId));
+}
+
+async function applyWhileHoldingLock(
+  storeId: number,
+  fixes: ApplyFixInput[],
+  userId: number,
+): Promise<ApplySummary> {
   // A hand-typed value has no proposal row yet, so one is created before anything is written. This
   // runs first and separately because it is the step that can legitimately reject an entry outright
   // — a ref the audit never recorded is refused here rather than reaching Shopify.
+  const startedAt = Date.now();
   const { proposalIds, overrideById, rejected } = await materializeFixes(storeId, fixes, userId);
 
-  if (proposalIds.length === 0 && rejected.length > 0) {
-    return {
-      applied: 0,
-      failed: 0,
-      skipped: rejected.length,
-      results: rejected,
-    };
-  }
+  // Fixes refused before anything was written (not part of the finding, already saved, could not be recorded).
+  // They are part of the answer whether or not anything else in the request could be saved.
+  if (proposalIds.length === 0 && rejected.length > 0) return summarise(rejected);
   // STORE ID IS PART OF THE PREDICATE, not a check performed after loading. A proposal belonging to
   // another store is not found at all, so this endpoint cannot be used to write to a catalogue the
   // caller does not own even with a valid proposal id.
@@ -422,7 +474,7 @@ export async function applyApprovedProposals(
   // nothing below costs anything; a store that has some is checked resource by resource.
   const protectedPaths = await protectedPathsFor(storeId);
 
-  const results: ApplyResult[] = [];
+  const results: ApplyResult[] = [...rejected];
   let client: ShopifyClient | null = null;
   // What each field holds before this request writes it: what an undo puts back.
   let held = new Map<string, string>();
@@ -448,7 +500,12 @@ export async function applyApprovedProposals(
     // `applied` is refused because it is already done; `rejected` because someone said no. Both
     // would be a second write for no change.
     if (row.status !== 'approved' && row.status !== 'proposed' && row.status !== 'failed') {
-      results.push({ proposalId: row.id, resourceRef: ref(row), status: 'skipped', detail: `Cannot apply a ${row.status} fix.` });
+      results.push({
+        proposalId: row.id,
+        resourceRef: ref(row),
+        status: 'skipped',
+        detail: row.status === 'applied' ? FIX_ALREADY_SAVED : `Cannot apply a ${row.status} fix.`,
+      });
       continue;
     }
 
@@ -528,6 +585,13 @@ export async function applyApprovedProposals(
       continue;
     }
 
+    // The lock is about to lapse: stop here rather than write without it. Nothing is marked, so a later save picks
+    // these rows up exactly as they are.
+    if (Date.now() - startedAt > FIX_BATCH_BUDGET_MS) {
+      results.push({ proposalId: row.id, resourceRef: ref(row), status: 'skipped', detail: FIX_BATCH_TOO_LONG });
+      continue;
+    }
+
     const outcome = await writeField(client, row.resourceType, row.resourceId, field, check.value);
 
     // A failure that belongs to the whole connection, not to this value, ends the batch: every remaining
@@ -572,12 +636,7 @@ export async function applyApprovedProposals(
     }
   }
 
-  return {
-    applied: results.filter((result) => result.status === 'applied').length,
-    failed: results.filter((result) => result.status === 'failed').length,
-    skipped: results.filter((result) => result.status === 'skipped').length,
-    results,
-  };
+  return summarise(results);
 }
 
 /**
@@ -647,6 +706,12 @@ async function materializeFixes(
           decidedAt: new Date(),
           decidedBy: userId,
         },
+        // A row that is already SAVED to the store is left exactly as it is. Its `currentValue` is what
+        // an undo puts back, and this statement would have overwritten it with what the store holds now
+        // (the saved text) and set the row back to approved before anything had been written. If the
+        // write then did not happen (a refused value, a missing permission, Shopify down) the store
+        // would still carry the saved change with nothing left in Rankvora AI to undo it.
+        setWhere: ne(aiFixProposals.status, 'applied'),
       })
       // The row's id whether it was inserted or the existing draft was updated — the same statement
       // reports it, so editing an existing draft applies that draft.
@@ -654,7 +719,23 @@ async function materializeFixes(
 
     const id = written?.id ?? 0;
     if (!id) {
-      rejected.push({ proposalId: 0, resourceRef: fix.resourceRef, status: 'failed', detail: 'Could not record this change.' });
+      // Nothing came back: either the row is already saved (left alone above), or it could not be written.
+      const [existing] = await db
+        .select({ id: aiFixProposals.id, status: aiFixProposals.status })
+        .from(aiFixProposals)
+        .where(and(
+          eq(aiFixProposals.storeId, storeId),
+          eq(aiFixProposals.findingId, fix.findingId),
+          eq(aiFixProposals.resourceType, target.resourceType),
+          eq(aiFixProposals.resourceId, target.resourceId),
+          eq(aiFixProposals.field, target.rule.field),
+        ))
+        .limit(1);
+      if (existing?.status === 'applied') {
+        rejected.push({ proposalId: existing.id, resourceRef: fix.resourceRef, status: 'skipped', detail: FIX_ALREADY_SAVED });
+      } else {
+        rejected.push({ proposalId: 0, resourceRef: fix.resourceRef, status: 'failed', detail: 'Could not record this change.' });
+      }
       continue;
     }
 
@@ -683,7 +764,13 @@ async function markFailed(proposalId: number, detail: string, userId: number): P
 export async function loadStoreProposals(storeId: number, proposalIds: number[]): Promise<Array<typeof aiFixProposals.$inferSelect>> {
   const rows: Array<typeof aiFixProposals.$inferSelect> = [];
   for (const piece of chunkForD1(proposalIds)) {
-    rows.push(...await db.select().from(aiFixProposals).where(and(eq(aiFixProposals.storeId, storeId), inArray(aiFixProposals.id, piece))));
+    rows.push(...await db
+      .select()
+      .from(aiFixProposals)
+      // And only fixes drafted on an audit of the shop connected NOW. A store row keeps its history when a
+      // different shop is connected to it, and a fix drafted for the earlier shop must not be written to the
+      // new one (see shop-scope.ts: every read of these rows already applies this rule).
+      .where(and(eq(aiFixProposals.storeId, storeId), proposalsOfConnectedShop(storeId), inArray(aiFixProposals.id, piece))));
   }
   return rows;
 }

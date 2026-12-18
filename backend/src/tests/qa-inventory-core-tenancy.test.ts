@@ -98,6 +98,7 @@ const BODIES: Record<string, unknown> = {
   'POST /api/content-studio/preview': { body: '<p>x</p>' },
   'POST /api/research/keywords/tracked': { keywords: ['shoes'] },
   'POST /api/product-images/products/:productId/apply-generated': { token: 'x'.repeat(20) },
+  'POST /api/google/connect': { grant: 'x'.repeat(30) },
 };
 
 const keyOf = (route: Pick<RouteInfo, 'method' | 'path'>) => `${route.method} ${route.path}`;

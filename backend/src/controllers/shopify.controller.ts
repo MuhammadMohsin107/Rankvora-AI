@@ -35,7 +35,12 @@ export async function getInstall(req: Request, res: Response) {
   // An install can only be started for the shop the caller is signed in as (its ID token). Otherwise a
   // merchant could mint a link carrying THEIR account in the state for somebody else's shop, and the
   // victim approving it on Shopify would file their shop, token and catalogue under the attacker's account.
-  if (req.shop && req.shop !== shop) {
+  //
+  // A request with no shop is refused too, not waved through: `authenticate` sets req.shop on every request
+  // it lets in, so only a request that did not come through it would lack one, and a check that is skipped
+  // when its input is missing fails open. Development mock auth signs in as user 1 and has no shop to
+  // compare, so it is the one exemption (and it exists only when NODE_ENV is "development").
+  if (!env.mockAuthEnabled && req.shop !== shop) {
     throw new ApiError(403, 'You can only connect the Shopify store you are signed in with', 'SHOPIFY_SHOP_MISMATCH');
   }
   // Resolved HERE, through the same seam GET /shopify/status reads, and signed into the OAuth
@@ -55,6 +60,12 @@ export async function getInstall(req: Request, res: Response) {
  * to Shopify, not to this site. The only thing taken from the request is the store handle, validated
  * and rebuilt server-side (services/shopify-embedded.service.ts, entryForShop), so this cannot be
  * turned into a redirect to anywhere but a Shopify address.
+ *
+ * What it tells a stranger: whether the app is installed on the store handle they typed — as `installed`, and
+ * just as plainly in which address `url` is. Nothing about who owns the store or what is in it. That is the
+ * price of answering "which store?" before anyone is signed in: an installed shop is sent to a different
+ * Shopify page than one that is not, so the answer cannot be hidden without sending everyone to the same
+ * place. The route is rate limited (routes/shopify.ts).
  */
 export async function postOpen(req: Request, res: Response) {
   const handle = parseShopHandle((req.body as OpenBody).shop);
@@ -206,8 +217,10 @@ export async function postWebhookAppUninstalled(req: Request, res: Response) {
 }
 
 export async function postWebhookAppScopesUpdate(req: Request, res: Response) {
-  const { shopDomain } = verifyWebhookOrThrow(req, 'app/scopes_update');
-  await handleAppScopesUpdate(shopDomain, req.body);
+  // The trigger time goes with it: the service applies only a fresh delivery, because the signature does not
+  // tie the body to the shop in the header (see handleAppScopesUpdate).
+  const { shopDomain, triggeredAt } = verifyWebhookOrThrow(req, 'app/scopes_update');
+  await handleAppScopesUpdate(shopDomain, req.body, triggeredAt);
   res.status(200).send();
 }
 

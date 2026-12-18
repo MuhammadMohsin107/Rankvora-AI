@@ -121,7 +121,9 @@ describe('runAuditJob · lifecycle', () => {
     await runAuditJob(job.id, { resolveProvider: async () => { throw new StoreDataError('API_UNAVAILABLE', 'Shopify API error 503', true); }, checks: [check('a', 50)] });
     const done = await jobRow(job.id);
     assert.equal(done.status, 'failed');
-    assert.match(done.error ?? '', /API_UNAVAILABLE/);
+    // The merchant reads this, so it is a sentence about what to do, not the error's own text (audit-engine/job-error.ts).
+    assert.match(done.error ?? '', /could not reach Shopify/);
+    assert.doesNotMatch(done.error ?? '', /API_UNAVAILABLE|503/);
     assert.ok(done.finishedAt);
     assert.equal(done.auditId, null);
     assert.equal((await db.select().from(audits).where(eq(audits.storeId, store.id))).length, 0);

@@ -11,6 +11,7 @@ const { db } = await import('../db/client.js');
 const { insertReturning } = await import('../db/returning.js');
 const { auditScores, jobs, pagespeedReports, shopifyConnections, stores, users } = await import('../db/schema.js');
 const service = await import('../services/pagespeed.service.js');
+const { factsFromShop } = await import('../services/store-profile.service.js');
 const { runAuditJob } = await import('../audit-engine/runner.js');
 const { cwvCheck } = await import('../audit-engine/checks/speed/cwv.js');
 import type { StoreSnapshot } from '../audit-engine/store-data/types.js';
@@ -48,12 +49,16 @@ async function shop() {
   counter += 1;
   const user = await insertReturning(users, { fullName: 'T', email: `speed${counter}@example.com` });
   const origin = `https://www.brand${counter}.com`;
+  const myshopify = `brand${counter}.myshopify.com`;
   const store = await insertReturning(stores, {
     ownerId: user.id, workspaceName: 'W', name: 'S', url: origin, platform: 'Shopify',
     industry: 'x', country: 'PK', timezone: 'UTC', currency: 'PKR',
+    // What the store's primary domain is comes from Shopify (as a sync records it), not from the address field:
+    // that field can be typed into, so it is measured only when it agrees with what Shopify reported.
+    shopifyProfile: factsFromShop({ shopDomain: myshopify, name: 'S', primaryUrl: origin, country: 'Pakistan', currency: 'PKR', timezone: 'UTC' }),
   });
-  await db.insert(shopifyConnections).values({ storeId: store.id, shopDomain: `brand${counter}.myshopify.com`, accessTokenEncrypted: 'x', scope: 'x' });
-  return { store, origin, myshopify: `brand${counter}.myshopify.com` };
+  await db.insert(shopifyConnections).values({ storeId: store.id, shopDomain: myshopify, accessTokenEncrypted: 'x', scope: 'x' });
+  return { store, origin, myshopify };
 }
 
 const refuses = (promise: Promise<unknown>, message: RegExp) =>

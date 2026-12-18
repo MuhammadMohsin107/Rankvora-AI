@@ -5,7 +5,8 @@ import { env, pagespeedKeyed } from '../config/env.js';
 import { ApiError } from '../middleware/error.js';
 import { describeError } from '../lib/logger.js';
 import { markConnectorState, markConnectorSynced, readConnectorRow } from './integration.service.js';
-import { readDocument, writeDocument } from './store-document.service.js';
+import { readDocument, withStoreClaim, writeDocument } from './store-document.service.js';
+import { storedFacts } from './store-profile.service.js';
 import type { SnapshotPageSpeed } from '../audit-engine/store-data/types.js';
 
 /**
@@ -456,7 +457,8 @@ async function measure(url: string, strategy: PageSpeedStrategy): Promise<PageSp
     clearTimeout(timer);
   }
 
-  const payload = (await response.json().catch(() => ({}))) as PageSpeedResponse;
+  const parsed: unknown = await response.json().catch(() => null);
+  const payload = (parsed && typeof parsed === 'object' ? parsed : {}) as PageSpeedResponse;
 
   if (!response.ok) {
     // The key travels in the query string, so nothing from this request is ever logged whole.
@@ -508,25 +510,58 @@ async function measure(url: string, strategy: PageSpeedStrategy): Promise<PageSp
 
 // ─── Store lookup ────────────────────────────────────────────────────
 
-/**
- * The public storefront url to measure.
- *
- * Read from the store record rather than asked for, because a merchant typing a url here could
- * point a "your store's performance" number at any site on the internet. `stores.url` is written
- * by the Shopify install from the shop Shopify itself confirmed.
- */
-async function storefrontUrlFor(storeId: number): Promise<string | null> {
-  const [store] = await db.select({ url: stores.url }).from(stores).where(eq(stores.id, storeId)).limit(1);
-  const url = store?.url?.trim();
-  if (!url) return null;
+const bareHost = (host: string) => host.toLowerCase().replace(/^www\./, '');
+
+/** An http or https address as a URL; null for anything else. */
+function webAddress(value: string | null | undefined): URL | null {
+  if (!value) return null;
   try {
-    // A placeholder from signup is not a storefront. Measuring it would report example.com.
-    const parsed = new URL(url);
-    if (parsed.hostname === 'example.com') return null;
-    return parsed.origin;
+    const parsed = new URL(value.trim());
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed : null;
   } catch {
     return null;
   }
+}
+
+/**
+ * The public storefront url to measure.
+ *
+ * It comes from what SHOPIFY reported about the shop, never from a field the merchant can type into.
+ * The store record's own address (`stores.url`) can be edited in Settings and typed in guided setup,
+ * and the reading is shown as "your store's performance": measuring whatever sits there would let a
+ * merchant point that number at any site on the internet. The addresses Shopify reported are
+ *
+ *   · the shop's primary domain as Shopify last gave it (`stores.shopify_profile`) — ignored when it was
+ *     read from a different shop than the one now connected, because it describes someone else's store;
+ *   · the connected shop's own myshopify address.
+ *
+ * `stores.url` is used only when its host is one of those (a leading "www." aside). That is what it holds
+ * for a store whose address was filled in from Shopify and left alone, so those keep their readings. Any
+ * other address there is ignored and the first of Shopify's is measured instead.
+ *
+ * No connected shop and no profile means Shopify has reported nothing: no storefront, so nothing to measure.
+ */
+async function storefrontUrlFor(storeId: number): Promise<string | null> {
+  const [[store], [connection]] = await Promise.all([
+    db.select({ url: stores.url, profile: stores.shopifyProfile }).from(stores).where(eq(stores.id, storeId)).limit(1),
+    db
+      .select({ shopDomain: shopifyConnections.shopDomain })
+      .from(shopifyConnections)
+      .where(and(eq(shopifyConnections.storeId, storeId), isNull(shopifyConnections.uninstalledAt)))
+      .limit(1),
+  ]);
+  if (!store) return null;
+
+  const facts = storedFacts(store.profile);
+  const fromShopify = [
+    facts && (!connection || facts.shopDomain.toLowerCase() === connection.shopDomain.toLowerCase()) ? webAddress(facts.url) : null,
+    connection ? webAddress(`https://${connection.shopDomain}`) : null,
+  ].filter((address): address is URL => address !== null);
+  if (fromShopify.length === 0) return null;
+
+  const saved = webAddress(store.url);
+  if (saved && fromShopify.some((address) => bareHost(address.host) === bareHost(saved.host))) return saved.origin;
+  return fromShopify[0]!.origin;
 }
 
 function rowToReport(row: typeof pagespeedReports.$inferSelect): PageSpeedReport {
@@ -630,9 +665,11 @@ export async function pageSpeedInputs(storeId: number): Promise<{ reports: PageS
 // ─── The two operations the connector offers ─────────────────────────
 
 export async function getPageSpeedStatus(storeId: number): Promise<PageSpeedStatus> {
+  // The address is worked out once, so the readings below are read for the same address that is reported.
+  const address = storefrontUrlFor(storeId);
   const [storefrontUrl, reports, connector] = await Promise.all([
-    storefrontUrlFor(storeId),
-    latestPageSpeedReports(storeId),
+    address,
+    address.then((url) => latestPageSpeedReports(storeId, url)),
     readConnectorRow(storeId, 'pagespeed'),
   ]);
 
@@ -720,6 +757,34 @@ async function requireStorefront(storeId: number): Promise<string> {
 }
 
 /**
+ * The store's claim on "a speed test is running", shared by the home page test and the product or
+ * collection page test: each costs the same two calls to Google on the same quota. It is a stored row,
+ * not a variable in this process, because the app runs as several Workers and a double click can land
+ * on two of them. Without it a double click, or a second tab, ran the pair twice — twice the quota, and
+ * two near-identical readings stored.
+ *
+ * The time limit is only for a test that died without giving the claim back. It is a little longer than
+ * a test can take (both measurements are cut off after `pagespeedTimeoutMs`), so one that is still waiting
+ * on Google never loses its claim.
+ *
+ * Only the merchant's own button takes it. The refresh beside an analysis (startPageSpeedRefresh) does
+ * not: it measures at most once a day, and an analysis must not go without its reading because the
+ * merchant happened to press the button.
+ */
+const RUN_CLAIM_KEY = 'pagespeed-run-lock';
+const runClaimTtlMs = () => env.pagespeedTimeoutMs + 60_000;
+
+function withRunClaim<T>(storeId: number, task: () => Promise<T>): Promise<T> {
+  return withStoreClaim(
+    storeId,
+    RUN_CLAIM_KEY,
+    runClaimTtlMs(),
+    () => new ApiError(409, 'A speed test is already running for this store. Wait for it to finish.', 'PAGESPEED_RUN_IN_PROGRESS'),
+    task,
+  );
+}
+
+/**
  * Measures the storefront on both strategies and stores what Google returned.
  *
  * BOTH ARE ATTEMPTED INDEPENDENTLY and a partial result is kept. Mobile and desktop are separate
@@ -728,7 +793,8 @@ async function requireStorefront(storeId: number): Promise<string> {
  * more important of the two.
  */
 export async function runPageSpeedMeasurement(storeId: number): Promise<PageSpeedStatus> {
-  const { measured, failures } = await measureStorefront(storeId, await requireStorefront(storeId));
+  const storefrontUrl = await requireStorefront(storeId);
+  const { measured, failures } = await withRunClaim(storeId, () => measureStorefront(storeId, storefrontUrl));
 
   if (measured === 0) {
     // Every strategy failed for the same underlying reason often enough that relaying one of them
@@ -740,8 +806,6 @@ export async function runPageSpeedMeasurement(storeId: number): Promise<PageSpee
 }
 
 // ─── One product page, one collection page ───────────────────────────
-
-const bareHost = (host: string) => host.toLowerCase().replace(/^www\./, '');
 
 /**
  * The storefront URL of the product or collection the merchant named.
@@ -794,7 +858,7 @@ export async function runPageSpeedPageMeasurement(storeId: number, kind: 'produc
   const storefrontUrl = await requireStorefront(storeId);
   const url = await pageUrlFor(storeId, storefrontUrl, kind, address);
   // The connector's own verdict is about the storefront; a page that cannot be measured is told to the caller.
-  const { measured, failures } = await measureAndStore(storeId, url);
+  const { measured, failures } = await withRunClaim(storeId, () => measureAndStore(storeId, url));
   if (measured === 0) throw new ApiError(502, failures[0] ?? 'The measurement could not be completed.', 'PAGESPEED_RUN_FAILED');
   return getPageSpeedStatus(storeId);
 }

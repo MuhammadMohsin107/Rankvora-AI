@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { resolveShopifyClient } from '../audit-engine/store-data/index.js';
 import type { ShopifyClient } from '../audit-engine/store-data/shopify-client.js';
 import { StoreDataError } from '../audit-engine/store-data/types.js';
@@ -5,6 +6,7 @@ import { generateProductImage, imageGenerationStatus, type ImageFailureCode } fr
 import { checkProductImage, MAX_IMAGE_BYTES, MAX_IMAGE_PIXELS, MAX_IMAGE_SIDE, PRODUCT_IMAGE_TYPES, safeImageFilename } from '../lib/images/image-file.js';
 import { signStagedImage, verifyStagedImage } from '../lib/images/staged-image-token.js';
 import { ApiError } from '../middleware/error.js';
+import { createOnlyClient } from './content-shopify.service.js';
 import { getFixContext } from './fixability.service.js';
 import { automationConsentFor, writeIsPermitted } from './onboarding.service.js';
 import { assertProductNotProtected } from './protected-paths.service.js';
@@ -21,6 +23,7 @@ import {
   type ProductImageSubject,
 } from './shopify-media.service.js';
 import { getCurrentStoreId } from './store.service.js';
+import { updateDocument, withStoreClaim } from './store-document.service.js';
 
 /**
  * ─── Missing images: the service behind the panel ────────────────────
@@ -79,7 +82,10 @@ async function requireWritable(storeId: number): Promise<void> {
 /** Shopify-side failures as API errors the panel can show. The message never carries a token. */
 function shopifyError(error: unknown): never {
   if (error instanceof ApiError) throw error;
-  if (error instanceof MediaUploadError) throw new ApiError(502, error.message, `SHOPIFY_${error.stage.toUpperCase()}_FAILED`);
+  if (error instanceof MediaUploadError) {
+    // "Not confirmed" is its own code: the image may be on the product, so the panel must not offer to add it again as if nothing happened.
+    throw new ApiError(502, error.message, error.unconfirmed ? 'SHOPIFY_ATTACH_UNCONFIRMED' : `SHOPIFY_${error.stage.toUpperCase()}_FAILED`);
+  }
   if (error instanceof StoreDataError) {
     switch (error.code) {
       case 'NOT_CONNECTED':
@@ -177,6 +183,16 @@ export interface AttachResult {
   imageCount: number | null;
 }
 
+/**
+ * One image is added to a product at a time. A second request for the same product, while the first is
+ * still being attached (a double click, two tabs), is told to wait: both would otherwise add their image,
+ * and the merchant would see the same picture twice. Different products do not wait for each other.
+ *
+ * The time limit is only for an attach that died without giving the claim back; an attach waits at most
+ * about twenty seconds for Shopify to process the file.
+ */
+const ATTACH_CLAIM_MS = 2 * 60 * 1000;
+
 async function attachAndReport(
   client: ShopifyClient,
   storeId: number,
@@ -185,16 +201,67 @@ async function attachAndReport(
   alt: string,
   source: 'upload' | 'ai',
 ): Promise<AttachResult> {
-  try {
-    const media = await attachImage(client, { productId: subject.id, resourceUrl, alt });
-    const count = await countProductImages(client, subject.id).catch(() => null);
-    // The product and the outcome, never the image or the alt text.
-    console.log(`[scorelo-images] ${source} image added to product ${subject.id} (store ${storeId}): ${media.status}`);
-    return { productId: subject.id, productTitle: subject.title, media, imageCount: count?.count ?? null };
-  } catch (error) {
-    console.warn(`[scorelo-images] ${source} image NOT added to product ${subject.id} (store ${storeId}): ${error instanceof Error ? error.message : 'unknown error'}`);
-    return shopifyError(error);
-  }
+  return withStoreClaim(
+    storeId,
+    `product-image:${subject.id}`,
+    ATTACH_CLAIM_MS,
+    () => new ApiError(409, 'An image is already being added to this product. Wait for it to finish, then check the product before adding another.', 'PRODUCT_IMAGE_IN_PROGRESS'),
+    async () => {
+      try {
+        // The add goes through a client that never repeats a request (see attachImage): a repeat after a lost
+        // answer would put the image on the product twice.
+        const writeClient = await createOnlyClient(storeId);
+        const media = await attachImage(client, { productId: subject.id, resourceUrl, alt }, { writeClient });
+        const count = await countProductImages(client, subject.id).catch(() => null);
+        // The product and the outcome, never the image or the alt text.
+        console.log(`[scorelo-images] ${source} image added to product ${subject.id} (store ${storeId}): ${media.status}`);
+        return { productId: subject.id, productTitle: subject.title, media, imageCount: count?.count ?? null };
+      } catch (error) {
+        const unconfirmed = error instanceof MediaUploadError && error.unconfirmed;
+        console.warn(`[scorelo-images] ${source} image ${unconfirmed ? 'NOT CONFIRMED' : 'NOT added'} to product ${subject.id} (store ${storeId}): ${error instanceof Error ? error.message : 'unknown error'}`);
+        return shopifyError(error);
+      }
+    },
+  );
+}
+
+// ─── A drawing is added once ─────────────────────────────────────────
+
+/**
+ * The drawings of this store that have been added already, until their receipts expire. One document per
+ * store, pruned as it is written, so it holds at most the drawings applied within the last hour.
+ */
+const USED_DRAWINGS_DOCUMENT = 'staged-images-used';
+type UsedDrawings = { used?: Record<string, number> };
+
+/** What names a drawing: the receipt itself, hashed so the signed value is not stored. */
+const drawingKey = (token: string) => createHash('sha256').update(token).digest('hex').slice(0, 32);
+
+/**
+ * Marks the drawing as used, and says whether it was free to use. A receipt is good for an hour and could be
+ * applied as many times as it is sent: a double click, a second tab or a retried request added the same
+ * picture again. Taken immediately before the attach, after every check that could refuse it, so a drawing is
+ * only spent by an attach that was actually tried.
+ */
+async function takeDrawing(storeId: number, token: string, expiresAtSeconds: number): Promise<boolean> {
+  const key = drawingKey(token);
+  const now = Date.now();
+  return updateDocument<UsedDrawings, boolean>(storeId, USED_DRAWINGS_DOCUMENT, (saved) => {
+    const live = Object.entries(saved?.used ?? {}).filter(([, until]) => until > now);
+    if (live.some(([name]) => name === key)) return { write: null, result: false };
+    return { write: { used: Object.fromEntries([...live, [key, expiresAtSeconds * 1000]]) }, result: true };
+  });
+}
+
+/** Frees a drawing whose attach is known not to have added anything, so the merchant can try it again. Best effort. */
+async function giveBackDrawing(storeId: number, token: string): Promise<void> {
+  const key = drawingKey(token);
+  await updateDocument<UsedDrawings, void>(storeId, USED_DRAWINGS_DOCUMENT, (saved) => {
+    if (!saved?.used || !(key in saved.used)) return { write: null, result: undefined };
+    return { write: { used: Object.fromEntries(Object.entries(saved.used).filter(([name]) => name !== key)) }, result: undefined };
+  }).catch((error: unknown) => {
+    console.warn(`[scorelo-images] could not free a drawing after a failed attach (store ${storeId}): ${error instanceof Error ? error.message : 'unknown error'}`);
+  });
 }
 
 /**
@@ -400,5 +467,17 @@ export async function applyGeneratedProductImage(
   const client = await clientFor(storeId);
   const subject = await subjectOrNotFound(client, productId);
   await assertProductNotProtected(storeId, subject.handle);
-  return attachAndReport(client, storeId, subject, verdict.claims.resourceUrl, cleanAlt(input.alt, subject.title), 'ai');
+
+  // Once per drawing. Taken after every check above, so only an attach that is really tried spends it.
+  if (!(await takeDrawing(storeId, input.token, verdict.claims.expiresAt))) {
+    throw new ApiError(409, 'This drawing was already added to the product. Generate a new one to add another.', 'STAGED_IMAGE_USED');
+  }
+  try {
+    return await attachAndReport(client, storeId, subject, verdict.claims.resourceUrl, cleanAlt(input.alt, subject.title), 'ai');
+  } catch (error) {
+    // Free again when nothing was added, so a refused or interrupted attach can be tried with the same drawing.
+    // Not when Shopify may have added it (unconfirmed): then it stays used, and the merchant checks the product.
+    if (!(error instanceof ApiError && error.code === 'SHOPIFY_ATTACH_UNCONFIRMED')) await giveBackDrawing(storeId, input.token);
+    throw error;
+  }
 }

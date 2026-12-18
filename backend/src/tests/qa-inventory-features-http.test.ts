@@ -103,6 +103,7 @@ function png(width: number, height: number): Buffer {
 const EXPECTED_ROUTES = [
   'GET /api/google/auth-url',
   'GET /api/google/callback',
+  'POST /api/google/connect',
   'GET /api/google/status',
   'GET /api/google/sites',
   'POST /api/google/site',
@@ -244,10 +245,10 @@ const concrete = (route: string) => route
 const PUBLIC_ROUTES = new Set(['GET /api/google/callback']);
 
 describe('inventory', () => {
-  it('lists exactly the routes of these routers (102), so a new route cannot appear unreviewed', async () => {
+  it('lists exactly the routes of these routers (103), so a new route cannot appear unreviewed', async () => {
     const found = await discoverRoutes();
     assert.deepEqual(found.map((route) => route.key), EXPECTED_ROUTES);
-    assert.equal(found.length, 102);
+    assert.equal(found.length, 103);
   });
 
   it('puts every route behind authenticate except the Google OAuth callback', async () => {
@@ -309,6 +310,7 @@ const STORE_ROUTES: Array<[string, string, unknown?, Record<string, string>?]> =
   ['GET', '/api/google/auth-url'],
   ['GET', '/api/google/status'],
   ['GET', '/api/google/sites'],
+  ['POST', '/api/google/connect', { grant: 'x'.repeat(43) }],
   ['POST', '/api/google/site', { siteUrl: 'sc-domain:x.example' }],
   ['GET', '/api/google/performance'],
   ['POST', '/api/google/disconnect'],
@@ -478,6 +480,9 @@ const BAD_INPUT: Array<[string, string, unknown?, Record<string, string>?]> = [
   ['GET', '/api/google/auth-url?returnTo=https://evil.example/'],
   ['GET', '/api/google/performance?days=481'],
   ['GET', '/api/google/ga4/performance?days=0'],
+  ['POST', '/api/google/connect', {}],
+  ['POST', '/api/google/connect', { grant: 'short' }],
+  ['POST', '/api/google/connect', { grant: 'x'.repeat(43), extra: 1 }],
   ['POST', '/api/google/site', {}],
   ['POST', '/api/google/site', { siteUrl: 'x', extra: 1 }],
   ['POST', '/api/google/site', { siteUrl: 'x'.repeat(513) }],

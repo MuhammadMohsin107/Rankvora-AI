@@ -2,7 +2,7 @@ import type { Request, Response } from 'express';
 import { optionalStoreId, requireUserId } from '../lib/requestContext.js';
 import { ApiError } from '../middleware/error.js';
 import { saveSelectedEngines } from '../services/ai-engines.service.js';
-import { getVisibility } from '../services/ai-visibility.service.js';
+import { getVisibility, runVisibilityPairs } from '../services/ai-visibility.service.js';
 import { getSentiment, runSentiment } from '../services/brand-sentiment.service.js';
 import {
   addCompetitor,
@@ -15,7 +15,6 @@ import {
   type Competitor,
 } from '../services/competitor.service.js';
 import { getFanouts, runFanout } from '../services/query-fanout.service.js';
-import { runPromptSweep } from '../services/prompt-tracking.service.js';
 import { readSiteFacts } from '../services/site-facts.service.js';
 import { findCurrentStore, getCurrentStoreId } from '../services/store.service.js';
 import { brandIdentity } from '../services/brand-identity.service.js';
@@ -34,9 +33,9 @@ export async function putEngines(req: Request, res: Response) {
   res.json({ data: { engines: await saveSelectedEngines(await storeIdOf(req), req.body.engines) } });
 }
 
-/** Asks exactly the pairs sent: the page works through a full round a few calls at a time. */
+/** Asks exactly the pairs sent: the page works through a full round a few calls at a time. One run per store at a time. */
 export async function postRun(req: Request, res: Response) {
-  const result = await runPromptSweep(await storeIdOf(req), { pairs: req.body.pairs, maxCalls: req.body.pairs.length });
+  const result = await runVisibilityPairs(await storeIdOf(req), req.body.pairs);
   res.json({ data: result });
 }
 

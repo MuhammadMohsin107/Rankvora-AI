@@ -181,9 +181,16 @@ describe('duplicate delivery (Shopify is at-least-once): the same signed webhook
   it('app/scopes_update twice: the scopes end up as delivered, once', async () => {
     const a = await makeTenant('dup');
     const body = { id: 1, current: ['read_products', 'write_products'], previous: [] };
-    assert.equal((await sendWebhook('app-scopes-update', a.shop, body)).status, 200);
-    assert.equal((await sendWebhook('app-scopes-update', a.shop, body)).status, 200);
-    assert.equal((await connectionOf(a.connectionId))!.scope, 'read_products,write_products');
+    // Shopify stamps every delivery with when it was triggered; one without is not acted on (see
+    // webhook-scopes-update-freshness.test.ts), so a delivery here carries a fresh one.
+    const fresh = () => ({ headers: { 'X-Shopify-Triggered-At': new Date().toISOString() } });
+    assert.equal((await sendWebhook('app-scopes-update', a.shop, body, fresh())).status, 200);
+    const afterFirst = (await connectionOf(a.connectionId))!;
+    assert.equal(afterFirst.scope, 'read_products,write_products');
+    assert.equal((await sendWebhook('app-scopes-update', a.shop, body, fresh())).status, 200);
+    const afterSecond = (await connectionOf(a.connectionId))!;
+    assert.equal(afterSecond.scope, 'read_products,write_products');
+    assert.equal(afterSecond.lastWebhookAt?.getTime(), afterFirst.lastWebhookAt?.getTime(), 'the repeat changed nothing, so it left no new stamp');
   });
 
   it('customers/data_request and customers/redact twice: acknowledged each time, nothing else changes', async () => {

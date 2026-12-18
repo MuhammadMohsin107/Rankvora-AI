@@ -14,10 +14,13 @@ import { perUserKey, rateLimit } from '../middleware/rateLimit.js';
  * there is no consent screen, no callback and no token. Every route is authenticated — the store
  * whose storefront is measured, and whose stored results are read, is always the caller's own.
  *
- * /run takes nothing: the url is read from the store record the Shopify install wrote. /run-page
- * takes the address of one product or collection page, of which only the handle is used, on that
- * same storefront. Neither lets a request point a number presented as "your store's performance"
- * at another site.
+ * /run takes nothing: the address measured is the one Shopify reported for the shop (its primary
+ * domain, or the shop's own address) — never a value the merchant typed. /run-page takes the address
+ * of one product or collection page, of which only the handle is used, on that same storefront.
+ * Neither lets a request point a number presented as "your store's performance" at another site.
+ *
+ * One merchant-started test per store at a time, whichever of the two it is: a second one while
+ * another is being measured is refused with 409 PAGESPEED_RUN_IN_PROGRESS.
  */
 export const pagespeedRouter = Router();
 

@@ -80,9 +80,18 @@ describe('webhooks: nothing is done without a valid signature', () => {
   it('a signed webhook whose header names no shop, a SQL-shaped value or another case changes no one\'s rows', async () => {
     const beforeA = await snapshot(a.storeId, a.userId);
     const beforeB = await snapshot(b.storeId, b.userId);
+    const payload = { current: ['read_products'] };
+    const signed = JSON.stringify(payload);
     for (const header of ['nobody-here.myshopify.com', `x' OR '1'='1`, `${b.shop}' --`, '%', '*', '', `${a.shop.toUpperCase()}`, `${a.shop}/`]) {
       for (const topic of ['app-uninstalled', 'app-scopes-update', 'customers-data-request', 'customers-redact']) {
-        const reply = await postWebhook(topic, header, { current: ['read_products'] });
+        // A scopes delivery with no trigger time is not acted on at all (webhook-scopes-update-freshness.test.ts), which
+        // would stop it reaching the shop lookup this test is about; Shopify always sends one, so this one does too.
+        const reply = topic === 'app-scopes-update'
+          ? await call('/api/shopify/webhooks/app-scopes-update', {
+            method: 'POST', rawBody: signed,
+            headers: { 'X-Shopify-Shop-Domain': header, 'X-Shopify-Hmac-Sha256': webhookSignature(signed), 'X-Shopify-Triggered-At': new Date().toISOString() },
+          })
+          : await postWebhook(topic, header, payload);
         assert.ok(reply.status === 200 || reply.status === 400, `${topic} "${header}" -> ${reply.status}`);
       }
     }
@@ -94,7 +103,13 @@ describe('webhooks: nothing is done without a valid signature', () => {
 describe('webhooks: a correctly signed one for B touches B and only B', () => {
   it('app/scopes_update rewrites B\'s granted scopes only', async () => {
     const beforeA = await snapshot(a.storeId, a.userId);
-    const reply = await postWebhook('app-scopes-update', b.shop, { current: ['read_products', 'write_products'] });
+    // Shopify stamps a delivery with when it was triggered, and one without is not acted on (see
+    // webhook-scopes-update-freshness.test.ts), so this one carries a fresh stamp. postWebhook takes no headers.
+    const body = JSON.stringify({ current: ['read_products', 'write_products'] });
+    const reply = await call('/api/shopify/webhooks/app-scopes-update', {
+      method: 'POST', rawBody: body,
+      headers: { 'X-Shopify-Shop-Domain': b.shop, 'X-Shopify-Hmac-Sha256': webhookSignature(body), 'X-Shopify-Triggered-At': new Date().toISOString() },
+    });
     assert.equal(reply.status, 200);
     const [connectionB] = await db.select().from(t.shopifyConnections).where(eq(t.shopifyConnections.storeId, b.storeId));
     assert.equal(connectionB!.scope, 'read_products,write_products');

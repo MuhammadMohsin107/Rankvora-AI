@@ -3,6 +3,7 @@ import { db } from '../db/client.js';
 import { describeError } from '../lib/logger.js';
 import { onboardingState, shopifyConnections, stores, users } from '../db/schema.js';
 import { ApiError } from '../middleware/error.js';
+import { isPublicStorefrontAddress } from '../schemas/store.schema.js';
 import { REMOVED_PILLARS } from '../lib/removed-pillars.js';
 import { getCurrentStoreId } from './store.service.js';
 import { applyShopifyFacts, factsFromShop } from './store-profile.service.js';
@@ -564,25 +565,28 @@ function dedupe(values: string[] | undefined): string[] | undefined {
  *
  * A bare host ("example.com") and a full URL are both accepted — the first is what people
  * actually type — and a scheme is added when one is missing. `undefined` passes through untouched
- * and `""` clears the field; only genuinely unparseable input is rejected, with wording that says
- * what to do rather than quoting a validator.
+ * and `""` clears the field; input that is not a public web address is rejected, with wording that
+ * says what to do rather than quoting a validator.
  */
 function normaliseDomain(value: string | null | undefined): string | null | undefined {
   const text = normaliseText(value);
   if (text === undefined || text === null) return text;
 
+  const invalid = () => new ApiError(400, 'Enter a valid storefront address, for example https://example.com', 'ONBOARDING_INVALID_DOMAIN');
   const withScheme = /^https?:\/\//i.test(text) ? text : `https://${text}`;
   let parsed: URL;
   try {
     parsed = new URL(withScheme);
   } catch {
-    throw new ApiError(400, 'Enter a valid storefront address, for example https://example.com', 'ONBOARDING_INVALID_DOMAIN');
+    throw invalid();
   }
   // A hostname with no dot is not a public storefront — it is a typo or an intranet name, and
   // accepting it would send the crawler somewhere that can never be audited.
-  if (!parsed.hostname.includes('.')) {
-    throw new ApiError(400, 'Enter a valid storefront address, for example https://example.com', 'ONBOARDING_INVALID_DOMAIN');
-  }
+  if (!parsed.hostname.includes('.')) throw invalid();
+  // The server requests this address (audits, the bot test, speed tests) once setup is finished, so it
+  // must be an ordinary public website — the rule Settings applies to the same address. A dot is not
+  // enough: 10.0.0.5, localhost. and shop.internal all have one.
+  if (!isPublicStorefrontAddress(withScheme)) throw invalid();
   // Stored origin-only: a path, query or fragment on the canonical domain would be carried into
   // every crawl URL built from it.
   return parsed.origin;
@@ -873,6 +877,18 @@ export async function completeOnboarding(userId: number, storeId?: number): Prom
         ? `step ${unanswered[0]}`
         : `steps ${unanswered.slice(0, -1).join(', ')} and ${unanswered[unanswered.length - 1]}`;
     throw new ApiError(400, `Answer ${label} before finishing setup.`, 'ONBOARDING_INCOMPLETE');
+  }
+
+  // The address typed in step 1 becomes the store's address below, and the server requests that address.
+  // Step 1 now refuses one that is not a public website, but an answer saved before that check may hold
+  // one, and it must not be written. Refused here, before anything is changed, and said plainly: dropping
+  // it silently would finish setup with an address the merchant believes was kept.
+  if (answers.primaryDomain && !isPublicStorefrontAddress(answers.primaryDomain)) {
+    throw new ApiError(
+      400,
+      'The storefront address saved in step 1 is not a public web address. Enter it again, or leave it blank to use your Shopify address.',
+      'ONBOARDING_INVALID_DOMAIN',
+    );
   }
 
   // Shopify's facts first, then the merchant's answers on top: an answer is their own choice and

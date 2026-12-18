@@ -14,7 +14,7 @@ import jwt from 'jsonwebtoken';
 import { db, env, makeTenant, schema, snapshot, startApp, stopApp } from './helpers/qa-tenant-isolation.js';
 
 const { eq } = await import('drizzle-orm');
-const { handleGoogleCallback } = await import('../services/google-oauth.service.js');
+const { finishGoogleConnection, handleGoogleCallback } = await import('../services/google-oauth.service.js');
 
 let a: Awaited<ReturnType<typeof makeTenant>>;
 let b: Awaited<ReturnType<typeof makeTenant>>;
@@ -50,9 +50,12 @@ describe('TI-005: a Google callback whose state pairs account B with account A\'
     assert.equal((await db.select().from(schema.googleConnections).where(eq(schema.googleConnections.storeId, a.storeId))).length, 0);
   });
 
-  it('control: the same callback for B\'s own store connects B\'s store', async () => {
+  it('control: the same callback for B\'s own store connects B\'s store, once B confirms it from the app', async () => {
     const own = jwt.sign({ sub: b.userId, storeId: b.storeId, type: 'google_state' }, env.jwtAccessSecret, { expiresIn: '10m' });
-    await handleGoogleCallback({ code: 'qa-code', state: own });
+    const { grant } = await handleGoogleCallback({ code: 'qa-code', state: own });
+    // The callback only parks the approval (google-connect-confirmation.test.ts); the signed-in merchant confirms it.
+    assert.equal((await db.select().from(schema.googleConnections).where(eq(schema.googleConnections.storeId, b.storeId))).length, 0);
+    await finishGoogleConnection(b.userId, b.storeId, grant);
     assert.equal((await db.select().from(schema.googleConnections).where(eq(schema.googleConnections.storeId, b.storeId))).length, 1);
   });
 });

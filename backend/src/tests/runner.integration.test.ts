@@ -3,7 +3,10 @@ import { after, describe, it } from 'node:test';
 import { eq } from 'drizzle-orm';
 import { closeDatabase, db } from '../db/client.js';
 import { insertReturning } from '../db/returning.js';
-import { auditScores, audits, findings, jobs, stores, users } from '../db/schema.js';
+import { auditScores, audits, findings, jobs, shopifyConnections, stores, users } from '../db/schema.js';
+import { encryptToken } from '../lib/crypto.js';
+import { useAuditRunStarter } from '../services/job.service.js';
+import { writeDocument } from '../services/store-document.service.js';
 import { runAuditJob } from '../audit-engine/runner.js';
 import { StoreDataError, type StoreDataProvider, type StoreSnapshot } from '../audit-engine/store-data/types.js';
 import type { AuditCheck, SubPillarResult } from '../audit-engine/types.js';
@@ -22,7 +25,7 @@ function snapshotFor(storeId: number): StoreSnapshot {
     collections: [],
     pages: [],
     articles: [],
-    policies: [],
+    policies: [],
 
     policyAccess: { available: true },
     theme: null,
@@ -105,6 +108,32 @@ after(() => {
 });
 
 describe('audit worker (integration, real DB)', () => {
+  it('starts one more analysis when the store was changed while this one was running', async () => {
+    useAuditRunStarter(async () => {}); // queued, not run: running it would read a whole store
+    const { user, store } = await createStoreFixture(`itest-follow-${process.pid}@test.local`);
+    try {
+      await db.insert(shopifyConnections).values({ storeId: store.id, shopDomain: `itest-follow-${process.pid}.myshopify.com`, accessTokenEncrypted: encryptToken('t'), scope: 'read_products' });
+      const job = await insertReturning(jobs, { storeId: store.id, type: 'audit_run' });
+
+      await runAuditJob(job.id, {
+        // The merchant saves a fix while the store is being read: after this analysis began, so it may not have seen it.
+        resolveProvider: async () => ({
+          kind: 'test',
+          buildSnapshot: async () => {
+            await writeDocument(store.id, 'reaudit-wanted', { at: new Date().toISOString() });
+            return snapshotFor(store.id);
+          },
+        }),
+        checks: [passingCheck('title-tags', 90)],
+      });
+
+      const all = await db.select().from(jobs).where(eq(jobs.storeId, store.id));
+      assert.deepEqual(all.map((row) => row.status).sort(), ['queued', 'succeeded']);
+    } finally {
+      await cleanup(user.id);
+    }
+  });
+
   it('persists a complete audit and marks the job succeeded', async () => {
     const { user, store } = await createStoreFixture(`itest-ok-${process.pid}@test.local`);
     try {
@@ -187,7 +216,9 @@ describe('audit worker (integration, real DB)', () => {
 
       const [finished] = await db.select().from(jobs).where(eq(jobs.id, job.id));
       assert.equal(finished.status, 'failed');
-      assert.match(finished.error ?? '', /TOKEN_REVOKED/);
+      // A sentence the merchant can act on, not the error's code (audit-engine/job-error.ts).
+      assert.match(finished.error ?? '', /Reconnect it on the Integrations page/);
+      assert.doesNotMatch(finished.error ?? '', /TOKEN_REVOKED/);
       assert.ok(finished.finishedAt, 'a failed job must never be left stuck in running');
 
       const produced = await db.select().from(audits).where(eq(audits.storeId, store.id));

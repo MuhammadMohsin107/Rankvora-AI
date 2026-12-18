@@ -4,6 +4,7 @@ import { promptQueries } from '../db/schema.js';
 import { env } from '../config/env.js';
 import { CRITICAL_RATE, HEALTHY_RATE, MIN_SAMPLES } from '../audit-engine/checks/ai-discovery/prompt-tracking.js';
 import { ENGINE_IDS, engineOfModel, type EngineId } from '../lib/ai/engines/index.js';
+import { ApiError } from '../middleware/error.js';
 import { describeEngines, getSelectedEngines, type EngineStatus } from './ai-engines.service.js';
 import { MAX_PROMPT_QUERIES } from './ai-discovery.service.js';
 import {
@@ -14,6 +15,8 @@ import {
   type CompetitorStandingRow,
   type RecordedAnswer,
 } from './competitor.service.js';
+import { runPromptSweep, type PromptSweepResult, type SweepPair } from './prompt-tracking.service.js';
+import { withStoreClaim } from './store-document.service.js';
 
 /**
  * ─── Prompt tracking, engine by engine ───────────────────────────────
@@ -169,4 +172,33 @@ export async function getVisibility(storeId: number, days = 90): Promise<Visibil
     healthyRate: HEALTHY_RATE,
     criticalRate: CRITICAL_RATE,
   };
+}
+
+// ─── Asking the tracked questions from the page ──────────────────────
+
+/**
+ * The store's claim on "its questions are being asked of the assistants right now". It is a stored row,
+ * not a variable in this process, because the app runs as several Workers and a double click can land on
+ * two of them. Without it a double click, or a second tab, asked the same questions twice: twice the bill
+ * (every call is paid for) and two answers recorded for one question.
+ *
+ * The time limit is only for a check that died without giving the claim back. A check starts no call
+ * after its time budget and every call is cut off after `aiSearchTimeoutMs`, so this is a little more
+ * than the longest a check can take: one that is still waiting on an assistant never loses its claim.
+ *
+ * Only this page's run takes it. The sweep itself is shared with the analysis and with the older "check
+ * all now" route, and neither of those may be refused because of a click here.
+ */
+const RUN_CLAIM_KEY = 'visibility-run-lock';
+const runClaimTtlMs = () => env.promptSweepBudgetMs + env.aiSearchTimeoutMs + 60_000;
+
+/** Asks exactly these question-and-assistant pairs, for one check per store at a time. */
+export function runVisibilityPairs(storeId: number, pairs: SweepPair[]): Promise<PromptSweepResult> {
+  return withStoreClaim(
+    storeId,
+    RUN_CLAIM_KEY,
+    runClaimTtlMs(),
+    () => new ApiError(409, 'A check is already running for this store. Wait for it to finish.', 'VISIBILITY_RUN_IN_PROGRESS'),
+    () => runPromptSweep(storeId, { pairs, maxCalls: pairs.length }),
+  );
 }

@@ -6,7 +6,7 @@ import { resolveShopifyClient } from '../audit-engine/store-data/index.js';
 import { StoreDataError } from '../audit-engine/store-data/types.js';
 import { ShopifyClient } from '../audit-engine/store-data/shopify-client.js';
 import { titleSearchQuery } from './shopify-media.service.js';
-import { getValidAccessToken } from './shopify-oauth.service.js';
+import { getValidAccessToken, markShopifyTokenRejected, renewRejectedAccessToken } from './shopify-oauth.service.js';
 
 /**
  * ─── What the content studio asks Shopify ────────────────────────────
@@ -77,7 +77,16 @@ export async function createOnlyClient(storeId: number): Promise<ShopifyClient> 
   const connection = await connectionFor(storeId);
   if (!connection) throw new ApiError(409, 'Connect your Shopify store first.', 'SHOPIFY_NOT_CONNECTED');
   const accessToken = await getValidAccessToken(connection);
-  return new ShopifyClient({ shopDomain: connection.shopDomain, accessToken, maxRetries: 0 });
+  return new ShopifyClient({
+    shopDomain: connection.shopDomain,
+    accessToken,
+    maxRetries: 0,
+    // A 401 is the one failure that is still safe to send again: Shopify refused the request before it
+    // ran, so nothing was created. Without this, a token that expired between being read and being used
+    // failed the publish and marked a healthy connection as needing the merchant.
+    renewToken: (rejected) => renewRejectedAccessToken(connection.id, rejected),
+    onRevoked: () => markShopifyTokenRejected(storeId),
+  });
 }
 
 async function read<T>(client: ShopifyClient, query: string, variables: Record<string, unknown> = {}): Promise<T> {

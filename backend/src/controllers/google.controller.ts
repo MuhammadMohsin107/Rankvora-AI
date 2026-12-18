@@ -2,7 +2,7 @@ import type { Request, Response } from 'express';
 import { env, googleConfigured } from '../config/env.js';
 import { optionalStoreId, requireUserId } from '../lib/requestContext.js';
 import { getCurrentStoreId } from '../services/store.service.js';
-import { buildGoogleAuthUrl, disconnectGoogle, handleGoogleCallback } from '../services/google-oauth.service.js';
+import { buildGoogleAuthUrl, disconnectGoogle, finishGoogleConnection, handleGoogleCallback } from '../services/google-oauth.service.js';
 import { verifyGoogleState } from '../lib/jwt.js';
 import { adminAppUrl, findShopForStore } from '../services/shopify-embedded.service.js';
 import {
@@ -27,7 +27,9 @@ import {
  *
  * The callback is the one unauthenticated route, by necessity: Google redirects a browser to it
  * and carries no Rankvora AI session. Its identity comes entirely from the signed `state`, which is
- * why that state is a JWT rather than a random string kept in memory.
+ * why that state is a JWT rather than a random string kept in memory. The state only says who STARTED the
+ * connection, so the callback connects nothing: it parks the grant, and the app confirms it with
+ * postGoogleConnect, signed in.
  */
 
 /** Returns the consent URL rather than redirecting, so the SPA controls the navigation. */
@@ -75,8 +77,11 @@ export async function getGoogleCallback(req: Request, res: Response) {
   const target = new URL(shop ? adminAppUrl(shop, path) : `${env.frontendUrl.replace(/\/+$/, '')}${path}`);
 
   try {
-    await handleGoogleCallback(req.query as Record<string, unknown>);
-    target.searchParams.set('google', 'connected');
+    const { grant } = await handleGoogleCallback(req.query as Record<string, unknown>);
+    // Not "connected": Google approved, and the app confirms it (postGoogleConnect). The secret is in this redirect and
+    // nowhere else, so only the browser that approved can present it.
+    target.searchParams.set('google', 'pending');
+    target.searchParams.set('grant', grant);
   } catch (error) {
     // The code, never the message: Google's text can name the account and the property, and this
     // lands in a URL the merchant's browser history keeps.
@@ -86,6 +91,18 @@ export async function getGoogleCallback(req: Request, res: Response) {
   }
 
   res.redirect(target.toString());
+}
+
+/**
+ * Connects the Google account the merchant just approved. The app calls this, signed in, with the secret the
+ * redirect carried: that pairing — the right session AND the secret from Google's redirect — is what proves the
+ * person who approved is the person whose store it is (see google-oauth.service.ts).
+ */
+export async function postGoogleConnect(req: Request, res: Response) {
+  const userId = requireUserId(req);
+  const storeId = await getCurrentStoreId(userId, optionalStoreId(req));
+  await finishGoogleConnection(userId, storeId, req.body.grant);
+  res.json({ data: await getSearchConsoleStatus(storeId, googleConfigured()) });
 }
 
 export async function getGoogleStatus(req: Request, res: Response) {

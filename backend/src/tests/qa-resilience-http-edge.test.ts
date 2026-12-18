@@ -257,14 +257,14 @@ describe('duplicate submissions and constraint violations', () => {
     assert.ok(keywords.every((reply) => reply.status === 200), keywords.map((reply) => reply.status).join(','));
   });
 
-  it('changing the account e-mail to one that already exists is a 409, in any letter case, and leaves the account unchanged', async () => {
+  it('changing the account e-mail to one that already exists is refused (403), in any letter case, and leaves the account unchanged', async () => {
     const first = await makeTenant('dup-mail-a');
     const second = await makeTenant('dup-mail-b');
     const me = await call('/api/users/me', { token: first.token() });
     const takenEmail: string = me.json.data.email;
     for (const email of [takenEmail, takenEmail.toUpperCase()]) {
       const reply = await call('/api/users/me', { method: 'PUT', token: second.token(), body: { email } });
-      assert.equal(reply.status, 409, `${email} -> ${reply.status} ${reply.text.slice(0, 100)}`);
+      assert.equal(reply.status, 403, `${email} -> ${reply.status} ${reply.text.slice(0, 100)}`);
     }
     const mine = await call('/api/users/me', { token: second.token() });
     assert.notEqual(mine.json.data.email.toLowerCase(), takenEmail.toLowerCase());

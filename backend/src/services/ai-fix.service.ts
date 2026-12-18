@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, ne } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { updateReturning } from '../db/returning.js';
 import { aiFixProposals, auditScores, audits, findings, stores } from '../db/schema.js';
@@ -309,10 +309,19 @@ function extractTargets(rows: EvidenceRow[], rule: FieldRule): PlannerTarget[] {
  * draft Shopify refused — made the insert fail on the unique index, and asking for a new draft
  * after any save reported an outage. Asking again is the merchant's decision to replace the old
  * value, so the row becomes this draft, undecided, exactly like a new one.
+ *
+ * EXCEPT A ROW THAT IS ALREADY SAVED TO THE STORE (`applied`). That row is the only record of what was
+ * written and of the value an undo puts back; turning it into a new draft would erase both while the
+ * saved change stays live in the store, with nothing left in Rankvora AI to undo it. Such a target is
+ * left exactly as it is, and the caller is told, so it can say so instead of dropping it silently.
+ * Undoing the saved change first makes the target open to a new draft again.
+ *
+ * Returns the `type:id` of every target that was left as it was.
  */
-async function storeProposals(rows: Array<typeof aiFixProposals.$inferInsert>): Promise<void> {
+async function storeProposals(rows: Array<typeof aiFixProposals.$inferInsert>): Promise<Set<string>> {
+  const leftAsItWas = new Set<string>();
   for (const row of rows) {
-    await db
+    const written = await db
       .insert(aiFixProposals)
       .values(row)
       .onConflictDoUpdate({
@@ -328,7 +337,34 @@ async function storeProposals(rows: Array<typeof aiFixProposals.$inferInsert>): 
           decidedAt: null,
           decidedBy: null,
         },
-      });
+        setWhere: ne(aiFixProposals.status, 'applied'),
+      })
+      .returning({ id: aiFixProposals.id });
+    if (written.length === 0) leftAsItWas.add(`${row.resourceType}:${row.resourceId}`);
+  }
+  return leftAsItWas;
+}
+
+/** What a target is told when it is already saved to the store: the same words wherever it is asked. */
+export const FIX_ALREADY_SAVED = 'This fix is already saved to your store. Undo it first if you want to save a different value.';
+
+/**
+ * Records freshly planned proposals, and moves every target that was already saved out of `accepted`
+ * and into `skipped` with the reason, so the merchant is told rather than shown a draft that was never made.
+ *
+ * Exported for tests only (tests/fix-save-safety.test.ts drives it against a row saved while the plan was being made).
+ */
+export async function storePlanned(
+  accepted: Array<typeof aiFixProposals.$inferInsert>,
+  skipped: Array<{ resourceType: string; resourceId: string; reason: string }>,
+): Promise<void> {
+  const left = await storeProposals(accepted);
+  if (left.size === 0) return;
+  for (let index = accepted.length - 1; index >= 0; index -= 1) {
+    const row = accepted[index]!;
+    if (!left.has(`${row.resourceType}:${row.resourceId}`)) continue;
+    skipped.push({ resourceType: row.resourceType, resourceId: row.resourceId, reason: FIX_ALREADY_SAVED });
+    accepted.splice(index, 1);
   }
 }
 
@@ -449,7 +485,7 @@ async function planFromTemplate(input: {
     return { findingId, planned: false, proposals: [], skipped, model: null, unavailableReason: 'nothing_to_fix' };
   }
 
-  await storeProposals(accepted);
+  await storePlanned(accepted, skipped);
 
   const stored = await db
     .select()
@@ -775,7 +811,7 @@ export async function planAiFixes(
 
   // Re-planning supersedes the previous value for the same target rather than stacking rows the
   // merchant would have to disambiguate — see storeProposals.
-  await storeProposals(accepted);
+  await storePlanned(accepted, skipped);
 
   const stored = await db
     .select()
@@ -839,34 +875,32 @@ async function decideFixProposalInStore(
 
   const now = new Date();
 
+  // Written only while the row is still waiting for a decision. A save can finish between the read above and these
+  // writes, and a decision made on a stale read would turn a saved fix back into "rejected" or "approved" and take
+  // away the undo that needs it to be "applied".
+  const stillWaiting = and(eq(aiFixProposals.id, proposalId), eq(aiFixProposals.status, 'proposed'));
+  const decided = async (values: Partial<typeof aiFixProposals.$inferInsert>) => {
+    const [row] = await updateReturning(aiFixProposals, values, stillWaiting);
+    if (!row) throw new ApiError(409, 'This proposal has already been decided', 'FIX_PROPOSAL_ALREADY_DECIDED');
+    return row;
+  };
+
   if (decision === 'reject') {
-    const [updated] = await updateReturning(
-      aiFixProposals,
-      { status: 'rejected', decidedAt: now, decidedBy: userId },
-      eq(aiFixProposals.id, proposalId),
-    );
-    return toView(updated!);
+    const updated = await decided({ status: 'rejected', decidedAt: now, decidedBy: userId });
+    return toView(updated);
   }
 
   // ── Re-validate at the moment of approval ──
   const rule = await fieldRuleForFinding(proposal.findingId, proposal.field as FixableField);
   if (!rule) {
-    const [updated] = await updateReturning(
-      aiFixProposals,
-      { status: 'failed', statusDetail: 'This proposal targets a field Rankvora AI no longer allows to be changed.', decidedAt: now, decidedBy: userId },
-      eq(aiFixProposals.id, proposalId),
-    );
-    throw new ApiError(422, toView(updated!).statusDetail ?? 'Invalid proposal', 'FIX_PROPOSAL_INVALID');
+    const updated = await decided({ status: 'failed', statusDetail: 'This proposal targets a field Rankvora AI no longer allows to be changed.', decidedAt: now, decidedBy: userId });
+    throw new ApiError(422, toView(updated).statusDetail ?? 'Invalid proposal', 'FIX_PROPOSAL_INVALID');
   }
 
   const check = validateProposedValue(rule, proposal.proposedValue, proposal.currentValue);
   if (!check.ok) {
-    const [updated] = await updateReturning(
-      aiFixProposals,
-      { status: 'failed', statusDetail: check.detail, decidedAt: now, decidedBy: userId },
-      eq(aiFixProposals.id, proposalId),
-    );
-    throw new ApiError(422, toView(updated!).statusDetail ?? check.detail, 'FIX_PROPOSAL_INVALID');
+    const updated = await decided({ status: 'failed', statusDetail: check.detail, decidedAt: now, decidedBy: userId });
+    throw new ApiError(422, toView(updated).statusDetail ?? check.detail, 'FIX_PROPOSAL_INVALID');
   }
 
   // ── Hand off to the EXISTING fix engine ──
@@ -874,22 +908,18 @@ async function decideFixProposalInStore(
   // behave identically whether a fix came from a person or from a model.
   await updateFindingStatusInStore(resolvedStoreId, proposal.findingId, { status: 'resolved' });
 
-  const [updated] = await updateReturning(
-    aiFixProposals,
-    {
-      status: 'approved',
-      decidedAt: now,
-      decidedBy: userId,
-      // Stated plainly rather than reported as applied: Rankvora AI holds read-only Shopify scopes,
-      // so no value has been written to the store. Claiming otherwise would be a lie the merchant
-      // would discover on the next audit.
-      statusDetail: 'Approved. Rankvora AI currently holds read-only Shopify access, so this value has not been written to your store — the finding has been marked resolved and the approved value is recorded here.',
-    },
-    eq(aiFixProposals.id, proposalId),
-  );
+  const updated = await decided({
+    status: 'approved',
+    decidedAt: now,
+    decidedBy: userId,
+    // Stated plainly rather than reported as applied: Rankvora AI holds read-only Shopify scopes,
+    // so no value has been written to the store. Claiming otherwise would be a lie the merchant
+    // would discover on the next audit.
+    statusDetail: 'Approved. Rankvora AI currently holds read-only Shopify access, so this value has not been written to your store — the finding has been marked resolved and the approved value is recorded here.',
+  });
 
   console.log(`[scorelo-ai] proposal ${proposalId} approved by user ${userId} for finding ${proposal.findingId}`);
-  return toView(updated!);
+  return toView(updated);
 }
 
 export interface BulkDecisionResult {

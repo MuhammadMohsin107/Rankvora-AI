@@ -8,7 +8,8 @@ import { NOTIFICATION_LINKS, createNotification } from './notification.service.j
 import { resolveStoreDataProvider, StoreDataError } from '../audit-engine/store-data/index.js';
 import { applyShopifyFacts, factsFromShop } from './store-profile.service.js';
 import { describeError } from '../lib/logger.js';
-import { markReauthRequired } from './shopify-oauth.service.js';
+import { markShopifyTokenRejected } from './shopify-oauth.service.js';
+import { withStoreClaim } from './store-document.service.js';
 
 /**
  * Connection lifecycle states the UI renders directly. `connecting` and `syncing` are transient
@@ -127,18 +128,44 @@ function describeFailure(error: unknown): string {
 }
 
 /**
+ * The store's claim on "a sync is running". It is a stored row, not a variable in this process: the app
+ * runs as several Workers, and a double click can land on two of them (see withStoreClaim).
+ *
+ * The time limit is only for a sync that died without giving the claim back (a Worker that was cut off),
+ * so it cannot keep the store from syncing for ever. It is longer than a sync takes (the catalogue is read
+ * page by page and the storefront is checked), so a slow sync that is still working does not lose its claim.
+ */
+const SYNC_CLAIM_KEY = 'shopify-sync-lock';
+const SYNC_CLAIM_TTL_MS = 5 * 60_000;
+
+/**
  * Reads the connected shop's real data and records what was actually retrieved.
  *
  * This is a genuine round trip to Shopify, not a status flip: the previous Integrations UI
  * "synced" by PATCHing a status column and stamping the current time, which reported a
  * successful sync for a store nobody had contacted. On failure the error is persisted and
  * re-thrown, so the UI shows "Sync failed" rather than a stale success.
+ *
+ * One sync at a time per store. Two at once (a double click, two tabs, a retry that fired while the
+ * first was still working) would read the same catalogue twice, spend the store's Shopify API budget
+ * twice and race each other writing the summary and the workspace profile. The second one is refused,
+ * and is not recorded as a failed sync: nothing went wrong with the store or its connection.
  */
 export async function syncShopifyStore(userId: number, storeId?: number): Promise<ShopifySyncSummary> {
   const resolvedStoreId = await getCurrentStoreId(userId, storeId);
   const connection = await liveConnection(resolvedStoreId);
   if (!connection) throw new ApiError(400, 'Connect a Shopify store first', 'STORE_NOT_CONNECTED');
 
+  return withStoreClaim(
+    resolvedStoreId,
+    SYNC_CLAIM_KEY,
+    SYNC_CLAIM_TTL_MS,
+    () => new ApiError(409, 'A sync is already running for this store. Wait for it to finish.', 'SHOPIFY_SYNC_IN_PROGRESS'),
+    () => runSync(resolvedStoreId, connection),
+  );
+}
+
+async function runSync(resolvedStoreId: number, connection: NonNullable<Awaited<ReturnType<typeof liveConnection>>>): Promise<ShopifySyncSummary> {
   console.log(`[scorelo-api] shopify: sync started for ${connection.shopDomain} (store ${resolvedStoreId})`);
 
   try {
@@ -218,7 +245,8 @@ export async function syncShopifyStore(userId: number, storeId?: number): Promis
     // Shopify itself refused the token: record it where the Integrations list reads it (as the refresh path
     // does) and answer as every other Shopify route does, so the screen can act on the code.
     if (error instanceof StoreDataError && error.code === 'TOKEN_REVOKED') {
-      await markReauthRequired(connection);
+      // Reads what is stored now and marks only that pair: this run may have renewed it, and one saved meanwhile is not wiped.
+      await markShopifyTokenRejected(resolvedStoreId);
       throw new ApiError(409, message, 'SHOPIFY_RECONNECT_REQUIRED');
     }
 

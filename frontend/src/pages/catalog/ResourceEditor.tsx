@@ -42,14 +42,16 @@ function ResourceEditor({ type, id }: { type: ResourceType; id: string }) {
   const p = type === 'product' ? state.products.find((x) => x.id === id) : undefined;
   // For a connected store the number of pages linking here comes from the newest finished link scan; null while it loads or when no scan can say.
   const [inbound, setInbound] = useState<number | null>(null);
+  // True when the scan stopped counting early, so the number is a floor and not the exact figure.
+  const [inboundIsFloor, setInboundIsFloor] = useState(false);
   const productPath = (() => { try { return p?.onlineStoreUrl ? new URL(p.onlineStoreUrl).pathname : null; } catch { return null; } })();
   useEffect(() => {
-    if (!isLive || !productPath) { setInbound(null); return; }
+    if (!isLive || !productPath) { setInbound(null); setInboundIsFloor(false); return; }
     let current = true;
-    fetchInboundLinks(productPath).then((r) => { if (current) setInbound(r.measured ? r.pages : null); }).catch(() => { if (current) setInbound(null); });
+    fetchInboundLinks(productPath).then((r) => { if (current) { setInbound(r.measured ? r.pages : null); setInboundIsFloor(Boolean(r.measured && r.lowerBound)); } }).catch(() => { if (current) { setInbound(null); setInboundIsFloor(false); } });
     return () => { current = false; };
   }, [isLive, productPath]);
-  const measures = isLive ? { inboundLinks: type === 'product' ? inbound : null } : undefined; const c = type === 'collection' ? state.collections.find((x) => x.id === id) : undefined; const a = type === 'article' ? state.articles.find((x) => x.id === id) : undefined; const g = type === 'page' ? state.pages.find((x) => x.id === id) : undefined;
+  const measures = isLive ? { inboundLinks: type === 'product' ? inbound : null, inboundIsLowerBound: type === 'product' && inboundIsFloor } : undefined; const c = type === 'collection' ? state.collections.find((x) => x.id === id) : undefined; const a = type === 'article' ? state.articles.find((x) => x.id === id) : undefined; const g = type === 'page' ? state.pages.find((x) => x.id === id) : undefined;
   const savedHtml = saved ? state.html[id] ?? textToHtml(saved.text, a?.outline) : '';
   const [draft, setDraft] = useState<PageDraft | null>(saved); const [html, setHtml] = useState(savedHtml); const [editorKey, setEditorKey] = useState(0); const [tab, setTab] = useState<ScoreTab>('content');
   const [date, setDate] = useState(a?.scheduledFor?.slice(0, 10) ?? ''); const [confirm, setConfirm] = useState<'publish' | 'schedule' | null>(null);

@@ -24,6 +24,25 @@ function positiveNumber(name: string, fallback: number, allowZero = false): numb
   return Number.isFinite(value) && (allowZero ? value >= 0 : value > 0) ? value : fallback;
 }
 
+/** The shortest JWT_ACCESS_SECRET a production server starts with: 256 bits, the size of the HMAC-SHA256 key it is. */
+export const MIN_JWT_SECRET_LENGTH = 32;
+
+/**
+ * The secret access tokens are signed with, refused when it is too short to be one in production. A short
+ * secret can be guessed offline from any single token, and whoever has it can sign a token for any user —
+ * `required()` only asked that it be present.
+ *
+ * Only NODE_ENV=production is held to it: local development, the tests and the like use short throwaway
+ * secrets, and nothing there is reachable by anyone else. The refusal names the variable and the minimum and
+ * never the value, or its length: this message goes to a log.
+ */
+export function checkedJwtSecret(value: string, nodeEnv: string | undefined): string {
+  if (nodeEnv === 'production' && value.length < MIN_JWT_SECRET_LENGTH) {
+    throw new Error(`JWT_ACCESS_SECRET is too short for production: it must be at least ${MIN_JWT_SECRET_LENGTH} characters`);
+  }
+  return value;
+}
+
 export const env = {
   nodeEnv: process.env.NODE_ENV ?? 'development',
   port: Number(process.env.PORT ?? 5000),
@@ -47,7 +66,7 @@ export const env = {
    * not an absent NODE_ENV either, which a bare `node` launch or a container that forgot it would be.
    */
   mockAuthEnabled: process.env.NODE_ENV === 'development' && process.env.MOCK_AUTH === 'true',
-  jwtAccessSecret: required('JWT_ACCESS_SECRET'),
+  jwtAccessSecret: checkedJwtSecret(required('JWT_ACCESS_SECRET'), process.env.NODE_ENV),
   // Shopify app credentials — optional at startup (unlike the vars above) so the rest of the
   // API keeps working before a real Shopify Partner app is provisioned. Routes that need them
   // check shopifyConfigured() and fail with a clear 500 instead of crashing the whole server.
@@ -230,6 +249,16 @@ export const env = {
    * crawl the real pages. Never logged, never returned by the API.
    */
   crawlStorefrontPassword: process.env.CRAWL_STOREFRONT_PASSWORD,
+  /**
+   * Which shops the password above may be sent to: their myshopify.com addresses, comma separated
+   * (asadtest321.myshopify.com). The password belongs to one development store; sending it to whatever address
+   * a store reports as its own would hand it to anyone who can set that address. With this left empty the
+   * password is sent only to a storefront on the connected shop's own myshopify.com address.
+   */
+  crawlStorefrontPasswordShops: (process.env.CRAWL_STOREFRONT_PASSWORD_SHOPS ?? '')
+    .split(',')
+    .map((shop) => shop.trim().toLowerCase())
+    .filter(Boolean),
   /** Set to 'false' to stop all storefront crawling without touching anything else. */
   crawlEnabled: process.env.CRAWL_ENABLED !== 'false',
   /**

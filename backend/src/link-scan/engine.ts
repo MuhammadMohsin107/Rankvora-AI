@@ -11,6 +11,7 @@ import {
   extractSitemapLocations,
   isSitemapIndex,
 } from '../audit-engine/storefront/html-parser.js';
+import { storefrontPasswordFor } from '../audit-engine/storefront/crawler.js';
 import { isAllowed, parseRobots, type RobotsRules } from '../audit-engine/storefront/robots.js';
 import { load, probe, type CheckResult, type RequestOptions } from './checker.js';
 import { KeyedGate, pooled } from './pool.js';
@@ -59,6 +60,12 @@ export interface ScanHosts {
   list: string[];
   /** True when the storefront is behind its password and the operator supplied it (CRAWL_STOREFRONT_PASSWORD). */
   gated: boolean;
+  /**
+   * The shop's own myshopify.com host, from its Shopify connection (never from anything a merchant typed). It is the
+   * only host the operator's storefront password is sent to, in discovery and again in every batch. Absent on a scan
+   * that began before this was kept: its batches read `link_scans.shop_domain` instead.
+   */
+  shopHost?: string | null;
 }
 
 export interface Tally {
@@ -312,14 +319,32 @@ function requestOptions(scan: ScanRow, deps: EngineDeps, limits: EngineLimits, i
   };
 }
 
-/** Opens a password-protected storefront with the password the operator supplied. Returns the cookie, or null. */
-async function unlock(origin: string, limits: EngineLimits): Promise<string | null> {
-  const password = env.crawlStorefrontPassword;
-  if (!password) return null;
+/**
+ * Opens a password-protected storefront with the password the operator supplied. Returns the cookie, or null.
+ *
+ * That password is the operator's own, for one development store, so it is posted only to the connected shop's
+ * myshopify.com address (`storefrontPasswordFor`): not to whatever address a store reports as its storefront, and not to
+ * the shop's own domain. A storefront it is not sent to is reported as password protected, which is what it is.
+ */
+async function unlock(origin: string, shopHost: string | null | undefined, limits: EngineLimits): Promise<string | null> {
+  let target: URL;
+  try {
+    target = new URL(origin);
+  } catch {
+    return null;
+  }
+  // Never over plain http: the password would travel in the clear.
+  if (target.protocol !== 'https:') return null;
+  const password = storefrontPasswordFor(target.host, shopHost);
+  if (!password) {
+    // The operator did set one, so say it was not sent here — which is the usual reason it seems not to work.
+    if (env.crawlStorefrontPassword) log('scan.password_withheld', { host: target.host });
+    return null;
+  }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), limits.internalTimeoutMs);
   try {
-    const response = await fetch(`${origin}/password`, {
+    const response = await fetch(`${target.origin}/password`, {
       method: 'POST',
       redirect: 'manual',
       signal: controller.signal,
@@ -333,6 +358,17 @@ async function unlock(origin: string, limits: EngineLimits): Promise<string | nu
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * The gate again, for one batch (the cookie is not kept between batches). The password goes to the shop's own
+ * myshopify.com address — the one that opened the gate in discovery — even when the storefront has since turned out
+ * to live on the shop's own domain: that domain is never sent it. The cookie it returns is then used on every host the
+ * scan treats as the store, exactly as it was in discovery.
+ */
+async function unlockForBatch(scan: ScanRow, limits: EngineLimits): Promise<string | null> {
+  const shopHost = ((scan.hosts as ScanHosts | null)?.shopHost ?? scan.shopDomain)?.toLowerCase();
+  return shopHost ? unlock(`https://${shopHost}`, shopHost, limits) : null;
 }
 
 // ─── Starting ────────────────────────────────────────────────────────
@@ -363,6 +399,7 @@ async function discover(scan: ScanRow, deps: EngineDeps, limits: EngineLimits): 
   let gated = false;
   let cookie: string | null = null;
   let lastProblem = 'it did not answer';
+  let behindPassword = false;
 
   for (const candidate of entry.candidates) {
     const host = new URL(candidate).host.toLowerCase();
@@ -375,7 +412,7 @@ async function discover(scan: ScanRow, deps: EngineDeps, limits: EngineLimits): 
     };
     let result = await load(`${candidate}/`, 'html', options);
     if (result.reason === 'password_protected') {
-      cookie = await unlock(candidate, limits);
+      cookie = await unlock(candidate, entry.shopHost, limits);
       if (cookie) {
         gated = true;
         result = await load(`${candidate}/`, 'html', { ...options, cookie, cookieHosts: [host, new URL(result.finalUrl ?? candidate).host.toLowerCase()] });
@@ -386,13 +423,19 @@ async function discover(scan: ScanRow, deps: EngineDeps, limits: EngineLimits): 
       break;
     }
     if (result.reason === 'password_protected') {
-      await failScan(
-        scan.id,
-        'Your storefront is password protected, so Rankvora AI cannot load any of your pages. Remove the password under Online Store → Preferences in Shopify, then scan again.',
-      );
-      return;
+      // Not the end yet: the password is only ever tried on the shop's own address, and that may be the NEXT candidate.
+      behindPassword = true;
+      continue;
     }
     lastProblem = result.detail ?? lastProblem;
+  }
+
+  if (!origin && behindPassword) {
+    await failScan(
+      scan.id,
+      'Your storefront is password protected, so Rankvora AI cannot load any of your pages. Remove the password under Online Store → Preferences in Shopify, then scan again.',
+    );
+    return;
   }
 
   if (!origin) {
@@ -404,6 +447,7 @@ async function discover(scan: ScanRow, deps: EngineDeps, limits: EngineLimits): 
   const hosts: ScanHosts = {
     list: hostsOf(originHost, entry.shopHost, ...entry.candidates.map((candidate) => new URL(candidate).host)),
     gated,
+    shopHost: entry.shopHost?.toLowerCase() ?? null,
   };
 
   // robots.txt decides which pages may be LOADED to read their links. Shopify's default one fences off the cart,
@@ -528,7 +572,7 @@ async function crawlBatch(scan: ScanRow, rows: UrlRow[], deps: EngineDeps, limit
   const hosts = scan.hosts as ScanHosts;
   const rules = scan.robots as { rules: RobotsRules['rules']; crawlDelaySeconds: number | null; sitemaps: string[] } | null;
   const robots: RobotsRules = { rules: rules?.rules ?? [], crawlDelaySeconds: rules?.crawlDelaySeconds ?? null, sitemaps: rules?.sitemaps ?? [], fetched: Boolean(rules) };
-  const cookie = hosts.gated ? await unlock(scan.origin!, limits) : null;
+  const cookie = hosts.gated ? await unlockForBatch(scan, limits) : null;
   const options = requestOptions(scan, deps, limits, true, cookie);
 
   const crawled = await pooled(rows, limits.internalConcurrency, (row) => crawlOne(row, scan, robots, hosts, options));
@@ -625,7 +669,7 @@ function interleaveByHost(rows: UrlRow[]): UrlRow[] {
 
 async function checkBatch(scan: ScanRow, rows: UrlRow[], deps: EngineDeps, limits: EngineLimits): Promise<void> {
   const hosts = scan.hosts as ScanHosts;
-  const cookie = hosts.gated ? await unlock(scan.origin!, limits) : null;
+  const cookie = hosts.gated ? await unlockForBatch(scan, limits) : null;
   const internalOptions = requestOptions(scan, deps, limits, true, cookie);
   const externalOptions = requestOptions(scan, deps, limits, false, null);
 

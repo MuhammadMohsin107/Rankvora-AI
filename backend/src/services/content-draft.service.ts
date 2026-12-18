@@ -1,8 +1,9 @@
 import { randomBytes } from 'node:crypto';
 import { db } from '../db/client.js';
 import { pageSettings } from '../db/schema.js';
+import { describeError } from '../lib/logger.js';
 import { ApiError } from '../middleware/error.js';
-import { deleteDocument, readDocument, SYSTEM_SLUG_PREFIX, writeDocument } from './store-document.service.js';
+import { deleteDocument, readDocument, SYSTEM_SLUG_PREFIX, updateDocument } from './store-document.service.js';
 
 /**
  * ─── Content drafts ──────────────────────────────────────────────────
@@ -97,10 +98,17 @@ export const publishClaimKey = (id: string) => `content-publish:${id}`;
 /** How long a publish may hold its claim. A Shopify request times out long before this. */
 export const PUBLISH_CLAIM_MS = 3 * 60 * 1000;
 
+type Index = { items?: DraftSummary[] };
+
+const linesOf = (index: Index | null): DraftSummary[] => (Array.isArray(index?.items) ? index.items : []);
+
 async function readIndex(storeId: number): Promise<DraftSummary[]> {
-  const index = await readDocument<{ items?: DraftSummary[] }>(storeId, INDEX_KEY);
-  return Array.isArray(index?.items) ? index.items : [];
+  return linesOf(await readDocument<Index>(storeId, INDEX_KEY));
 }
+
+const notFound = () => new ApiError(404, 'This draft no longer exists.', 'DRAFT_NOT_FOUND');
+const changedElsewhere = () => new ApiError(409, 'This draft was changed somewhere else since you opened it. Reload to see the latest version.', 'DRAFT_CHANGED');
+const limitReached = () => new ApiError(409, `You have ${MAX_DRAFTS} drafts, the most a store can keep. Delete one to make room.`, 'DRAFT_LIMIT');
 
 const summaryOf = (draft: ContentDraft): DraftSummary => ({
   id: draft.id,
@@ -124,25 +132,102 @@ export async function listDrafts(storeId: number): Promise<DraftSummary[]> {
 
 export async function getDraft(storeId: number, id: string): Promise<ContentDraft> {
   const draft = await readDocument<ContentDraft>(storeId, draftKey(id));
-  if (!draft) throw new ApiError(404, 'This draft no longer exists.', 'DRAFT_NOT_FOUND');
+  if (!draft) throw notFound();
   return draft;
 }
 
-/** Writes the draft and its line in the index, with a new version time. */
-export async function saveDraft(storeId: number, draft: ContentDraft): Promise<ContentDraft> {
-  const saved = { ...draft, updatedAt: stamp(draft.updatedAt) };
-  await writeDocument(storeId, draftKey(saved.id), saved);
-  const others = (await readIndex(storeId)).filter((entry) => entry.id !== saved.id);
-  await writeDocument(storeId, INDEX_KEY, { items: [summaryOf(saved), ...others] });
+// ─── Writing a draft ─────────────────────────────────────────────────
+//
+// A draft is two documents: its own, and its line in the index. They cannot be written as one (D1 has no
+// transaction across requests), so each is changed through updateDocument, which writes only if what is
+// stored is still what was read. Two requests at the same moment therefore cannot undo each other:
+//
+//   - the version check is made on the draft's own document, in the same step as the write;
+//   - the index is changed one line at a time, on the index as stored when the line is written, so lines
+//     that other requests added or removed stay, and the limit is counted on that same index.
+//
+// The draft's own document is written first and the index second. A failure between the two leaves a
+// draft that is not listed, or listed with an old title: it does no harm and the next save puts it right.
+// The other way round it would leave a listed draft that opens to "no longer exists".
+
+/**
+ * Puts a draft's line in the index, or brings it up to date. `adding` is for a draft that is new: only
+ * then is the limit applied, and it is applied to the index as it is now, so two creations at the same
+ * moment cannot both take the last place.
+ */
+function listDraft(storeId: number, summary: DraftSummary, adding: boolean): Promise<void> {
+  return updateDocument<Index, void>(storeId, INDEX_KEY, (stored) => {
+    const lines = linesOf(stored);
+    const current = lines.find((line) => line.id === summary.id);
+    // Saves of one draft can get here in either order. The line that is already newer stays.
+    if (current && current.updatedAt >= summary.updatedAt) return { write: null, result: undefined };
+    if (!current && adding && lines.length >= MAX_DRAFTS) throw limitReached();
+    return { write: { items: [summary, ...lines.filter((line) => line.id !== summary.id)] }, result: undefined };
+  });
+}
+
+/** Takes a draft's line out of the index. True when it was there. */
+function unlistDraft(storeId: number, id: string): Promise<boolean> {
+  return updateDocument<Index, boolean>(storeId, INDEX_KEY, (stored) => {
+    const lines = linesOf(stored);
+    const rest = lines.filter((line) => line.id !== id);
+    return rest.length === lines.length ? { write: null, result: false } : { write: { items: rest }, result: true };
+  });
+}
+
+/**
+ * Writes a draft's own document, then its line in the index. `decide` gets the document as it is stored
+ * at the moment of writing (null when there is none) and returns what to store, or throws to refuse. It
+ * may be called again if the document changed in between, so it must have no side effects.
+ */
+async function persist(
+  storeId: number,
+  id: string,
+  decide: (stored: ContentDraft | null) => ContentDraft,
+  adding = false,
+): Promise<ContentDraft> {
+  const saved = await updateDocument<ContentDraft, ContentDraft>(storeId, draftKey(id), (stored) => {
+    const next = decide(stored);
+    return { write: next, result: next };
+  });
+  try {
+    await listDraft(storeId, summaryOf(saved), adding);
+  } catch (error) {
+    // A new draft that cannot be listed helps nobody: its id has not been handed out. Take it away again.
+    if (adding) {
+      await deleteDocument(storeId, draftKey(id)).catch((cleanup: unknown) => {
+        console.warn(`[scorelo-studio] could not remove a draft that was never listed (store ${storeId}): ${describeError(cleanup)}`);
+      });
+    }
+    throw error;
+  }
   return saved;
 }
 
+/**
+ * The draft as a replacement for the stored one, but only if the stored one is still the version the
+ * caller read (`draft.updatedAt`). If it has moved on, writing would erase what was saved in between.
+ */
+const over = (draft: ContentDraft) => (stored: ContentDraft | null): ContentDraft => {
+  if (stored && stored.updatedAt !== draft.updatedAt) throw changedElsewhere();
+  return { ...draft, updatedAt: stamp(draft.updatedAt) };
+};
+
+/**
+ * Writes the draft and its line in the index, with a new version time. The publisher calls this with the
+ * draft it has just read or saved; if the stored draft has changed since, it is refused (DRAFT_CHANGED)
+ * rather than written over, so an edit made in between is never lost.
+ */
+export async function saveDraft(storeId: number, draft: ContentDraft): Promise<ContentDraft> {
+  return persist(storeId, draft.id, over(draft));
+}
+
 export async function createDraft(storeId: number, type: DraftType, fields: DraftFields): Promise<ContentDraft> {
-  if ((await readIndex(storeId)).length >= MAX_DRAFTS) {
-    throw new ApiError(409, `You have ${MAX_DRAFTS} drafts, the most a store can keep. Delete one to make room.`, 'DRAFT_LIMIT');
-  }
+  // Refused before anything is written when the list is already full, which is when this error nearly
+  // always happens. The check that counts is the one made when the line is added (listDraft).
+  if ((await readIndex(storeId)).length >= MAX_DRAFTS) throw limitReached();
   const now = new Date().toISOString();
-  return saveDraft(storeId, {
+  const draft: ContentDraft = {
     id: randomBytes(8).toString('hex'),
     type,
     pageKind: type === 'page' ? 'other' : null,
@@ -162,7 +247,8 @@ export async function createDraft(storeId: number, type: DraftType, fields: Draf
     lastError: null,
     createdAt: now,
     updatedAt: now,
-  });
+  };
+  return persist(storeId, draft.id, over(draft), true);
 }
 
 /** True while a publish of this draft is under way. */
@@ -203,27 +289,34 @@ async function assertNotPublishing(storeId: number, id: string): Promise<void> {
 /** `version` is the `updatedAt` the editor started from, so one tab cannot overwrite another's work. */
 export async function updateDraft(storeId: number, id: string, fields: DraftFields, version: string): Promise<ContentDraft> {
   await assertNotPublishing(storeId, id);
-  const draft = await getDraft(storeId, id);
-  if (draft.status !== 'draft') {
-    throw new ApiError(
-      409,
-      draft.status === 'published'
-        ? 'This draft is already published and cannot be changed. Duplicate it to write a new version.'
-        : 'Shopify has not confirmed whether this was published. Check that before editing.',
-      'DRAFT_LOCKED',
-    );
-  }
-  if (draft.updatedAt !== version) {
-    throw new ApiError(409, 'This draft was changed somewhere else since you opened it. Reload to see the latest version.', 'DRAFT_CHANGED');
-  }
-  return saveDraft(storeId, { ...draft, ...fields, lastError: null });
+  // Every check is made on the draft as stored at the moment it is written, so of two edits made from
+  // the same version only one gets in: the other finds a newer version and is refused. A draft that the
+  // publisher marked as sent in between is refused as locked.
+  return persist(storeId, id, (draft) => {
+    if (!draft) throw notFound();
+    if (draft.status !== 'draft') {
+      throw new ApiError(
+        409,
+        draft.status === 'published'
+          ? 'This draft is already published and cannot be changed. Duplicate it to write a new version.'
+          : 'Shopify has not confirmed whether this was published. Check that before editing.',
+        'DRAFT_LOCKED',
+      );
+    }
+    if (draft.updatedAt !== version) throw changedElsewhere();
+    return { ...draft, ...fields, lastError: null, updatedAt: stamp(draft.updatedAt) };
+  });
 }
 
 /** Removes the draft from Rankvora AI. Whatever was published stays on the store. */
 export async function deleteDraft(storeId: number, id: string): Promise<void> {
   await assertNotPublishing(storeId, id);
-  await getDraft(storeId, id);
+  const stored = await readDocument<ContentDraft>(storeId, draftKey(id));
+  // Out of the list first. If the next step then fails, what is left is a draft nobody sees, which does
+  // no harm and goes when it is deleted again. The other way round it would stay listed, open to "no
+  // longer exists", and count towards the limit. A line whose document is already gone (left by an older
+  // version of this code) can be deleted too, so it does not stay for ever.
+  const wasListed = await unlistDraft(storeId, id);
+  if (!stored && !wasListed) throw notFound();
   await deleteDocument(storeId, draftKey(id));
-  const others = (await readIndex(storeId)).filter((entry) => entry.id !== id);
-  await writeDocument(storeId, INDEX_KEY, { items: others });
 }

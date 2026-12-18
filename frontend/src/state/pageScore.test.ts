@@ -11,7 +11,7 @@ const product = (over: Partial<Product> = {}): Product => ({
   seoTitle: '', seoDescription: '', imageAlt: '', imageCount: 1, status: 'active', locale: 'en', updatedAt: '', category: '', attributes: {}, inventory: 1, metafields: {}, ...over,
 });
 
-function score(p: Product, measured?: { inboundLinks: number | null }) {
+function score(p: Product, measured?: { inboundLinks: number | null; inboundIsLowerBound?: boolean }) {
   const state = createEmptyLiveState(null);
   state.products = [p];
   const draft = savedDraft(state, 'product', p.id)!;
@@ -35,6 +35,11 @@ describe('internal links to a product page', () => {
     expect(check(a, 'links')).toMatchObject({ status: 'good', detail: '3 other pages on your store link here.' });
     expect(check(b, 'links').status).toBe('good');
     expect(check(score(product(), { inboundLinks: 1 }), 'links').status).toBe('ok');
+  });
+
+  it('says "at least" when the scan stopped counting early, so a floor is not shown as the exact figure', () => {
+    const floor = score(product(), { inboundLinks: 2000, inboundIsLowerBound: true });
+    expect(check(floor, 'links')).toMatchObject({ status: 'good', detail: 'At least 2000 other pages on your store link here.' });
   });
 });
 

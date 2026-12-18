@@ -38,7 +38,11 @@ export function savedDraft(state: DemoState, type: ResourceType, id: string): Pa
  * What the server measured about a page, passed in so the score never makes it up. `inboundLinks` is how many other pages link
  * here, null when no link scan could say. Left out (the demo), the demo's own figure is used.
  */
-export interface PageMeasures { inboundLinks: number | null }
+export interface PageMeasures {
+  inboundLinks: number | null;
+  /** True when counting stopped early, so `inboundLinks` is "at least this many" and not the exact figure. */
+  inboundIsLowerBound?: boolean;
+}
 
 export function scorePage(state: DemoState, type: ResourceType, id: string, d: PageDraft, measured?: PageMeasures): PageScore {
   const kw = d.keyword.trim(); const checks: ScoreCheck[] = [];
@@ -58,7 +62,7 @@ export function scorePage(state: DemoState, type: ResourceType, id: string, d: P
   add('seo', 'alt', 'Image alt text', !hasImage ? 'ok' : !d.imageAlt ? 'bad' : kw && has(d.imageAlt, kw.split(' ').slice(-1)[0]) ? 'good' : 'ok', !hasImage ? `This ${what} has no image.` : !d.imageAlt ? 'The main image has no alt text.' : 'The main image has alt text.');
   const links = measured ? measured.inboundLinks : p ? p.collectionIds.length + (p.price % 3) : (id.length * 7) % 4;
   if (links === null) add('seo', 'links', 'Internal links to this page', 'unknown', 'Not counted yet. Run a link scan under SEO › Internal links to count the pages that link here.');
-  else add('seo', 'links', 'Internal links to this page', links >= 2 ? 'good' : links === 1 ? 'ok' : 'bad', `${links} other page${links === 1 ? '' : 's'} on your store link here.`);
+  else add('seo', 'links', 'Internal links to this page', links >= 2 ? 'good' : links === 1 ? 'ok' : 'bad', `${measured?.inboundIsLowerBound ? 'At least ' : ''}${links} other page${links === 1 ? '' : 's'} on your store link here.`);
   const schemaId = type === 'product' ? 'product' : type === 'collection' ? 'collection' : type === 'article' ? 'article' : id === 'pg-faq' ? 'faq' : 'breadcrumb';
   const sf = areaConfig('schema').features.find((f) => f.id === schemaId); const schemaOn = sf ? featureState(state, 'schema', sf).on : false;
   add('seo', 'schema', 'Structured data', schemaOn ? 'good' : type === 'product' ? 'ok' : 'bad', schemaOn ? `Rankvora adds ${sf?.title} schema to this ${what}.` : type === 'product' ? 'Only your theme’s Product markup is present. Switch on Product schema in SEO › Schema.' : `No ${sf?.title ?? ''} schema. Switch it on in SEO › Schema.`);

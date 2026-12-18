@@ -22,6 +22,7 @@ import type { ShopifyClient } from '../audit-engine/store-data/shopify-client.js
 import { fetchTheme, type FetchedTheme } from '../audit-engine/store-data/shopify.queries.js';
 import { db } from '../db/client.js';
 import { shopifyConnections, stores } from '../db/schema.js';
+import { readBounded } from '../lib/bounded-body.js';
 import { throwShopifyError } from '../lib/shopify-errors.js';
 import { mayRequest } from '../link-scan/network-guard.js';
 import { ApiError } from '../middleware/error.js';
@@ -35,21 +36,8 @@ const MAX_SCRIPT_BYTES = 3 * 1024 * 1024;
 
 /** The body, read as it arrives, or null once it is longer than `limit` (so a missing or false content-length cannot make this buffer it all). */
 async function readUpTo(response: Response, limit: number): Promise<Buffer | null> {
-  const reader = response.body?.getReader();
-  if (!reader) return Buffer.alloc(0);
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > limit) {
-      await reader.cancel().catch(() => {});
-      return null;
-    }
-    chunks.push(value);
-  }
-  return Buffer.concat(chunks);
+  const { bytes, truncated } = await readBounded(response, limit);
+  return truncated ? null : bytes;
 }
 const MAX_LAYOUT_SCRIPTS = 8;
 const HEAVIEST_FILES = 20;

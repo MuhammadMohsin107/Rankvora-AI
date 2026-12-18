@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 export const updateUserSchema = z.object({
   fullName: z.string().trim().min(1).max(120).optional(),
+  // Accepted only as the address the account already has (services/user.service.ts): it is Shopify's, not editable.
   email: z.string().trim().email().max(254).optional(),
   jobTitle: z.string().trim().max(120).nullable().optional(),
   notifyAnalysisComplete: z.boolean().optional(),

@@ -126,7 +126,12 @@ describe('starting a check', () => {
 
   it('says when there is no sitemap to read, and names a part of it that could not be read', async () => {
     const storeId = await fixture();
+    // The one file the index lists cannot be read, so the pages it should hold are missing: that is not an empty sitemap.
     world.sitemaps = { 'sitemap_products_1.xml': null };
+    await assert.rejects(coverage.startIndexCheck(storeId, ORIGIN), refusedWith('SITEMAP_UNREADABLE'));
+
+    // A file that was read and lists no pages is empty.
+    world.sitemaps = { 'sitemap_products_1.xml': [] };
     await assert.rejects(coverage.startIndexCheck(storeId, ORIGIN), refusedWith('SITEMAP_EMPTY'));
 
     world.sitemaps = { 'sitemap_products_1.xml': pages(2), 'sitemap_blogs_1.xml': null };

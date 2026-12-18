@@ -169,13 +169,20 @@ describe('JSON lookup (json_extract instead of JSON_UNQUOTE(JSON_EXTRACT()))', (
 });
 
 describe('text compared ignoring case, as MySQL did', () => {
-  it('an email another account holds is refused whatever its case', async () => {
+  it('an email other than the account’s own is refused whatever its case, and the account’s own is accepted in any case', async () => {
     await owner('taken@example.com');
-    const { user } = await owner();
-    await assert.rejects(
-      updateUserById(user.id, { email: 'Taken@Example.com' }),
-      (error: unknown) => error instanceof ApiError && error.code === 'EMAIL_IN_USE',
-    );
+    const { user } = await owner('mine@example.com');
+    // The address is Shopify's and not editable (user.service.ts): another account's, in any case, and a free one are refused alike.
+    for (const email of ['Taken@Example.com', 'taken@example.com', 'brand-new@example.com']) {
+      await assert.rejects(
+        updateUserById(user.id, { email }),
+        (error: unknown) => error instanceof ApiError && error.statusCode === 403 && error.code === 'EMAIL_MANAGED_BY_SHOPIFY',
+        email,
+      );
+    }
+    // Its own, written in another case, is the same inbox: accepted, and the stored address is left as it is.
+    const saved = await updateUserById(user.id, { email: 'MINE@Example.com' });
+    assert.equal(saved.email, 'mine@example.com');
   });
 
   it('the same tracked question in different case is refused, a new one is saved', async () => {

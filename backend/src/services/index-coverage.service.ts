@@ -18,11 +18,19 @@
  * Per-store documents (store-document.service.ts): one summary, and the pages split into groups so no
  * single row grows too large for D1. No new table.
  *
+ * ONE LISTING IS SAVED WHOLE OR NOT AT ALL. The summary and its groups are separate documents, written one
+ * at a time, so a failure part-way would leave them disagreeing. Each listing of the sitemap therefore gets
+ * a generation: its groups are stored under names that carry it, and the summary that names it is written
+ * LAST. Until that write the screen still reads the earlier listing, untouched; if anything fails first,
+ * the groups written so far are removed. A reader never stitches together what disagrees (see readGroups).
+ *
  * Every figure is read back from what Google answered. A page not yet inspected is "not checked", one
  * Google did not answer for is "no answer", and neither is ever counted as not indexed.
  */
+import { randomUUID } from 'node:crypto';
 import { clearGoogleRefusal, getGoogleConnection, getValidGoogleAccessToken } from './google-oauth.service.js';
-import { claimDocument, deleteDocument, readDocument, readDocuments, writeDocument } from './store-document.service.js';
+import { fetchPublic } from './storefront-publishing.js';
+import { deleteDocument, readDocument, readDocuments, withStoreClaim, writeDocument } from './store-document.service.js';
 import {
   coveredByProperty,
   inspectOne,
@@ -30,9 +38,11 @@ import {
   requireInspectableConnection,
   spreadOrder,
   type InspectedUrl,
+  type SitemapRead,
 } from './url-inspection.service.js';
 import { chunkForD1 } from '../db/limits.js';
 import { csvFile } from '../lib/csv.js';
+import { describeError } from '../lib/logger.js';
 import { ApiError } from '../middleware/error.js';
 
 export const DAILY_LIMIT = 2000;
@@ -50,8 +60,14 @@ const MINUTE_MS = 60 * 1000;
 const LOCK_MS = 3 * 60 * 1000;
 
 const SUMMARY_KEY = 'index-coverage';
-const pagesKey = (index: number) => `index-coverage:pages:${index}`;
 const LOCK_KEY = 'index-coverage:lock';
+/**
+ * Where one group of pages is kept. The name carries the generation of the listing it belongs to, so a new
+ * listing never writes over the groups the saved summary still points at. A check saved before listings had
+ * a generation has none, and its groups keep their old names until the next listing replaces them.
+ */
+const pagesKey = (generation: string | undefined, index: number) =>
+  generation ? `index-coverage:pages:${generation}:${index}` : `index-coverage:pages:${index}`;
 
 export type PageStatus = 'pending' | 'indexed' | 'not-indexed' | 'unanswered';
 export type RunKind = 'all' | 'not-indexed' | 'unanswered' | 'selected';
@@ -132,11 +148,19 @@ interface Summary {
   sitemapUrlCount: number;
   outsideProperty: number;
   notes: string[];
+  /** The listing this summary describes. Its groups are stored under it, and each says so. Absent in checks saved before this existed. */
+  generation?: string;
   groups: GroupCounts[];
   run: Run | null;
   history: RunRecord[];
   /** [time, inspections asked], for the last 24 hours. */
   usage: Array<[number, number]>;
+}
+
+/** One group of pages as it is stored: the listing it was written for, and its pages. */
+interface StoredGroup {
+  generation?: string;
+  pages: StoredPage[];
 }
 
 export interface CoverageView {
@@ -176,12 +200,40 @@ export interface BatchOutcome {
 
 const readSummary = (storeId: number) => readDocument<Summary>(storeId, SUMMARY_KEY);
 
-async function readGroups(storeId: number, count: number): Promise<StoredPage[][]> {
-  const documents = await readDocuments<{ pages: StoredPage[] }>(storeId, Array.from({ length: count }, (_, index) => pagesKey(index)));
-  return documents.map((document) => document?.pages ?? []);
+/** The pages of a stored group, or null when it is missing or was written for another listing than the summary's. */
+const pagesOf = (summary: Summary, group: StoredGroup | null): StoredPage[] | null =>
+  group && group.generation === summary.generation && Array.isArray(group.pages) ? group.pages : null;
+
+/**
+ * Every group of the saved check, or null when they cannot be trusted as ONE listing: a group is missing, or
+ * belongs to another listing than the summary. A group that is simply left out would read as "no pages", and
+ * the screen would show what remains as if it were the whole check. Callers treat null as "no usable check".
+ */
+async function readGroups(storeId: number, summary: Summary): Promise<StoredPage[][] | null> {
+  const stored = await readDocuments<StoredGroup>(storeId, summary.groups.map((_, index) => pagesKey(summary.generation, index)));
+  const groups = stored.map((group) => pagesOf(summary, group));
+  return groups.every((pages): pages is StoredPage[] => pages !== null) ? groups : null;
 }
 
-const writeGroup = (storeId: number, index: number, pages: StoredPage[]) => writeDocument(storeId, pagesKey(index), { pages });
+const writeGroup = (storeId: number, generation: string | undefined, index: number, pages: StoredPage[]) =>
+  writeDocument(storeId, pagesKey(generation, index), generation ? { generation, pages } : { pages });
+
+/**
+ * Removes the groups of one listing. It runs when a listing failed part-way, or after another has replaced
+ * it, so it cannot be allowed to fail the request: a group that is left behind is only unused storage, and
+ * nothing reads it.
+ */
+async function forgetGroups(storeId: number, generation: string | undefined, count: number): Promise<void> {
+  for (let index = 0; index < count; index += 1) {
+    try {
+      await deleteDocument(storeId, pagesKey(generation, index));
+    } catch (error) {
+      console.warn(`[scorelo-index-coverage] store ${storeId}: a group of saved pages could not be removed — ${describeError(error)}`);
+    }
+  }
+}
+
+const incompleteCheck = () => new ApiError(409, 'The saved check is incomplete. Check the sitemap again.', 'CHECK_INCOMPLETE');
 
 function countGroup(pages: StoredPage[]): GroupCounts {
   const counts: GroupCounts = { total: pages.length, due: 0, indexed: 0, notIndexed: 0, unanswered: 0, pending: 0 };
@@ -199,15 +251,41 @@ const total = (groups: GroupCounts[], key: keyof GroupCounts) => groups.reduce((
 
 const usedSince = (usage: Summary['usage'], since: number) => usage.reduce((sum, [at, count]) => (at > since ? sum + count : sum), 0);
 
-async function withCheckLock<T>(storeId: number, task: () => Promise<T>): Promise<T> {
-  if (!(await claimDocument(storeId, LOCK_KEY, LOCK_MS))) {
-    throw new ApiError(409, 'This check is already running, perhaps in another window. Try again in a moment.', 'CHECK_BUSY');
-  }
-  try {
-    return await task();
-  } finally {
-    await deleteDocument(storeId, LOCK_KEY);
-  }
+/**
+ * One check at a time per store. Gives back only this request's own lock: one that ran longer than LOCK_MS has
+ * already lost it to the next request (see withStoreClaim).
+ */
+function withCheckLock<T>(storeId: number, task: () => Promise<T>): Promise<T> {
+  return withStoreClaim(
+    storeId,
+    LOCK_KEY,
+    LOCK_MS,
+    () => new ApiError(409, 'This check is already running, perhaps in another window. Try again in a moment.', 'CHECK_BUSY'),
+    task,
+  );
+}
+
+/**
+ * Why a sitemap that gave no pages was not actually read, or null when it was read and lists nothing.
+ *
+ * readSitemap returns the same empty list for a store that did not answer and for a sitemap with nothing in it,
+ * and the merchant must be told which: "nothing to inspect" sends them to fix a sitemap that may be fine, while a
+ * store that did not answer is only worth trying again. So when nothing came back, the sitemap is asked for once
+ * more and the answer read: no answer, or an error status, means it was not read; any page that answers, whatever
+ * it holds (a password page included), means it was read and is empty. 404 and 410 are the exception among the error
+ * statuses: they say the store has no sitemap there, which is an answer, not a failure to get one, and trying again
+ * would not change it. A sitemap index whose files could not be read counts as unread too, because the pages it should
+ * list are missing.
+ *
+ * The reason is a short phrase for the log. It holds no address and no query string.
+ */
+async function whySitemapUnread(origin: string, read: SitemapRead): Promise<string | null> {
+  if (read.failedSitemaps > 0) return `${read.failedSitemaps} of the sitemaps listed in /sitemap.xml could not be read`;
+  // Only the status matters, so only the start of the page is taken.
+  const answer = await fetchPublic(new URL('/sitemap.xml', origin).toString(), { accept: 'application/xml,text/xml', maxBytes: 1024 });
+  if (answer.error) return answer.error;
+  if (answer.status === 404 || answer.status === 410) return null;
+  return answer.status >= 200 && answer.status < 300 ? null : `the store answered HTTP ${answer.status}`;
 }
 
 // ─── Reading ─────────────────────────────────────────────────────────
@@ -270,7 +348,13 @@ export async function getIndexCoverage(storeId: number, query: CoverageQuery = {
   };
   if (!summary) return view;
 
-  const pages = (await readGroups(storeId, summary.groups.length)).flat();
+  const groups = await readGroups(storeId, summary);
+  if (!groups) {
+    // Not shown: what is left of a half-written check is not a result. Checking the sitemap again replaces it.
+    console.warn(`[scorelo-index-coverage] store ${storeId}: the saved check is missing a group of pages or has one from another listing, so none of it is shown`);
+    return view;
+  }
+  const pages = groups.flat();
   const reasons = new Map<string, { reason: string; status: PageStatus; count: number }>();
   for (const page of pages) {
     const reason = reasonOf(page);
@@ -319,6 +403,11 @@ export async function startIndexCheck(storeId: number, origin: string): Promise<
   return withCheckLock(storeId, async () => {
     const sitemap = await readSitemap(origin);
     if (sitemap.urls.length === 0) {
+      const unread = await whySitemapUnread(origin, sitemap);
+      if (unread) {
+        console.warn(`[scorelo-index-coverage] store ${storeId}: the sitemap could not be read (${unread})`);
+        throw new ApiError(502, 'We could not read your sitemap right now. Try again in a moment.', 'SITEMAP_UNREADABLE');
+      }
       throw new ApiError(
         422,
         'No URLs could be read from this store’s sitemap, so there is nothing to inspect. Check that the storefront is public and /sitemap.xml returns XML.',
@@ -338,13 +427,13 @@ export async function startIndexCheck(storeId: number, origin: string): Promise<
     const sameProperty = previous?.siteUrl === connection.siteUrl;
     const known = new Map<string, StoredPage>();
     if (previous && sameProperty) {
-      for (const page of (await readGroups(storeId, previous.groups.length)).flat()) known.set(page.url, page);
+      // A saved check that cannot be read whole keeps no answers: its pages are asked about again, and its
+      // history and usage (which live in the summary) are kept.
+      for (const page of (await readGroups(storeId, previous))?.flat() ?? []) known.set(page.url, page);
     }
 
     const queued = spreadOrder(covered).map((url): StoredPage => ({ ...(known.get(url) ?? { url, status: 'pending' }), due: true }));
     const groups = chunkForD1(queued, PAGES_PER_DOCUMENT);
-    for (const [index, pages] of groups.entries()) await writeGroup(storeId, index, pages);
-    for (let index = groups.length; index < (previous?.groups.length ?? 0); index += 1) await deleteDocument(storeId, pagesKey(index));
 
     const notes: string[] = [];
     if (sitemap.failedSitemaps > 0) {
@@ -352,18 +441,32 @@ export async function startIndexCheck(storeId: number, origin: string): Promise<
     }
     if (sitemap.truncated) notes.push('The sitemap is larger than this check reads, so not every page is included.');
 
+    const generation = randomUUID();
     const now = new Date().toISOString();
-    await writeDocument(storeId, SUMMARY_KEY, {
+    const summary: Summary = {
       siteUrl: connection.siteUrl,
       listedAt: now,
       sitemapUrlCount: sitemap.urls.length,
       outsideProperty: sitemap.urls.length - covered.length,
       notes,
+      generation,
       groups: groups.map(countGroup),
       run: { kind: 'all', startedAt: now, total: queued.length, done: 0, failed: 0 },
       history: sameProperty ? previous!.history : [],
       usage: sameProperty ? previous!.usage : [],
-    } satisfies Summary);
+    };
+
+    // The groups go under this listing's own names, and the summary that names them goes in LAST: that one write
+    // is the moment the screen switches from the earlier listing to this one. A failure before it leaves the
+    // earlier check exactly as it was, and what was written for this listing is taken away again.
+    try {
+      for (const [index, pages] of groups.entries()) await writeGroup(storeId, generation, index, pages);
+      await writeDocument(storeId, SUMMARY_KEY, summary);
+    } catch (error) {
+      await forgetGroups(storeId, generation, groups.length);
+      throw error;
+    }
+    if (previous) await forgetGroups(storeId, previous.generation, previous.groups.length);
     return { pages: queued.length };
   });
 }
@@ -382,7 +485,8 @@ export async function recheckPages(storeId: number, scope: Exclude<RunKind, 'all
       ? wanted.has(page.url)
       : scope === 'not-indexed' ? page.status === 'not-indexed' : page.status === 'unanswered' || page.error !== undefined);
 
-    const groups = await readGroups(storeId, summary.groups.length);
+    const groups = await readGroups(storeId, summary);
+    if (!groups) throw incompleteCheck();
     let queued = 0;
     for (const [index, pages] of groups.entries()) {
       let changed = false;
@@ -392,7 +496,7 @@ export async function recheckPages(storeId: number, scope: Exclude<RunKind, 'all
         changed ||= !page.due;
         page.due = true;
       }
-      if (changed) await writeGroup(storeId, index, pages);
+      if (changed) await writeGroup(storeId, summary.generation, index, pages);
     }
     if (queued === 0) throw new ApiError(422, 'There are no pages like that to check.', 'NOTHING_TO_CHECK');
 
@@ -462,7 +566,8 @@ export async function runIndexBatch(storeId: number): Promise<BatchOutcome> {
     }
 
     // Only the group being worked on is read, however large the sitemap is.
-    const pages = (await readDocument<{ pages: StoredPage[] }>(storeId, pagesKey(group)))?.pages ?? [];
+    const pages = pagesOf(summary, await readDocument<StoredGroup>(storeId, pagesKey(summary.generation, group)));
+    if (!pages) throw incompleteCheck();
     const size = Math.min(BATCH_SIZE, DAILY_LIMIT - usedToday, MINUTE_LIMIT - usedThisMinute);
     const targets = pages.filter((page) => page.due).slice(0, size);
 
@@ -519,7 +624,9 @@ export async function runIndexBatch(storeId: number): Promise<BatchOutcome> {
       summary.run = null;
     }
 
-    await writeGroup(storeId, group, pages);
+    // The group first and the summary after it: if the second write fails, the answers are already saved and only
+    // the counts are behind, which the next batch puts right by counting this group again.
+    await writeGroup(storeId, summary.generation, group, pages);
     await writeDocument(storeId, SUMMARY_KEY, summary);
 
     // Google answered, so a refusal recorded earlier no longer describes this connection.
@@ -548,7 +655,9 @@ const STATUS_WORDS: Record<PageStatus, string> = {
 export async function exportIndexCoverageCsv(storeId: number, query: CoverageQuery): Promise<{ csv: string; filename: string }> {
   const summary = await readSummary(storeId);
   if (!summary) throw new ApiError(404, 'There is nothing to export yet. Check the sitemap first.', 'NO_CHECK');
-  const pages = matching((await readGroups(storeId, summary.groups.length)).flat(), query).map(toPage);
+  const groups = await readGroups(storeId, summary);
+  if (!groups) throw incompleteCheck();
+  const pages = matching(groups.flat(), query).map(toPage);
   const csv = csvFile(
     ['URL', 'Status', 'Google’s reason', 'Checked', 'Last crawled by Google', 'Google’s canonical', 'Your canonical', 'Robots.txt', 'Indexing', 'Page fetch', 'Change', 'Error'],
     pages.map((page) => [

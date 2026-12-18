@@ -19,6 +19,19 @@ export type FetchLike = (
 export interface ShopifyClientOptions {
   shopDomain: string;
   accessToken: string;
+  /**
+   * Called when Shopify answers 401 to the token in use, with that token. It returns the token to send
+   * instead, or throws the StoreDataError that says why none can be had. Given, a request that outlives
+   * its one-hour token goes on with a renewed one instead of failing a connection that is fine. Not
+   * given, a 401 is final, as it always was (a client made from a token just issued has nothing to renew).
+   */
+  renewToken?: (rejected: string) => Promise<string>;
+  /**
+   * Called when a token Shopify rejected could not be made to work (the renewed one was rejected too, or
+   * there was no way to renew), so the connection can be marked as needing the merchant. Failures in it
+   * are ignored: the request is already failing with the right error.
+   */
+  onRevoked?: () => Promise<void>;
   fetchImpl?: FetchLike;
   /** Overridable so tests don't actually sleep through backoff. */
   sleepImpl?: (ms: number) => Promise<void>;
@@ -81,7 +94,10 @@ function parseRetryAfterSeconds(header: string | null): number {
 
 export class ShopifyClient {
   private readonly shopDomain: string;
-  private readonly accessToken: string;
+  /** Not readonly: a 401 on an expired token swaps in a renewed one, and every later request uses it. */
+  private accessToken: string;
+  private readonly renewToken: ShopifyClientOptions['renewToken'];
+  private readonly onRevoked: ShopifyClientOptions['onRevoked'];
   private readonly fetchImpl: FetchLike;
   private readonly sleepImpl: (ms: number) => Promise<void>;
   private readonly maxRetries: number;
@@ -92,6 +108,8 @@ export class ShopifyClient {
   constructor(options: ShopifyClientOptions) {
     this.shopDomain = options.shopDomain;
     this.accessToken = options.accessToken;
+    this.renewToken = options.renewToken;
+    this.onRevoked = options.onRevoked;
     this.fetchImpl = options.fetchImpl ?? ((url, init) => fetch(url, init));
     this.sleepImpl = options.sleepImpl ?? defaultSleep;
     this.maxRetries = options.maxRetries ?? 3;
@@ -119,10 +137,15 @@ export class ShopifyClient {
    * Retries cover the genuinely transient conditions only — network failure, HTTP 429, HTTP 5xx,
    * and a THROTTLED GraphQL error. A revoked token or a rejected query is permanent and is
    * surfaced immediately rather than retried three times first.
+   *
+   * A 401 is the one answer that is retried differently: once per call, with a renewed token, when the
+   * client was given a way to get one (`renewToken`). That is safe even for a write, because a 401
+   * means Shopify refused the request before running it.
    */
   async graphql<T>(query: string, variables: Record<string, unknown> = {}): Promise<T> {
     return this.enqueue(async () => {
       let attempt = 0;
+      let renewed = false;
 
       for (;;) {
         let response: Response;
@@ -148,6 +171,19 @@ export class ShopifyClient {
         }
 
         if (response.status === 401) {
+          if (this.renewToken && !renewed) {
+            renewed = true;
+            const rejected = this.accessToken;
+            const next = await this.renewToken(rejected);
+            if (next !== rejected) {
+              this.accessToken = next;
+              continue;
+            }
+          }
+          // The token was refused and nothing better could be had (a renewed token refused as well, or
+          // no way to renew one). The connection is flagged for the merchant; a failure to do so must
+          // not replace the answer this request is about to give.
+          await this.onRevoked?.().catch(() => undefined);
           throw new StoreDataError('TOKEN_REVOKED', 'Shopify access token is invalid or was revoked — the merchant must reconnect the store', false);
         }
         if (response.status === 403) {

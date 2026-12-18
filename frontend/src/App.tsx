@@ -15,6 +15,7 @@ import { AUDIT_STORE_PATH, allowedBeforeFirstAudit, hasFirstAudit, needsFirstAud
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Notice } from './components/viz';
 import { PageSkeleton, skeletonVariant } from './components/Skeleton';
+import { useGoogleReturn } from './data/googleReturn';
 
 /** Before the app's frame exists: the skeleton of the page being opened, with the frame's own spacing. */
 function StartingSkeleton({ label }: { label: string }) {
@@ -60,6 +61,8 @@ function AppRoutes() {
   usePolarisTableBorders();
   const { state, syncStatus, isLive, loadProblem, refreshLive } = useStore();
   const location = useLocation();
+  // Google sends the merchant back here once they have approved; the connection is made from this signed-in session.
+  useGoogleReturn(isLive, refreshLive);
   if (isLive && syncStatus === 'loading' && !state.store.name) {
     return <PageSkeleton variant={skeletonVariant(location.pathname)} label="Loading store data" />;
   }

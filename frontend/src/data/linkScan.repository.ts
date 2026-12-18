@@ -111,6 +111,8 @@ export interface InboundLinks {
   reason: 'no_scan' | 'partial_scan' | null;
   pages: number | null;
   scannedAt: string | null;
+  /** Present, and true, only when so many pages mention the address that counting stopped early: `pages` is then "at least this many". */
+  lowerBound?: boolean;
 }
 
 export function fetchInboundLinks(path: string): Promise<InboundLinks> {

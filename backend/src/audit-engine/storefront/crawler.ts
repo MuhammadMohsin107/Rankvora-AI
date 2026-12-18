@@ -1,4 +1,5 @@
 import { env } from '../../config/env.js';
+import { readBounded, readBoundedText } from '../../lib/bounded-body.js';
 import {
   MAX_HTML_BYTES,
   extractCanonicals,
@@ -81,6 +82,35 @@ export interface CrawlOptions {
   indexNowKey?: string | null;
   /** Ask the storefront root for a response as each named AI/search crawler. Off by default. */
   probeBots?: boolean;
+  /**
+   * The connected shop's own `<handle>.myshopify.com` address. It is the only host the operator's storefront password
+   * (CRAWL_STOREFRONT_PASSWORD) is ever sent to, so a crawl that is not told which shop it is for never sends it.
+   * It must come from the shop's Shopify connection — never from the store's address as the merchant typed it, nor
+   * from the address Shopify reports for the storefront, because those can be changed to point anywhere.
+   */
+  shopDomain?: string | null;
+}
+
+/** A real Shopify store address: a handle, then `.myshopify.com`, and nothing else. */
+const SHOP_ADDRESS = /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/;
+
+/**
+ * The operator's storefront password (CRAWL_STOREFRONT_PASSWORD) when it may be sent to `host`, otherwise null.
+ *
+ * It is the password of ONE development store, and posting it to `/password` on whatever address a store reports as
+ * its own would hand it to anyone who can make a store report a server they control. So it goes only to the connected
+ * shop's own myshopify.com address — `host` must be exactly `shopDomain` (not its custom domain, not an address that
+ * merely contains it, not the same name on another port) — and, when CRAWL_STOREFRONT_PASSWORD_SHOPS lists shops, only
+ * if `shopDomain` is one of them. A shop that gets null here is shown as password protected, which is what it is.
+ */
+export function storefrontPasswordFor(host: string, shopDomain: string | null | undefined): string | null {
+  const password = env.crawlStorefrontPassword;
+  if (!password) return null;
+  const shop = shopDomain?.trim().toLowerCase();
+  if (!shop || !SHOP_ADDRESS.test(shop)) return null;
+  if (host.trim().toLowerCase() !== shop) return null;
+  if (env.crawlStorefrontPasswordShops.length > 0 && !env.crawlStorefrontPasswordShops.includes(shop)) return null;
+  return password;
 }
 
 function classifyError(error: unknown): { reason: CrawlFailureReason; detail: string } {
@@ -127,6 +157,9 @@ export class StorefrontCrawler {
   private cookie: string | null = null;
   /** The status the password form answered when it said "not now", so that is not reported as a wrong password. */
   private unlockRefusedWith: number | null = null;
+  /** True when the operator set a storefront password but it was not sent here, because this is not the connected
+   * shop's own myshopify.com address. Said in the crawl's warnings, so a gated shop is not left to look unprotected. */
+  private passwordWithheld = false;
 
   constructor(origin: string, options: CrawlOptions = {}) {
     const url = new URL(origin);
@@ -217,12 +250,15 @@ export class StorefrontCrawler {
         const contentType = response.headers.get('content-type');
         const declared = Number(response.headers.get('content-length') ?? 0);
         if (declared > MAX_HTML_BYTES) {
+          await response.body?.cancel().catch(() => {});
           return { ok: false, reason: 'too_large', status: response.status, detail: `${declared} bytes exceeds the parse ceiling`, finalUrl: current };
         }
 
-        const body = await response.text();
-        if (body.length > MAX_HTML_BYTES) {
-          return { ok: false, reason: 'too_large', status: response.status, detail: `${body.length} bytes exceeds the parse ceiling`, finalUrl: current };
+        // Content-Length is only a claim, and a response sent in chunks has none, so the body is read only as far as
+        // the ceiling: a page that keeps going is cut off there instead of being held in memory in full before it is measured.
+        const { text: body, truncated } = await readBoundedText(response, MAX_HTML_BYTES);
+        if (truncated) {
+          return { ok: false, reason: 'too_large', status: response.status, detail: `more than ${MAX_HTML_BYTES} bytes, over the parse ceiling`, finalUrl: current };
         }
 
         return { ok: true, status: response.status, finalUrl: current, chain, body, contentType, ms: Date.now() - started };
@@ -240,11 +276,16 @@ export class StorefrontCrawler {
    *
    * Shopify's gate accepts a form POST and answers with a `storefront_digest` cookie. This is the
    * documented way a merchant lets a tool see their pre-launch store; it is only ever attempted
-   * with a password the operator supplied for their own shop. Returns true when the gate opened.
+   * with a password the operator supplied for their own shop, and only at that shop's own
+   * myshopify.com address (see `storefrontPasswordFor`). Returns true when the gate opened.
    */
   private async unlock(): Promise<boolean> {
-    const password = env.crawlStorefrontPassword;
-    if (!password) return false;
+    // Never over plain http: the password would travel in the clear.
+    const password = new URL(this.origin).protocol === 'https:' ? storefrontPasswordFor(new URL(this.origin).host, this.options.shopDomain) : null;
+    if (!password) {
+      this.passwordWithheld = Boolean(env.crawlStorefrontPassword);
+      return false;
+    }
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), env.crawlTimeoutMs);
@@ -414,12 +455,14 @@ export class StorefrontCrawler {
         // unlocked session would report an open door that no crawler can actually walk through.
         headers: { 'User-Agent': userAgent, Accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.8' },
       }, this.retries);
-      const body = await response.text();
+      // Only the size is wanted, so the read stops at the parse ceiling: a storefront that streams on without end
+      // must not keep a probe (one per crawler) downloading. `bytes` is what was read, so it never exceeds the ceiling.
+      const { bytes } = await readBounded(response, MAX_HTML_BYTES);
       return {
         bot,
         userAgent,
         status: response.status,
-        bytes: Buffer.byteLength(body, 'utf8'),
+        bytes: bytes.length,
         passwordGated: isPasswordGate(response.url || `${this.origin}/`, response.status),
         reason: isTemporaryRefusal(response.status) ? 'temporarily_refused' : null,
       };
@@ -579,7 +622,13 @@ export class StorefrontCrawler {
           passwordGated: true,
           unavailableReason: 'password_gated',
           ...gatedResources,
-          warnings: [...warnings, 'The storefront is password protected, so no rendered page could be read. Remove the password under Online Store → Preferences, or set CRAWL_STOREFRONT_PASSWORD.'],
+          warnings: [
+            ...warnings,
+            this.passwordWithheld
+              // Saying it was held back, and why, keeps the operator from hunting for a password that is "not working".
+              ? 'The storefront is password protected, so no rendered page could be read. Remove the password under Online Store → Preferences. A storefront password is set on this server, but it is sent only to the connected shop’s own myshopify.com address (and, when CRAWL_STOREFRONT_PASSWORD_SHOPS is set, only to the shops listed there), so it was not sent to this storefront.'
+              : 'The storefront is password protected, so no rendered page could be read. Remove the password under Online Store → Preferences, or set CRAWL_STOREFRONT_PASSWORD.',
+          ],
         };
       }
       warnings.push('The storefront is password protected; Rankvora AI authenticated with the configured storefront password.');

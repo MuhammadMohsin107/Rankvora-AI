@@ -15,6 +15,7 @@ import { useToast } from '../../host/Toast';
 import { fmtRelative, fmtNum, fmtMoney } from '../../fixtures/util';
 import type { Connection } from '../../state/types';
 import { describeGoogleOutcome } from '../../data/google.repository';
+import { isPendingReturn } from '../../data/googleReturn';
 import { loadConnectableProperties, type ConnectableProperty } from '../../data/connectionProperties';
 import { describeFailure } from '../../state/backendSync';
 
@@ -368,7 +369,8 @@ export function Integrations() {
   const [params, setParams] = useSearchParams(); const [outcome, setOutcome] = useState<ReturnType<typeof describeGoogleOutcome>>(null);
   // Google sends the merchant back here with the result in the address. Read it once, then take it out of the address.
   useEffect(() => {
-    if (!params.has('google')) return;
+    // Left alone while the redirect is still waiting to be finished: the app reads the secret from this same address.
+    if (!params.has('google') || isPendingReturn(params.toString())) return;
     if (isLive) setOutcome(describeGoogleOutcome(params.get('google'), params.get('reason')));
     const next = new URLSearchParams(params); next.delete('google'); next.delete('reason'); setParams(next, { replace: true });
   }, [params, setParams, isLive]);

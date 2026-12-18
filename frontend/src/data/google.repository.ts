@@ -57,9 +57,9 @@ export const fetchGoogleStatus = () => api.get<SearchConsoleStatus>('/google/sta
  * Starts the connect flow.
  *
  * The URL is built server-side because it carries a signed `state` that identifies the user and
- * store — Google's callback has no session of its own, so that state is the only thing that says
- * whose connection is returning. Navigating away is deliberate: nothing is connected until Google
- * redirects back and the server has exchanged the code.
+ * store — Google's callback has no session of its own, so that state says who STARTED the flow.
+ * Navigating away is deliberate: nothing is connected until Google redirects back, the server has
+ * exchanged the code, and this app confirms it (finishGoogleConnect).
  */
 export async function startGoogleConnect(returnTo?: 'onboarding'): Promise<void> {
   // `returnTo` is signed into the state server-side, so Google sends the merchant back to guided
@@ -69,6 +69,13 @@ export async function startGoogleConnect(returnTo?: 'onboarding'): Promise<void>
   // in the top-level window; the callback then returns the merchant to the app inside their admin.
   openOutsideAdmin(url);
 }
+
+/**
+ * Confirms the connection Google just approved. The redirect back to the app carries a secret that exists nowhere
+ * else; presenting it here, signed in, is what proves the person who approved at Google is the merchant whose
+ * store this is. Someone who was only sent a consent link by another merchant has neither half.
+ */
+export const finishGoogleConnect = (grant: string) => api.post<SearchConsoleStatus>('/google/connect', { grant });
 
 /** The properties the connected account can read, for the merchant to choose between. */
 export const fetchGoogleSites = () => api.get<SearchConsoleSite[]>('/google/sites');
@@ -108,6 +115,7 @@ export function describeGoogleOutcome(
         // The one failure the merchant must act on outside Rankvora AI, so it says exactly where to go.
         return 'Google did not return a renewable connection. Remove Rankvora AI at myaccount.google.com/permissions, then connect again.';
       case 'GOOGLE_STATE_INVALID':
+      case 'GOOGLE_GRANT_INVALID':
         return 'That link expired. Connect again.';
       case 'GOOGLE_NOT_CONFIGURED':
         return 'Search Console is not configured on this server.';

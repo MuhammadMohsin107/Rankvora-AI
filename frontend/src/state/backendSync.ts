@@ -1589,7 +1589,12 @@ export function backendActionFor(action: Action, nextState: () => DemoState): Ba
       return {
         pending: 'Asking Google about your pages…',
         run: async () => {
-          await startIndexCheck().catch(() => null); // a check already in progress is carried on, not an error
+          // A check already in progress is carried on, not an error. Every other refusal is the answer the merchant needs
+          // (the sitemap could not be read, the property does not cover the store): swallowing it left the next step to fail with a vaguer message.
+          await startIndexCheck().catch((error: unknown) => {
+            if (error instanceof ApiError && error.code === 'CHECK_BUSY') return null;
+            throw error;
+          });
           const outcome = await runIndexBatch();
           if (outcome.stopped === 'google-limit') throw new Error('Google has paused index checks for now. Try again later.');
           if (outcome.stopped === 'daily-limit') throw new Error('The daily limit of index checks has been reached. Try again tomorrow.');

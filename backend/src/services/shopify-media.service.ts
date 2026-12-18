@@ -278,7 +278,15 @@ interface StagedUploadResponse {
 
 /** Shopify refused or could not take the file. The message is Shopify's or the storage's own. */
 export class MediaUploadError extends Error {
-  constructor(message: string, readonly stage: 'stage' | 'upload' | 'attach') {
+  constructor(
+    message: string,
+    readonly stage: 'stage' | 'upload' | 'attach',
+    /**
+     * True when the image may have been added anyway: Shopify's answer was lost, and looking at the product
+     * did not settle it. The caller must not treat the file as unused.
+     */
+    readonly unconfirmed = false,
+  ) {
     super(message);
     this.name = 'MediaUploadError';
   }
@@ -422,6 +430,27 @@ export async function readMediaStatus(client: ShopifyClient, mediaId: string): P
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /**
+ * True when Shopify may have carried the request out although no answer came back: the connection broke,
+ * it timed out, it answered with a server error, or it answered with something that was not a GraphQL
+ * response. The other failures (a refused token, a missing permission, a rate limit, a rejected value)
+ * are answers Shopify gave INSTEAD of running the request.
+ */
+function answerMayHaveBeenLost(error: unknown): boolean {
+  if (!(error instanceof StoreDataError)) return false;
+  return (error.code === 'API_UNAVAILABLE' && error.retryable) || error.code === 'MALFORMED_RESPONSE';
+}
+
+/** The media on the product that was not there before, or undefined when there is none (or it cannot be read). */
+async function findNewMedia(client: ShopifyClient, productId: string, existing: Set<string>): Promise<{ id: string } | undefined> {
+  try {
+    const data = await client.graphql<MediaIdsResponse>(PRODUCT_MEDIA_IDS_QUERY, { id: productGid(productId) });
+    return (data.product?.media?.nodes ?? []).find((node) => !existing.has(node.id));
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * Adds the staged file to the product as a new image, then waits — briefly — for Shopify to finish
  * processing it.
  *
@@ -429,11 +458,17 @@ const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(r
  * not by position, so it holds wherever Shopify places it. Waiting stops at READY, FAILED or
  * `waitMs`, whichever is first; anything still processing is returned as PROCESSING for the panel
  * to keep checking.
+ *
+ * THE ADD IS NEVER SENT TWICE. It is the one request here that is not safe to repeat: if Shopify carried
+ * it out and only the answer was lost, sending it again puts a second copy of the image on the product.
+ * So it goes through `writeClient` (a client that does not repeat requests; the caller's own client when
+ * none is given), and when the answer is lost the product is read to see whether the image arrived. If
+ * that does not settle it, the error says so (`unconfirmed`) instead of claiming the image was not added.
  */
 export async function attachImage(
   client: ShopifyClient,
   input: { productId: string; resourceUrl: string; alt: string },
-  options: { waitMs?: number; pollMs?: number; sleep?: (ms: number) => Promise<void> } = {},
+  options: { waitMs?: number; pollMs?: number; sleep?: (ms: number) => Promise<void>; writeClient?: ShopifyClient } = {},
 ): Promise<MediaOutcome> {
   const sleep = options.sleep ?? defaultSleep;
   const waitMs = options.waitMs ?? 20_000;
@@ -443,21 +478,41 @@ export async function attachImage(
   if (!before.product) throw new MediaUploadError('This product no longer exists in your store.', 'attach');
   const existing = new Set((before.product.media?.nodes ?? []).map((node) => node.id));
 
-  const data = await client.graphql<AttachResponse>(ATTACH_MEDIA_MUTATION, {
-    product: { id: productGid(input.productId) },
-    media: [{ originalSource: input.resourceUrl, mediaContentType: 'IMAGE', alt: input.alt }],
-  });
-  const errors = userErrorText(data.productUpdate?.userErrors);
-  if (errors) throw new MediaUploadError(`Shopify did not add the image: ${errors}`, 'attach');
+  let added: { id: string } | undefined;
+  let lost: unknown = null;
+  try {
+    const data = await (options.writeClient ?? client).graphql<AttachResponse>(ATTACH_MEDIA_MUTATION, {
+      product: { id: productGid(input.productId) },
+      media: [{ originalSource: input.resourceUrl, mediaContentType: 'IMAGE', alt: input.alt }],
+    });
+    const errors = userErrorText(data.productUpdate?.userErrors);
+    if (errors) throw new MediaUploadError(`Shopify did not add the image: ${errors}`, 'attach');
+    added = (data.productUpdate?.product?.media?.nodes ?? []).find((node) => !existing.has(node.id));
+  } catch (error) {
+    if (!answerMayHaveBeenLost(error)) throw error;
+    lost = error;
+  }
 
-  const added = (data.productUpdate?.product?.media?.nodes ?? []).find((node) => !existing.has(node.id));
-  if (!added) throw new MediaUploadError('Shopify accepted the request but did not list a new image on the product.', 'attach');
+  // Either the answer was lost, or Shopify accepted the request without naming the new image. In both
+  // cases the product itself says whether the image is there; the request is not sent again.
+  if (!added) added = await findNewMedia(client, input.productId, existing);
+  if (!added) {
+    const why = lost instanceof Error ? ` (${lost.message})` : '';
+    throw new MediaUploadError(
+      `Shopify did not confirm that the image was added${why}. Check the product in Shopify before adding it again.`,
+      'attach',
+      true,
+    );
+  }
   const mediaId = numericId(added.id);
 
+  // From here the image IS on the product. A failure to look at it again is reported as "still being
+  // processed", which the panel keeps checking, and not as a failure: that would have the merchant add it again.
+  const stillProcessing = (): MediaOutcome => ({ mediaId, status: 'PROCESSING', url: null, width: null, height: null, alt: null, errors: [] });
   const deadline = Date.now() + waitMs;
   for (;;) {
-    const outcome = await readMediaStatus(client, mediaId);
-    if (!outcome) throw new MediaUploadError('Shopify did not return the new image.', 'attach');
+    const outcome = await readMediaStatus(client, mediaId).catch(() => null);
+    if (!outcome) return stillProcessing();
     if (outcome.status === 'READY' || outcome.status === 'FAILED' || Date.now() + pollMs > deadline) return outcome;
     await sleep(pollMs);
   }

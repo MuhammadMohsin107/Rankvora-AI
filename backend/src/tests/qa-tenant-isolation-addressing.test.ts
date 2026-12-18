@@ -87,7 +87,8 @@ describe('identity in the body, headers or cookies is ignored', () => {
   it('a user id in a profile update is refused; the caller\'s own row only is ever updated', async () => {
     for (const body of [{ jobTitle: 'x', id: a.userId }, { jobTitle: 'x', userId: a.userId }, { jobTitle: 'x', email: a.email }]) {
       const reply = await call('/api/users/me', { method: 'PUT', token: b.token(), body });
-      assert.ok(reply.status === 400 || reply.status === 409, `${JSON.stringify(body)} -> ${reply.status}`);
+      // An id is not a field (400); another account's address is Shopify's to hold and not B's to take (403). Nothing is written either way.
+      assert.ok(reply.status === 400 || reply.status === 403, `${JSON.stringify(body)} -> ${reply.status}`);
     }
     const [aUser] = await db.select().from(t.users).where(eq(t.users.id, a.userId));
     assert.equal(aUser!.jobTitle, 'QA');

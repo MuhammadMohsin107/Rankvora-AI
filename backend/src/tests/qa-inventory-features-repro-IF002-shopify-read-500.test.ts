@@ -8,7 +8,7 @@
 // stack), and a revoked token is not told to reconnect.
 
 import assert from 'node:assert/strict';
-import { after, before, describe, it } from 'node:test';
+import { after, before, beforeEach, describe, it } from 'node:test';
 import type { Server } from 'node:http';
 import jwt from 'jsonwebtoken';
 
@@ -16,6 +16,7 @@ await import('./helpers/database.js');
 const { db } = await import('../db/client.js');
 const { insertReturning } = await import('../db/returning.js');
 const { shopifyConnections, stores, users } = await import('../db/schema.js');
+const { eq } = await import('drizzle-orm');
 const { env } = await import('../config/env.js');
 const { encryptToken } = await import('../lib/crypto.js');
 
@@ -25,6 +26,7 @@ globalThis.fetch = (async () => new Response('{}', { status: shopifyStatus })) a
 after(() => { globalThis.fetch = realFetch; });
 
 let server: Server;
+let connectionId = 0;
 let base = '';
 let headers: Record<string, string> = {};
 
@@ -32,7 +34,8 @@ before(async () => {
   const user = await insertReturning(users, { fullName: 'QA', email: `if002-${process.pid}@example.com` });
   const store = await insertReturning(stores, { ownerId: user.id, workspaceName: 'W', name: 'S', url: 'https://s.example', platform: 'Shopify', industry: 'x', country: 'PK', timezone: 'UTC', currency: 'PKR' });
   const domain = `if002-${process.pid}.myshopify.com`;
-  await db.insert(shopifyConnections).values({ storeId: store.id, shopDomain: domain, accessTokenEncrypted: encryptToken('t'), scope: 'read_products' });
+  const [connection] = await db.insert(shopifyConnections).values({ storeId: store.id, shopDomain: domain, accessTokenEncrypted: encryptToken('t'), scope: 'read_products' }).returning({ id: shopifyConnections.id });
+  connectionId = connection!.id;
   const now = Math.floor(Date.now() / 1000);
   headers = {
     'Content-Type': 'application/json',
@@ -51,6 +54,11 @@ const ROUTES: Array<[string, string]> = [
 ];
 
 describe('IF-002 Shopify failures on read routes', () => {
+  // A refused token is now recorded on the connection (so the merchant is told). That must not carry from one case to the next.
+  beforeEach(async () => {
+    await db.update(shopifyConnections).set({ accessTokenEncrypted: encryptToken('t'), accessTokenExpiresAt: null, refreshTokenEncrypted: null, refreshTokenExpiresAt: null }).where(eq(shopifyConnections.id, connectionId));
+  });
+
   for (const [method, path] of ROUTES) {
     it(`${method} ${path} answers 502 when Shopify is down, not 500`, async () => {
       shopifyStatus = 400; // not retried, so the test is quick: Shopify answered an error

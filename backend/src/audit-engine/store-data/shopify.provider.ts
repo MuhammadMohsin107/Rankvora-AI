@@ -540,9 +540,12 @@ export class ShopifyStoreDataProvider implements StoreDataProvider {
     // The key is what lets the crawl request `/<key>.txt` at all. With none on file the crawler
     // fetches nothing and the IndexNow check reports "not configured" — which is the truth, and
     // is not the same statement as "the key file is missing".
+    // shopDomain is the shop's own address from its Shopify connection: the only host the operator's storefront
+    // password may be sent to (crawler.ts, storefrontPasswordFor).
     return new StorefrontCrawler(resources.primaryUrl, {
       indexNowKey: this.aiDiscovery?.indexNowKey ?? null,
       probeBots: env.crawlProbeBots,
+      shopDomain: this.shopDomain,
     }).crawl(targets, resources.onPage);
   }
 

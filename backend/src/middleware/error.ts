@@ -1,5 +1,4 @@
 import type { NextFunction, Request, Response } from 'express';
-import { isDev } from '../config/env.js';
 import { describeError, describeErrorWithStack } from '../lib/logger.js';
 import { requestPath } from './requestLog.js';
 import { RequestValidationError } from './validateRequest.js';
@@ -37,6 +36,16 @@ function clientErrorBody(status: number, err: unknown): { error: string; code: s
   if (status === 413) return { error: 'Request body too large', code: 'PAYLOAD_TOO_LARGE' };
   if ((err as { type?: unknown }).type === 'entity.parse.failed') return { error: 'Invalid JSON', code: 'BAD_REQUEST' };
   return { error: 'Bad request', code: 'BAD_REQUEST' };
+}
+
+/**
+ * Whether a 500 may carry the error's own text. Only when NODE_ENV is exactly "development" — the standard
+ * MOCK_AUTH holds itself to (config/env.ts) — and not "anything but production": staging and preview are
+ * reachable by strangers, and so is a server that forgot to set NODE_ENV, which env.nodeEnv reads as
+ * "development". The text of an internal error is a table name, a host, a path.
+ */
+function showsErrorDetail(): boolean {
+  return process.env.NODE_ENV === 'development';
 }
 
 /** 4xx means the caller asked for something we legitimately refused; 5xx means we broke. */
@@ -102,6 +111,6 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
     requestId: req.requestId,
     // Development only, and through describeError like the log: err.message on a query error is
     // drizzle's text with every bound value — the running server echoed a login's email back here.
-    ...(isDev && err instanceof Error ? { message: describeError(err) } : {}),
+    ...(showsErrorDetail() && err instanceof Error ? { message: describeError(err) } : {}),
   });
 }

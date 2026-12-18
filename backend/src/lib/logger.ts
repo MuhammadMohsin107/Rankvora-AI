@@ -38,7 +38,7 @@ const SHOPIFY_TOKEN = /\bshp(?:at|rt|ca|ss)_[0-9a-zA-Z]{8,}/gi;
 /** A JWT (Shopify ID token, bearer token): three base64url segments, the first two starting `eyJ`. */
 const JWT = /\beyJ[0-9A-Za-z_-]+\.eyJ[0-9A-Za-z_-]+\.[0-9A-Za-z_-]+/g;
 /** Secrets carried as URL query values: an OAuth `code`, the callback `hmac`, the signed `state`. */
-const SECRET_QUERY_VALUE = /([?&;\s](?:code|hmac|state|access_token|refresh_token|client_secret)=)[^&\s"')]+/gi;
+const SECRET_QUERY_VALUE = /([?&;\s](?:code|hmac|state|access_token|refresh_token|client_secret|grant)=)[^&\s"')]+/gi;
 
 function redact(text: string): string {
   return text

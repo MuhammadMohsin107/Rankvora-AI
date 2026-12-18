@@ -68,20 +68,41 @@ app.use(cloudflareEdge);
 // line in the log.
 app.use(requestLog);
 
-// Explicit allow-list instead of reflecting every caller's origin. The app authenticates with
-// bearer tokens (not cookies), which limited the practical damage, but an API that answers
-// credentialed CORS to any origin is one cookie away from a real problem. FRONTEND_URL covers
-// staging/production; the Vite dev origins cover local development.
-const allowedOrigins = new Set(
-  [env.frontendUrl, 'http://localhost:5173', 'http://127.0.0.1:5173'].filter(Boolean),
-);
-app.use(cors({
-  origin(origin, callback) {
+/** The addresses the Vite dev server answers on: one server under two names. */
+const DEV_FRONTEND_ORIGINS = ['http://localhost:5173', 'http://127.0.0.1:5173'];
+
+/**
+ * The browser origins allowed to call this API with credentials.
+ *
+ * FRONTEND_URL is the real front end (staging, production). The Vite dev origins are added ONLY in
+ * development: with them listed everywhere, a page served from a visitor's own machine (a local dev
+ * server, anything listening on port 5173) was a trusted origin of the production API.
+ */
+export function allowedCorsOrigins(frontendUrl: string, development: boolean): Set<string> {
+  return new Set([frontendUrl, ...(development ? DEV_FRONTEND_ORIGINS : [])].filter(Boolean));
+}
+
+type OriginCallback = (error: Error | null, allow?: boolean) => void;
+
+/** The `origin` option for the cors middleware: a request with no Origin, or one on the list, and nobody else. */
+export function corsOrigin(allowed: ReadonlySet<string>) {
+  return (origin: string | undefined, callback: OriginCallback): void => {
     // Same-origin/off-browser requests (curl, the Vite proxy, server-to-server) have no Origin
     // header — those are allowed; only a cross-origin browser caller must match the list.
-    if (!origin || allowedOrigins.has(origin)) return callback(null, true);
+    if (!origin || allowed.has(origin)) return callback(null, true);
     return callback(null, false);
-  },
+  };
+}
+
+// Explicit allow-list instead of reflecting every caller's origin. The app authenticates with
+// bearer tokens (not cookies), which limited the practical damage, but an API that answers
+// credentialed CORS to any origin is one cookie away from a real problem.
+//
+// "Development" is exactly NODE_ENV=development — the standard MOCK_AUTH holds itself to
+// (config/env.ts) — and not "anything but production": staging and preview are reachable over the
+// network, and so is a server that forgot to set NODE_ENV, which env.nodeEnv reads as "development".
+app.use(cors({
+  origin: corsOrigin(allowedCorsOrigins(env.frontendUrl, process.env.NODE_ENV === 'development')),
   credentials: true,
   // Readable by the frontend when it is served from another origin, so a failed request can
   // carry the id of its server log entry.

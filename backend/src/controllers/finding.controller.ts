@@ -8,6 +8,7 @@ import { listFixHistory } from '../services/fix-history.service.js';
 import { revertAppliedFix } from '../services/fix-revert.service.js';
 import { getCurrentStoreId } from '../services/store.service.js';
 import { createAuditJob } from '../services/job.service.js';
+import { noteChangeDuringAudit } from '../services/reaudit-follow-up.service.js';
 import { ApiError } from '../middleware/error.js';
 
 export async function getFindings(req: Request, res: Response) {
@@ -97,10 +98,11 @@ export async function postAiFixDecisions(req: Request, res: Response) {
  * an unchanged score and reasonably conclude the feature is broken.
  *
  * It is BEST-EFFORT and deliberately cannot fail the request: the writes have already happened and
- * are not undone by a queueing problem. A 409 here is the ordinary case of an audit already running
- * — that run will pick the changes up anyway — so it is reported as `reaudit: 'already-running'`
- * rather than raised. Nothing is queued when every proposal was skipped or failed, because there is
- * no change for an audit to find.
+ * are not undone by a queueing problem. A 409 here is the ordinary case of an audit already running,
+ * so it is reported as `reaudit: 'already-running'` rather than raised. That run may well have read
+ * the store before these changes, so the change is noted and one more audit starts when it finishes
+ * (reaudit-follow-up.service.ts). Nothing is queued when every proposal was skipped or failed, because
+ * there is no change for an audit to find.
  */
 export async function postApplyFixes(req: Request, res: Response) {
   const userId = requireUserId(req);
@@ -123,6 +125,9 @@ async function queueReaudit(userId: number, storeId: number, changed: boolean) {
     } catch (error) {
       reaudit = error instanceof ApiError && error.statusCode === 409 ? 'already-running' : 'failed';
       console.warn(`[scorelo-fix] re-audit not queued after a store change (store ${storeId}): ${reaudit}`);
+      // The run that is going read the store before this change, so it is not enough to say it "will pick
+      // it up": noted here, one more run starts when it finishes (see reaudit-follow-up.service.ts).
+      if (reaudit === 'already-running') await noteChangeDuringAudit(storeId);
     }
   }
   return { reaudit, reauditJobId };

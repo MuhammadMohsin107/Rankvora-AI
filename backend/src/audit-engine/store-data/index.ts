@@ -1,7 +1,7 @@
 import { and, eq, isNull } from 'drizzle-orm';
 import { db } from '../../db/client.js';
 import { shopifyConnections, stores } from '../../db/schema.js';
-import { getValidAccessToken } from '../../services/shopify-oauth.service.js';
+import { getValidAccessToken, markShopifyTokenRejected, renewRejectedAccessToken } from '../../services/shopify-oauth.service.js';
 import { loadAiDiscoveryInputs } from '../../services/ai-discovery.service.js';
 import { pageSpeedInputs } from '../../services/pagespeed.service.js';
 import { ShopifyClient } from './shopify-client.js';
@@ -43,7 +43,15 @@ export async function resolveShopifyClient(storeId: number): Promise<ShopifyClie
   // Expiring offline tokens live one hour, so this renews first when the stored token is at or
   // near expiry — otherwise a long audit would start with a token that dies mid-run.
   const accessToken = await getValidAccessToken(connection);
-  return new ShopifyClient({ shopDomain: connection.shopDomain, accessToken });
+  return new ShopifyClient({
+    shopDomain: connection.shopDomain,
+    accessToken,
+    // A run can outlive the hour this token is good for (a long audit, a big catalogue). When Shopify
+    // refuses the token mid-run the client asks for a renewed one and carries on; only a connection
+    // Shopify really will not serve any more ends the run, and it is marked for the merchant then.
+    renewToken: (rejected) => renewRejectedAccessToken(connection.id, rejected),
+    onRevoked: () => markShopifyTokenRejected(storeId),
+  });
 }
 
 /**
