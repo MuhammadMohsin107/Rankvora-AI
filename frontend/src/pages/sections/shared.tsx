@@ -130,6 +130,10 @@ export function AreaPanel({ areaId, children, alsoFindings, altTable }: { areaId
   // One dialog per save: rows are matched to the issue that can fix them, and a page is never written twice.
   const fixRows = (ids: string[]) => { const seen = new Set<string>(); const items = fixableOpen.map((f) => ({ issueId: f.issue.id, resourceIds: f.result.affectedIds.filter((id) => ids.includes(id) && !seen.has(`${f.issue.field}:${id}`) && seen.add(`${f.issue.field}:${id}`)) })).filter((i) => i.resourceIds.length); if (!items.length) { toast('Rankvora cannot change the selected rows for you. Open one to see what to change by hand.'); return false; } setFix(items); return true; };
   const listed = alsoFindings ? [...own, ...alsoFindings.flatMap((id) => findings(state, { subArea: id }))] : own;
+  // The tiles show those rows in the evidence table below (or jump to the findings when this area has no table).
+  const hasTable = rows.some((r) => r.type !== 'store') || Boolean(altTable);
+  const showRows = (status: 'all' | 'issues' | 'healthy') => { if (altTable) setTable('own'); t.setFilter('status', status); window.setTimeout(() => document.getElementById(hasTable ? 'area-evidence' : 'area-findings')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }), 0); };
+  const tileOn = (status: 'all' | 'issues' | 'healthy') => hasTable && (t.filters.status ?? 'all') === status;
   const textArea = TEXT_AREAS.includes(area.id); const unitCap = area.unit[0].toUpperCase() + area.unit.slice(1);
   return (
     <>
@@ -139,17 +143,17 @@ export function AreaPanel({ areaId, children, alsoFindings, altTable }: { areaId
           <SemiGauge value={a.score} label="Health" size={220} caption={a.score !== null ? `${fmtNum(a.healthy)} of ${fmtNum(a.analyzed)} ${area.unit} healthy` : 'No measurement'} />
           <div className="rv-col" style={{ gap: 14 }}>
             <div className="rv-tiles">
-              <StatTile icon="search" tone="info" label={`${unitCap} analyzed`} value={a.analyzed} />
-              <StatTile icon="check-circle" tone="success" label="Healthy" value={a.healthy} valueTone={measured ? 'success' : undefined} />
-              <StatTile icon="alert-triangle" tone="warning" label="With issues" value={a.issues} valueTone={a.issues ? 'warning' : undefined} />
+              <StatTile icon="search" tone="info" label={`${unitCap} analyzed`} value={a.analyzed} onClick={() => showRows('all')} active={tileOn('all')} />
+              <StatTile icon="check-circle" tone="success" label="Healthy" value={a.healthy} valueTone={measured ? 'success' : undefined} onClick={() => showRows('healthy')} active={tileOn('healthy')} />
+              <StatTile icon="alert-triangle" tone="warning" label="With issues" value={a.issues} valueTone={a.issues ? 'warning' : undefined} onClick={() => showRows('issues')} active={tileOn('issues')} />
             </div>
           </div>
         </div>
       </Card>
       {children}
-      <Card source={areaSource(area.id)} title="What Rankvora found" subtitle={`${listed.filter((f) => f.result.status === 'open').length} of ${listed.length} checks need attention`}><FindingsList items={listed} currentArea={area.id} /></Card>
+      <div id="area-findings"><Card source={areaSource(area.id)} title="What Rankvora found" subtitle={`${listed.filter((f) => f.result.status === 'open').length} of ${listed.length} checks need attention`}><FindingsList items={listed} currentArea={area.id} /></Card></div>
       {(rows.some((r) => r.type !== 'store') || altTable) && (
-        <Card source={altTable && table === 'alt' ? SRC.shopify : areaSource(area.id)} title={altTable ? altTable.title : area.id === 'image-alt' ? 'Images' : area.id === 'canonicals' ? 'Pages with a duplicate or canonical problem' : 'Evidence'} subtitle={altTable && table === 'alt' ? altTable.subtitle : fixableOpen.length ? `${withIssues} of ${rows.length} flagged. Tick the rows you want, choose Fix selected, then confirm. Nothing is saved before you confirm.` : `${withIssues} of ${rows.length} flagged`} flush>
+        <div id="area-evidence"><Card source={altTable && table === 'alt' ? SRC.shopify : areaSource(area.id)} title={altTable ? altTable.title : area.id === 'image-alt' ? 'Images' : area.id === 'canonicals' ? 'Pages with a duplicate or canonical problem' : 'Evidence'} subtitle={altTable && table === 'alt' ? altTable.subtitle : fixableOpen.length ? `${withIssues} of ${rows.length} flagged. Tick the rows you want, choose Fix selected, then confirm. Nothing is saved before you confirm.` : `${withIssues} of ${rows.length} flagged`} flush>
           {altTable && <div style={{ padding: '0 14px 8px' }}><Tabs inCard label={altTable.title} active={table} onChange={(id) => setTable(id as 'own' | 'alt')} tabs={[{ id: 'own', label: altTable.ownLabel, count: withIssues }, { id: 'alt', label: altTable.label, count: altTable.count, tone: altTable.count ? 'critical' : undefined }]} /></div>}
           {altTable && table === 'alt' ? altTable.content : (
           <DataTable<Row>
@@ -169,7 +173,7 @@ export function AreaPanel({ areaId, children, alsoFindings, altTable }: { areaId
             </FilterBar><PageInfo page={t.page} pageCount={t.pageCount} total={t.filtered.length} pageSize={t.pageSize} noun={area.unit} /></s-stack>}
           />
           )}
-        </Card>
+        </Card></div>
       )}
       <FixDialog items={fix} onClose={() => setFix(null)} />
     </>

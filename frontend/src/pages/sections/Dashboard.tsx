@@ -90,11 +90,11 @@ export function Dashboard() {
           </div>
           <div className="rv-col" style={{ gap: 14 }}>
             <div className="rv-tiles">
-              <StatTile icon="search" tone="info" label="Pages scanned" value={scan ? scan.urlsCrawled : null} sub={scan ? <>{`of ${fmtNum(scan.urlsPlanned)} public URLs`}{scan.crawlNote ? <><br />{scan.crawlNote}</> : null}</> : 'No audit yet'} />
-              <StatTile icon="alert-diamond" tone="critical" label="Critical issues" value={counts.critical} valueTone={counts.critical ? 'critical' : undefined} sub="override the status label" />
-              <StatTile icon="alert-triangle" tone="warning" label="Need improvement" value={counts.high + counts.medium + counts.low} valueTone={counts.high ? 'warning' : undefined} sub={`${counts.high} high · ${counts.medium} medium · ${counts.low} low`} />
-              <StatTile icon="check-circle" tone="success" label="Healthy areas" value={goodAreas} valueTone="success" sub={`scoring 75 or more, of ${measuredAreas.length} measured`} />
-              <StatTile icon="heart" tone="success" label="Healthy items" value={healthy} sub={`of ${fmtNum(analyzed)} analyzed`} />
+              <StatTile icon="search" tone="info" label="Pages scanned" href={scan ? `/dashboard/audits/${scan.id}` : undefined} value={scan ? scan.urlsCrawled : null} sub={scan ? <>{`of ${fmtNum(scan.urlsPlanned)} public URLs`}{scan.crawlNote ? <><br />{scan.crawlNote}</> : null}</> : 'No audit yet'} />
+              <StatTile icon="alert-diamond" tone="critical" label="Critical issues" href="/dashboard/scores" value={counts.critical} valueTone={counts.critical ? 'critical' : undefined} sub="override the status label" />
+              <StatTile icon="alert-triangle" tone="warning" label="Need improvement" href="/dashboard/scores" value={counts.high + counts.medium + counts.low} valueTone={counts.high ? 'warning' : undefined} sub={`${counts.high} high · ${counts.medium} medium · ${counts.low} low`} />
+              <StatTile icon="check-circle" tone="success" label="Healthy areas" href="/dashboard/scores" value={goodAreas} valueTone="success" sub={`scoring 75 or more, of ${measuredAreas.length} measured`} />
+              <StatTile icon="heart" tone="success" label="Healthy items" href="/dashboard/scores" value={healthy} sub={`of ${fmtNum(analyzed)} analyzed`} />
             </div>
             <SeverityBar counts={counts} />
             <div className="rv-muted" style={{ fontSize: 12.5 }}>{scheduleLine} <s-link href="/onboarding/finish">Change schedule</s-link></div>
@@ -120,10 +120,10 @@ export function Dashboard() {
         </Card>
         <Card source={'Google Search Console, Google Analytics, PageSpeed Insights and AI assistants'} title="Outcomes" subtitle="Read from your own connected sources. They never feed the health score.">
         <div className="rv-tiles">
-          <StatTile icon="cursor" tone="info" label="Organic clicks (28 d)" value={search ? search.clicks : null} spark={search?.daily && search.daily.length > 1 ? search.daily.map((d) => d.clicks) : undefined} sub={search ? `Google Search Console${search.changePercent !== null ? ` · ${search.changePercent > 0 ? '+' : ''}${search.changePercent}% vs the 28 days before` : ''}` : noReading(searchSig, { href: '/integrations/gsc', connect: 'Connect Search Console', property: 'Choose a Search Console property' })} />
+          <StatTile icon="cursor" tone="info" label="Organic clicks (28 d)" href={search ? '/keywords/gsc' : undefined} value={search ? search.clicks : null} spark={search?.daily && search.daily.length > 1 ? search.daily.map((d) => d.clicks) : undefined} sub={search ? `Google Search Console${search.changePercent !== null ? ` · ${search.changePercent > 0 ? '+' : ''}${search.changePercent}% vs the 28 days before` : ''}` : noReading(searchSig, { href: '/integrations/gsc', connect: 'Connect Search Console', property: 'Choose a Search Console property' })} />
           <StatTile icon="bolt" tone={speed && speed.rating !== 'good' ? 'warning' : 'success'} label="Mobile LCP" value={lcpSeconds} unit={lcpSeconds !== null ? 's' : undefined} valueTone={speed && speed.rating !== 'good' ? 'warning' : undefined} sub={speed ? <s-link href="/speed">{`PageSpeed ${speed.source === 'field' ? 'real-visitor data' : 'lab test'} · good is 2.5 s`}</s-link> : noReading(speedSig, { href: '/speed', connect: 'Open Speed', property: 'Open Speed' })} />
           <StatTile icon="chat" tone="accent" label="AI mention rate" value={mention ? Math.round(mention.rate * 100) : null} unit={mention ? '%' : undefined} spark={mention?.series && mention.series.length > 1 ? mention.series.map((t) => Math.round(t.rate * 100)) : undefined} sub={mention ? `${mention.mentions} of ${mention.samples} sampled answers${mention.provisional ? ' · early read' : ''}` : <s-link href="/ai/visibility">Track shopper questions</s-link>} />
-          <StatTile icon="wand" tone="success" label="AI referral visits (28 d)" value={referrals ? referrals.sessions : null} sub={referrals ? 'Google Analytics 4 · a minimum, not a full count' : noReading(referralSig, { href: '/integrations/ga4', connect: 'Connect Google Analytics', property: 'Choose a Google Analytics property' })} />
+          <StatTile icon="wand" tone="success" label="AI referral visits (28 d)" href={referrals ? '/integrations/ga4' : undefined} value={referrals ? referrals.sessions : null} sub={referrals ? 'Google Analytics 4 · a minimum, not a full count' : noReading(referralSig, { href: '/integrations/ga4', connect: 'Connect Google Analytics', property: 'Choose a Google Analytics property' })} />
         </div>
       </Card>
       </div>

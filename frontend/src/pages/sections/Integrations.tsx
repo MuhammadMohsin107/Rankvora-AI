@@ -26,9 +26,9 @@ function GscData() {
   return (
     <>
       <div className="rv-tiles">
-        <StatTile icon="cursor" tone="info" label="Clicks (28 d)" value={traffic ? traffic.clicks : null} spark={daily.length > 1 ? daily.map((x) => x.clicks) : undefined} delta={traffic?.changePercent ?? null} sub={traffic ? 'change in % vs previous 28 days' : sig?.status === 'unavailable' ? sig.message : NOT_READ} />
-        <StatTile icon="view" tone="accent" label="Impressions (listed queries)" value={q.length ? imps : null} sub={q.length ? `Across the ${fmtNum(q.length)} queries below` : NOT_READ} />
-        <StatTile icon="sort" tone="warning" label="Average position (listed queries)" value={pos === null ? null : +pos.toFixed(1)} sub={pos === null ? NOT_READ : 'Weighted by impressions'} />
+        <StatTile icon="cursor" tone="info" label="Clicks (28 d)" href="/keywords/gsc" value={traffic ? traffic.clicks : null} spark={daily.length > 1 ? daily.map((x) => x.clicks) : undefined} delta={traffic?.changePercent ?? null} sub={traffic ? 'change in % vs previous 28 days' : sig?.status === 'unavailable' ? sig.message : NOT_READ} />
+        <StatTile icon="view" tone="accent" label="Impressions (listed queries)" href="/keywords/gsc" value={q.length ? imps : null} sub={q.length ? `Across the ${fmtNum(q.length)} queries below` : NOT_READ} />
+        <StatTile icon="sort" tone="warning" label="Average position (listed queries)" href="/keywords/gsc" value={pos === null ? null : +pos.toFixed(1)} sub={pos === null ? NOT_READ : 'Weighted by impressions'} />
       </div>
       {daily.length > 1 && <Card source={SRC.gsc} title="Search clicks per day" subtitle="Google Search Console, web search"><LineChart area title="Search clicks per day" xLabel="Day" yLabel="Clicks" height={230} series={[{ name: 'Clicks', points: daily.map((x) => ({ x: x.date, y: x.clicks })) }]} summary={traffic ? `${fmtNum(traffic.clicks)} clicks in ${traffic.days} days.` : ''} /></Card>}
       <Card source={SRC.gsc} title="Top queries" subtitle="As reported by Google Search Console." flush>

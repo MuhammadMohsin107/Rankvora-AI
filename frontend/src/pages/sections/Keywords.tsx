@@ -27,7 +27,12 @@ function Tracker() {
   const { state, dispatch } = useStore(); const navigate = useNavigate();
   const [view, setView] = useState('all'); const gsc = state.connections.find((c) => c.id === 'gsc')?.status === 'connected';
   const rows: Tracked[] = useMemo(() => state.trackedKeywords.map((k) => { const l = k.live; return { keyword: k.keyword, addedAt: k.addedAt, position: l?.position ?? null, previous: l?.previousPosition ?? null, clicks: l ? l.clicks : null, impressions: l ? l.impressions : null, trend: (l?.history ?? []).map((h) => h.position) }; }), [state.trackedKeywords]);
-  const covered = rows.filter((r) => r.position !== null); const shown = view === 'covered' ? covered : view === 'uncovered' ? rows.filter((r) => r.position === null) : rows;
+  const covered = rows.filter((r) => r.position !== null); const byView = view === 'covered' ? covered : view === 'uncovered' ? rows.filter((r) => r.position === null) : rows;
+  // A summary tile narrows the list further: the keywords in the top 3, the top 10, or the ones that moved up.
+  const [tile, setTile] = useState<'all' | 'top3' | 'top10' | 'improved'>('all');
+  const tileTest = { all: () => true, top3: (r: Tracked) => r.position !== null && r.position <= 3, top10: (r: Tracked) => r.position !== null && r.position <= 10, improved: (r: Tracked) => r.position !== null && r.previous !== null && r.position < r.previous }[tile];
+  const shown = byView.filter(tileTest);
+  const pickTile = (t: typeof tile) => () => { setTile(tile === t ? 'all' : t); setView('all'); window.setTimeout(() => document.getElementById('tracked-keywords')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' }), 0); };
   const improved = covered.filter((r) => r.previous !== null && r.position! < r.previous).length; const avg = covered.length ? +(covered.reduce((a, r) => a + r.position!, 0) / covered.length).toFixed(1) : null;
   // The chart is the mean of the positions Search Console reported on each date, nothing smoothed or filled in.
   const livePoints = useMemo(() => { const by = new Map<string, number[]>(); state.trackedKeywords.forEach((k) => k.live?.history.forEach((h) => by.set(h.date, [...(by.get(h.date) ?? []), h.position]))); return [...by.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([date, ps]) => ({ x: date, y: +(ps.reduce((a, v) => a + v, 0) / ps.length).toFixed(1) })); }, [state.trackedKeywords]);
@@ -36,10 +41,10 @@ function Tracker() {
     <>
       {!gsc && <Notice tone="warning" heading="Search Console is not connected"><s-paragraph>Keywords are saved, but positions and clicks stay empty until the property is connected.</s-paragraph><s-button slot="secondary-actions" href="/integrations/gsc">Connect Search Console</s-button></Notice>}
       <div className="rv-tiles">
-        <StatTile icon="hashtag" tone="info" label="Keywords tracked" value={rows.length} />
-        <StatTile icon="star" tone="success" label="In the top 3" value={covered.filter((r) => r.position! <= 3).length} valueTone="success" />
-        <StatTile icon="target" tone="accent" label="In the top 10" value={covered.filter((r) => r.position! <= 10).length} />
-        <StatTile icon="arrow-up" tone="success" label="Improved" value={improved} sub={`${covered.filter((r) => r.previous !== null).length - improved} flat or down · against the period before`} />
+        <StatTile icon="hashtag" tone="info" label="Keywords tracked" value={rows.length} onClick={() => { setTile('all'); setView('all'); }} active={tile === 'all' && view === 'all'} />
+        <StatTile icon="star" tone="success" label="In the top 3" value={covered.filter((r) => r.position! <= 3).length} valueTone="success" onClick={pickTile('top3')} active={tile === 'top3'} />
+        <StatTile icon="target" tone="accent" label="In the top 10" value={covered.filter((r) => r.position! <= 10).length} onClick={pickTile('top10')} active={tile === 'top10'} />
+        <StatTile icon="arrow-up" tone="success" label="Improved" onClick={pickTile('improved')} active={tile === 'improved'} value={improved} sub={`${covered.filter((r) => r.previous !== null).length - improved} flat or down · against the period before`} />
         <StatTile icon="sort" tone="warning" label="Average position" value={avg} />
       </div>
       <div className="rv-grid rv-split">
@@ -52,9 +57,9 @@ function Tracker() {
           </ul>
         </Card>
       </div>
-      <Card source={`Positions and clicks: ${SRC.gsc}`} title="Tracked keywords" subtitle="Positions, clicks and impressions as Search Console reported them for the last 90 days" flush>
+      <div id="tracked-keywords"><Card source={`Positions and clicks: ${SRC.gsc}`} title="Tracked keywords" subtitle="Positions, clicks and impressions as Search Console reported them for the last 90 days" flush>
         <div style={{ padding: '0 14px 4px' }}><Tabs inCard label="Coverage" active={view} onChange={setView} tabs={[{ id: 'all', label: 'All', count: rows.length }, { id: 'covered', label: 'Covered', count: covered.length }, { id: 'uncovered', label: 'Uncovered', count: rows.length - covered.length }]} /></div>
-        <ListTable<Tracked> key={view} rows={shown} getId={(r) => r.keyword} noun="keywords" exportName="tracked-keywords" search={(r) => r.keyword} placeholder="Search keywords" bulkActions={bulk} emptyHeading="No keywords here" emptyBody="Track keywords from Suggestions or GSC Data Analysis."
+        <ListTable<Tracked> key={`${view}:${tile}`} rows={shown} getId={(r) => r.keyword} noun="keywords" exportName="tracked-keywords" search={(r) => r.keyword} placeholder="Search keywords" bulkActions={bulk} emptyHeading="No keywords here" emptyBody="Track keywords from Suggestions or GSC Data Analysis."
           columns={[
             { key: 'keyword', title: 'Keyword', listSlot: 'primary', render: (r) => r.keyword },
             { key: 'position', title: 'Position', format: 'numeric', render: (r) => (r.position === null ? '—' : r.position.toFixed(1)) },
@@ -63,7 +68,7 @@ function Tracker() {
             { key: 'clicks', title: 'Clicks', format: 'numeric', render: (r) => (r.clicks === null ? '—' : fmtNum(r.clicks)) },
             { key: 'imps', title: 'Impressions', format: 'numeric', render: (r) => (r.impressions === null ? '—' : fmtNum(r.impressions)) },
           ]} />
-      </Card>
+      </Card></div>
     </>
   );
 }
