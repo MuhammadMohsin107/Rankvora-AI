@@ -299,11 +299,7 @@ describe('backendSync', () => {
   it('actions with no server operation return null, so a connected store refuses them', () => {
     const state = createEmptyLiveState();
     const noServer: Parameters<typeof backendActionFor>[0][] = [
-      { type: 'RESOURCE_SAVE', resourceType: 'product', id: 'p1', patch: { title: 'x' } },
-      { type: 'ARTICLE_PUBLISH', ids: ['a1'] },
       { type: 'CONNECT', id: 'clarity', propertyId: 'x' },
-      { type: 'CONFIRM_PLAN' },
-      { type: 'AREA_SAVE', areaId: 'title-tags', features: {} },
       { type: 'DISCONNECT', id: 'clarity' },
       { type: 'PROMPT_RUN', id: 'not-a-number' },
     ];
@@ -312,7 +308,7 @@ describe('backendSync', () => {
 
   it('only form-field edits are applied in the browser for a connected store', () => {
     expect(isLocalFormAction({ type: 'SETUP_SET', patch: {} })).toBe(true);
-    expect(isLocalFormAction({ type: 'RESOURCE_SAVE', resourceType: 'product', id: 'p1', patch: {} })).toBe(false);
+    expect(isLocalFormAction({ type: 'KEYWORDS_UNTRACK', keywords: [] })).toBe(false);
     expect(isLocalFormAction({ type: 'CONNECT', id: 'gsc', propertyId: '' })).toBe(false);
   });
 });

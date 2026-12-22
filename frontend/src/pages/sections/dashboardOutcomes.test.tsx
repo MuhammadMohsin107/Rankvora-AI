@@ -19,7 +19,7 @@ vi.mock('../../state/backendSync', async (importActual) => {
   return {
     ...actual,
     hydrateLiveStateDetailed: vi.fn(async () => {
-      const state = live.make!() as import('../../state/types').DemoState;
+      const state = live.make!() as import('../../state/types').StoreState;
       state.botTests = actual.recentBotTests();
       return { state, problem: null };
     }),
@@ -29,15 +29,14 @@ vi.mock('../../state/backendSync', async (importActual) => {
 import * as backendSync from '../../state/backendSync';
 import { StoreProvider } from '../../state/store';
 import { ToastProvider } from '../../host/Toast';
-import { fmtDateTime } from '../../fixtures/util';
+import { fmtDateTime } from '../../lib/format';
 import { nextScanAt } from '../../state/selectors';
-import { buildInitialState } from '../../state/initial';
-import type { DemoState } from '../../state/types';
+import type { StoreState } from '../../state/types';
 import type { DashboardSignals } from '../../data/dashboard/signals.repository';
 import { Dashboard } from './Dashboard';
 
 /** A connected store whose first audit has finished, with nothing else read yet. */
-function merchantState(patch?: (s: DemoState) => void): DemoState {
+function merchantState(patch?: (s: StoreState) => void): StoreState {
   const s = backendSync.createEmptyLiveState(null);
   s.store.name = 'Acme Store';
   s.store.domain = 'acme-store.myshopify.com';
@@ -47,9 +46,9 @@ function merchantState(patch?: (s: DemoState) => void): DemoState {
   return s;
 }
 
-const connect = (s: DemoState, id: 'gsc' | 'ga4') => { const c = s.connections.find((x) => x.id === id); if (c) c.status = 'connected'; };
+const connect = (s: StoreState, id: 'gsc' | 'ga4') => { const c = s.connections.find((x) => x.id === id); if (c) c.status = 'connected'; };
 
-async function show(state: DemoState) {
+async function show(state: StoreState) {
   live.make = () => state;
   render(<ToastProvider><StoreProvider><MemoryRouter initialEntries={['/dashboard']}><Routes><Route path="/dashboard" element={<Dashboard />} /></Routes></MemoryRouter></StoreProvider></ToastProvider>);
   await waitFor(() => expect(backendSync.hydrateLiveStateDetailed).toHaveBeenCalled());
@@ -70,11 +69,11 @@ const signals = (over: Partial<DashboardSignals>): DashboardSignals => ({
 });
 
 describe('Dashboard outcome tiles on a connected store', () => {
-  it('show the readings the server took, and not the 0 the traffic placeholder holds when both Google sources are connected', async () => {
+  it('show the readings the server took, and not a placeholder when both Google sources are connected', async () => {
     await show(merchantState((s) => {
       connect(s, 'gsc'); connect(s, 'ga4');
       // The one row the loader writes when Analytics is connected: clicks and AI visits are 0 there because it did not read them.
-      s.traffic = [{ date: '2026-12-16', search: 120, referral: 0, aiReferral: 0, direct: 0, engagedSessions: 80, conversions: 3, revenue: 0, organicClicks: 0, impressions: 0 }] as never;
+      s.analytics = { endDate: '2026-12-16', sessions: 120, engagedSessions: 80, conversions: 3 };
       s.dashboardSignals = signals({
         searchTraffic: { status: 'ready', data: { siteUrl: 'sc-domain:acme.com', days: 28, startDate: '2026-11-18', endDate: '2026-12-15', clicks: 412, previousClicks: 380, changePercent: 8.4, daily: [{ date: '2026-12-14', clicks: 10 }, { date: '2026-12-15', clicks: 12 }] } },
         aiReferrals: { status: 'ready', data: { days: 28, startDate: '2026-11-18', endDate: '2026-12-15', sessions: 37, platforms: 2, platformsChecked: 9 } },
@@ -144,15 +143,10 @@ describe('Dashboard "Next scheduled audit" on a connected store', () => {
 describe('nextScanAt', () => {
   it("returns the server's answer for a connected store: null when off, null when not known, the date when on", () => {
     const s = merchantState();
-    expect(nextScanAt(s, true)).toBeNull();
+    expect(nextScanAt(s)).toBeNull();
     s.schedule.enabled = false; s.schedule.nextScanAt = '2026-12-30T08:00:00.000Z';
-    expect(nextScanAt(s, true)).toBeNull();
+    expect(nextScanAt(s)).toBeNull();
     s.schedule.enabled = true;
-    expect(nextScanAt(s, true)).toBe('2026-12-30T08:00:00.000Z');
-  });
-
-  it('still works the date out for the demo, which has no server to ask', () => {
-    const demo = buildInitialState('returning');
-    expect(typeof nextScanAt(demo)).toBe('string');
+    expect(nextScanAt(s)).toBe('2026-12-30T08:00:00.000Z');
   });
 });

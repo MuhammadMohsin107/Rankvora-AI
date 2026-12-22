@@ -1,6 +1,6 @@
 import { api, ApiError } from '../lib/api';
-import { isoDate } from '../fixtures/util';
-import { issueTypesFixture, subAreasFixture } from '../fixtures/pillars';
+import { isoDate } from '../lib/format';
+import { issueTypeCatalog, subAreaCatalog } from './catalog';
 import { integrationCatalog } from '../data/integrationCatalog';
 import { fetchDashboardData } from '../data/dashboard/dashboard.repository';
 import { fetchAnalyses, type AnalysisList } from '../data/reports.repository';
@@ -10,7 +10,7 @@ import { fetchFixHistory, revertFix, type FixHistoryPage } from '../data/fixCent
 import { fetchOnboarding, fetchOnboardingSuggestions, saveOnboardingStep, completeOnboarding, firstAuditStatusOf, type OnboardingSnapshot, type OnboardingSuggestions } from '../data/onboarding.repository';
 import { buildStepPayloads, countryNameFor, pillarFor } from './onboardingMapping';
 import { fetchIntegrations, type IntegrationRecord } from '../data/integrations.repository';
-import { fetchGoogleStatus, fetchGooglePerformance, disconnectGoogle, startGoogleConnect, selectGoogleSite, type SearchConsoleStatus } from '../data/google.repository';
+import { fetchGoogleStatus, disconnectGoogle, startGoogleConnect, selectGoogleSite, type SearchConsoleStatus } from '../data/google.repository';
 import { fetchAnalyticsStatus, fetchAnalyticsPerformance, selectAnalyticsProperty, type AnalyticsStatus } from '../data/analytics.repository';
 import { fetchDashboardSignals } from '../data/dashboard/signals.repository';
 import { fetchPageSpeedStatus, runPageSpeedMeasurement, type PageSpeedStatus } from '../data/pagespeed.repository';
@@ -42,7 +42,7 @@ import type {
   ChangeBatch,
   Connection,
   ConnectionProvider,
-  DemoState,
+  StoreState,
   IssueResult,
   LiveFix,
   IssueType,
@@ -57,7 +57,6 @@ import type {
   SubArea,
 } from './types';
 import type { Action } from './store';
-import { STATE_VERSION } from './initial';
 
 // ─── Helpers ──────────────────────────────────────────────────────────
 
@@ -181,7 +180,7 @@ function mapSeverity(sev: string): Severity {
   return 'medium';
 }
 
-function mapAuditInterval(freq: string | null | undefined): DemoState['schedule']['auditInterval'] {
+function mapAuditInterval(freq: string | null | undefined): StoreState['schedule']['auditInterval'] {
   if (freq === 'daily' || freq === 'weekly' || freq === 'monthly') return freq;
   if (freq === 'every_3_days' || freq === 'every-3-days') return 'every-3-days';
   return 'on-demand';
@@ -192,18 +191,17 @@ function mapMarketList(countries: string[] | undefined): string[] {
   return [...new Set((countries ?? []).map(countryNameFor))];
 }
 
-// ─── Empty Honest Live Baseline (no demo fixture content) ─────────────
+// ─── Empty baseline: the store before the server has answered ─────────────
 
-export function createEmptyLiveState(user?: UserRow | null): DemoState {
-  const nowIso = new Date().toISOString();
-  const subAreas: SubArea[] = subAreasFixture.filter((a) => SUPPORTED_UI_AREAS.has(a.id)).map((a) => ({
+export function createEmptyLiveState(user?: UserRow | null): StoreState {
+  const subAreas: SubArea[] = subAreaCatalog.filter((a) => SUPPORTED_UI_AREAS.has(a.id)).map((a) => ({
     ...a,
     related: a.related.filter((id) => SUPPORTED_UI_AREAS.has(id)),
     analyzed: 0,
     status: 'not-measured',
     statusNote: 'Not analyzed yet.',
   }));
-  const issueTypes: IssueType[] = structuredClone(issueTypesFixture.filter((t) => SUPPORTED_UI_AREAS.has(t.subArea)));
+  const issueTypes: IssueType[] = structuredClone(issueTypeCatalog.filter((t) => SUPPORTED_UI_AREAS.has(t.subArea)));
   const results: IssueResult[] = issueTypes.map((t) => ({
     issueId: t.id,
     status: 'unknown',
@@ -235,8 +233,6 @@ export function createEmptyLiveState(user?: UserRow | null): DemoState {
   }
 
   return {
-    version: STATE_VERSION,
-    scenario: 'returning',
     store: {
       name: '',
       domain: '',
@@ -311,57 +307,28 @@ export function createEmptyLiveState(user?: UserRow | null): DemoState {
     subAreas,
     issueTypes,
     results,
-    resolvedIssueIds: [],
     products: [],
     collections: [],
     pages: [],
     articles: [],
     drafts: [],
-    approvals: [],
     batches: [],
     scans: [],
     prompts: [],
-    traffic: [],
-    trafficPartialFrom: null,
     speedTemplates: [
-      { id: 'tpl-home', name: 'Home page', sampleUrl: '/', urlsRepresented: 1 },
-      { id: 'tpl-product', name: 'Product page', sampleUrl: '/products', urlsRepresented: 1 },
-      { id: 'tpl-collection', name: 'Collection page', sampleUrl: '/collections', urlsRepresented: 1 },
+      { id: 'tpl-home', name: 'Home page' },
+      { id: 'tpl-product', name: 'Product page' },
+      { id: 'tpl-collection', name: 'Collection page' },
     ],
     speedTests: [],
+    analytics: null,
     indexInspections: [],
     botTests: [],
     productReadiness: { checkedAt: null },
-    backlinks: null,
-    clarity: { daily: [], pages: [], insights: [] },
     queries: [],
-    truthResolutions: {},
-    qa: [],
     html: {},
-    focusKeywords: {},
-    studio: {
-      on: false,
-      perWeek: 2,
-      days: ['Tuesday', 'Friday'],
-      keywordSource: 'tracked',
-      length: 'standard',
-      tone: 'match',
-      publish: 'review',
-      internalLinks: true,
-      images: true,
-    },
     trackedKeywords: [],
-    areaSettings: {},
-    areaHistory: [],
-    tickets: [],
-    plans: [],
     connections,
-    billing: {
-      planId: 'free',
-      renewsOn: isoDate(nowIso),
-      allowances: [],
-      invoices: [],
-    },
     notifications: {
       events: {
         'critical-finding': user?.notifyCriticalIssues ?? true,
@@ -385,14 +352,12 @@ export function createEmptyLiveState(user?: UserRow | null): DemoState {
       agentsPublished: false,
     },
     scoreHistory: [],
-    flags: { forceVerificationFailure: false, loadingDemo: false, errorDemo: false },
-    clock: { now: nowIso },
   };
 }
 
 // ─── Domain Mappers ───────────────────────────────────────────────────
 
-function applyStoreAndShopify(state: DemoState, store: StoreRow | null, shopify: ShopifyStatus | null): void {
+function applyStoreAndShopify(state: StoreState, store: StoreRow | null, shopify: ShopifyStatus | null): void {
   const counts = shopify?.lastSyncSummary;
   const products = counts?.products ?? 0;
   const collections = counts?.collections ?? 0;
@@ -450,7 +415,7 @@ function applyStoreAndShopify(state: DemoState, store: StoreRow | null, shopify:
   }
 }
 
-function applyOnboarding(state: DemoState, snap: OnboardingSnapshot | null): void {
+function applyOnboarding(state: StoreState, snap: OnboardingSnapshot | null): void {
   if (!snap) return;
   const a = snap.answers;
   const p = snap.preferences;
@@ -492,7 +457,7 @@ function applyOnboarding(state: DemoState, snap: OnboardingSnapshot | null): voi
   state.schedule.timezone = snap.schedule.timeZone || state.store.timezone || 'UTC';
 }
 
-type LiveSuggestions = NonNullable<NonNullable<DemoState['onboarding']['live']>['suggestions']>;
+type LiveSuggestions = NonNullable<NonNullable<StoreState['onboarding']['live']>['suggestions']>;
 
 /** What the server derived from the merchant's own catalogue. Anything it did not return is left out, never filled in. */
 function toLiveSuggestions(raw: Partial<OnboardingSuggestions> | null): LiveSuggestions {
@@ -516,7 +481,7 @@ export const clearOnboardingSuggestionsCache = (): void => { suggestionsCache = 
  * kept for a few minutes so the refresh that follows every action does not ask again. A failed read is shown as
  * "unavailable" with the server's reason and is not kept.
  */
-async function applyOnboardingSuggestions(state: DemoState, user: UserRow): Promise<void> {
+async function applyOnboardingSuggestions(state: StoreState, user: UserRow): Promise<void> {
   const live = state.onboarding.live;
   if (!live || state.onboarding.completed) return;
   if (suggestionsCache && suggestionsCache.userId === user.id && Date.now() - suggestionsCache.at < SUGGESTIONS_TTL_MS) {
@@ -535,7 +500,7 @@ async function applyOnboardingSuggestions(state: DemoState, user: UserRow): Prom
 const GOOGLE_NOT_CONFIGURED_NOTE = 'Google sign-in is not set up on this Rankvora server yet, so it cannot be connected here.';
 
 export function applyConnections(
-  state: DemoState,
+  state: StoreState,
   integrations: IntegrationRecord[] | null,
   google: SearchConsoleStatus | null,
   ga4: AnalyticsStatus | null,
@@ -632,20 +597,18 @@ export function applyConnections(
         runAt: rep.analyzedAt ?? rep.fetchedAt,
         field: rep.field
           ? {
-              lcp: rep.field.lcp ? +(rep.field.lcp.p75 / 1000).toFixed(2) : 0,
-              inp: rep.field.inp ? Math.round(rep.field.inp.p75) : 0,
-              cls: rep.field.cls ? +rep.field.cls.p75.toFixed(3) : 0,
-              sampleSize: 0,
-              period: '28 days',
+              lcp: rep.field.lcp ? +(rep.field.lcp.p75 / 1000).toFixed(2) : null,
+              inp: rep.field.inp ? Math.round(rep.field.inp.p75) : null,
+              cls: rep.field.cls ? +rep.field.cls.p75.toFixed(3) : null,
             }
           : null,
         lab: {
-          lcp: rep.lab.lcpMs !== null ? +(rep.lab.lcpMs / 1000).toFixed(2) : 0,
-          tbt: rep.lab.tbtMs !== null ? Math.round(rep.lab.tbtMs) : 0,
-          cls: rep.lab.cls !== null ? +rep.lab.cls.toFixed(3) : 0,
-          fcp: rep.lab.fcpMs !== null ? +(rep.lab.fcpMs / 1000).toFixed(2) : 0,
-          speedIndex: rep.lab.speedIndexMs !== null ? +(rep.lab.speedIndexMs / 1000).toFixed(2) : 0,
-          ttfb: rep.lab.serverResponseMs !== null ? Math.round(rep.lab.serverResponseMs) : 0,
+          lcp: rep.lab.lcpMs !== null ? +(rep.lab.lcpMs / 1000).toFixed(2) : null,
+          tbt: rep.lab.tbtMs !== null ? Math.round(rep.lab.tbtMs) : null,
+          cls: rep.lab.cls !== null ? +rep.lab.cls.toFixed(3) : null,
+          fcp: rep.lab.fcpMs !== null ? +(rep.lab.fcpMs / 1000).toFixed(2) : null,
+          speedIndex: rep.lab.speedIndexMs !== null ? +(rep.lab.speedIndexMs / 1000).toFixed(2) : null,
+          ttfb: rep.lab.serverResponseMs !== null ? Math.round(rep.lab.serverResponseMs) : null,
         },
         opportunities: rep.opportunities.map((o) => ({
           id: o.id,
@@ -727,7 +690,7 @@ function matchIssueId(f: FindingRow | PriorityIssue, uiSubArea: string, existing
 }
 
 export function applyAuditAndFindings(
-  state: DemoState,
+  state: StoreState,
   dash: DashboardData | null,
   analyses: AnalysisList | null,
   findingRows: FindingRow[] | null,
@@ -973,7 +936,7 @@ function providerFromModel(model: string | null | undefined): 'ChatGPT' | 'Claud
 }
 
 function applyAiAndSearch(
-  state: DemoState,
+  state: StoreState,
   aiDiscovery: AiDiscoverySettings | null,
   visibility: Visibility | null,
   indexNow: IndexNowOverview | null,
@@ -1114,7 +1077,6 @@ function applyAiAndSearch(
       clicks: r.clicks,
       impressions: r.impressions,
       position: r.position,
-      previous: r.previousPosition ?? r.position,
       // The report does not say which page ranks for a query, so no page is claimed.
       url: '',
     }));
@@ -1159,7 +1121,7 @@ function applyAiAndSearch(
   }
 }
 
-function applyDrafts(state: DemoState, drafts: DraftSummary[] | null): void {
+function applyDrafts(state: StoreState, drafts: DraftSummary[] | null): void {
   if (!drafts) return;
   const blogDrafts = drafts.filter((d) => d.type === 'blog');
   if (blogDrafts.length > 0) {
@@ -1185,7 +1147,7 @@ function applyDrafts(state: DemoState, drafts: DraftSummary[] | null): void {
 // ─── Public Hydration Entry Point ─────────────────────────────────────
 
 export interface LiveHydration {
-  state: DemoState;
+  state: StoreState;
   /**
    * Set when the store itself, its setup answers or its Shopify connection could not be read because the server
    * failed or could not be reached. A 404 or 409 from these means "nothing yet" and is not a problem. Without
@@ -1197,7 +1159,7 @@ export interface LiveHydration {
 /** A refusal that means "not set up yet", as opposed to the server being down or the request never arriving. */
 const isNothingYet = (error: unknown): boolean => error instanceof ApiError && error.status >= 400 && error.status < 500;
 
-export async function hydrateLiveState(user: UserRow): Promise<DemoState> {
+export async function hydrateLiveState(user: UserRow): Promise<StoreState> {
   return (await hydrateLiveStateDetailed(user)).state;
 }
 
@@ -1285,43 +1247,7 @@ export async function hydrateLiveStateDetailed(user: UserRow): Promise<LiveHydra
     const perf = await fetchAnalyticsPerformance(28).catch(() => null);
     const referrals = await fetchAiReferrals(28).catch(() => null);
     state.aiSettings.aiReferrals = referrals ? { sessions: referrals.totals.sessions, days: 28 } : null;
-    if (perf) {
-      state.traffic = [
-        {
-          date: perf.endDate,
-          search: perf.totals.sessions,
-          referral: 0,
-          aiReferral: 0,
-          direct: 0,
-          engagedSessions: perf.totals.engagedSessions,
-          conversions: perf.totals.conversions,
-          revenue: 0,
-          organicClicks: 0,
-          impressions: 0,
-        },
-      ];
-    }
-  } else {
-    const gscStatus = settled(googleRes);
-    if (gscStatus?.connected && gscStatus.siteUrl) {
-      const perf = await fetchGooglePerformance(28).catch(() => null);
-      if (perf) {
-        state.traffic = [
-          {
-            date: perf.endDate,
-            search: perf.totals.clicks,
-            referral: 0,
-            aiReferral: 0,
-            direct: 0,
-            engagedSessions: 0,
-            conversions: 0,
-            revenue: 0,
-            organicClicks: perf.totals.clicks,
-            impressions: perf.totals.impressions,
-          },
-        ];
-      }
-    }
+    if (perf) state.analytics = { endDate: perf.endDate, sessions: perf.totals.sessions, engagedSessions: perf.totals.engagedSessions, conversions: perf.totals.conversions };
   }
 
   void settled(notifRes);
@@ -1352,7 +1278,6 @@ export const NOT_CONNECTED_MESSAGE = 'This is not connected to your Shopify stor
 /** Actions that only change what a form in the browser is showing. Nothing is claimed to be saved. */
 const LOCAL_FORM_ACTIONS: ReadonlySet<Action['type']> = new Set<Action['type']>([
   'HYDRATE_LIVE',
-  'SET_FLAG',
   'SETUP_SET',
   'ONBOARDING_STEP',
   'SET_PERMISSIONS',
@@ -1390,13 +1315,13 @@ export interface BackendOperation {
  * Saves the setup answers through the step endpoint, steps 1, 2, 3 and 5 in order, with the values the server accepts.
  * Rejects (before any request when an answer is missing or unsendable) so the store reports the real reason.
  */
-async function saveOnboardingAnswers(form: DemoState): Promise<void> {
+async function saveOnboardingAnswers(form: StoreState): Promise<void> {
   const payloads = buildStepPayloads({ setup: form.onboarding.setup, shopName: form.store.name, industryOptions: form.onboarding.live?.industryOptions });
   for (const payload of payloads) await saveOnboardingStep(payload);
 }
 
 /** `nextState` is only called by the actions that need the browser's form answers, so the others never run the reducer. */
-export function backendActionFor(action: Action, nextState: () => DemoState): BackendOperation | null {
+export function backendActionFor(action: Action, nextState: () => StoreState): BackendOperation | null {
   switch (action.type) {
     case 'START_SCAN':
       return {

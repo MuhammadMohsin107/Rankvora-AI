@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { applyAuditAndFindings, BACKEND_SUBPILLAR_TO_UI, createEmptyLiveState } from './backendSync';
 import { areaScore, overallScore, pillarScore } from './scoring';
 import { findings } from './selectors';
-import { subAreasFixture } from '../fixtures/pillars';
+import { subAreaCatalog } from './catalog';
 import type { DashboardData } from '../data/dashboard/dashboard.types';
 import type { FindingRow } from '../data/api.types';
 
@@ -94,7 +94,7 @@ function hydrated() {
 describe('the slug map', () => {
   it('names every area the engine writes, and each lands on an area the pages have', () => {
     const engineSlugs = AUDIT_ROWS.map((r) => r[1]);
-    const areaIds = new Set(subAreasFixture.map((a) => a.id));
+    const areaIds = new Set(subAreaCatalog.map((a) => a.id));
     for (const slug of engineSlugs) {
       expect(BACKEND_SUBPILLAR_TO_UI[slug], `${slug} has no entry`).toBeDefined();
       expect(areaIds.has(BACKEND_SUBPILLAR_TO_UI[slug]), `${slug} → ${BACKEND_SUBPILLAR_TO_UI[slug]} is not an area`).toBe(true);

@@ -3,17 +3,19 @@ import { Page, Section, Notice } from '../../components/viz';
 import { useStore } from '../../state/store';
 import { Crumb } from '../../components/nav';
 import { Empty, PageSub, RGrid } from '../../components/ui';
-import { fmtDateTime } from '../../fixtures/util';
-import { PILLARS } from '../../fixtures/pillars';
+import { fmtDateTime } from '../../lib/format';
+import { PILLARS } from '../../state/catalog';
 
 export function ScanDetail() {
   const { scanId } = useParams();
   const { state } = useStore();
   const scan = state.scans.find((s) => s.id === scanId);
-  if (!scan) return <Page heading="Scan not found"><Crumb href="/dashboard">Dashboard</Crumb><Empty heading="This scan does not exist">It may belong to a different demo scenario.</Empty></Page>;
+  if (!scan) return <Page heading="Scan not found"><Crumb href="/dashboard">Dashboard</Crumb><Empty heading="This scan does not exist">There is no audit with this number in your store’s history.</Empty></Page>;
   const done = scan.phases.filter((p) => p.status === 'done').length;
   const running = scan.status === 'running';
-  const overall = Math.round(scan.phases.reduce((a, p) => a + p.progress, 0) / scan.phases.length);
+  // Phases are shown only when the server reported some; with none there is no progress to calculate.
+  const hasPhases = scan.phases.length > 0;
+  const overall = hasPhases ? Math.round(scan.phases.reduce((a, p) => a + p.progress, 0) / scan.phases.length) : 0;
   return (
     <Page heading={running ? 'Audit in progress' : `Audit ${scan.id}`}>
       <PageSub>{`Started ${fmtDateTime(scan.startedAt)} · ${scan.trigger} · ${scan.urlsPlanned} URLs planned`}</PageSub>
@@ -21,9 +23,9 @@ export function ScanDetail() {
       {!running && <s-button slot="primary-action" variant="primary" href="/dashboard">View dashboard</s-button>}
       {scan.status === 'partial' && <Notice slot="supplemental-start" tone="warning" heading="Assessment incomplete"><s-paragraph>{scan.notes[0]}</s-paragraph></Notice>}
       {scan.crawlNote && <Notice slot="supplemental-start" tone="info" heading="Storefront pages"><s-paragraph>{scan.crawlNote}</s-paragraph></Notice>}
-      <Section heading={running ? `Running · ${overall}%` : scan.status === 'complete' ? 'Complete' : 'Partial'} subheading={`${done} of ${scan.phases.length} phases done · ${scan.urlsCrawled} of ${scan.urlsPlanned} URLs crawled · ${scan.areasMeasured} of ${scan.areasTotal} sub-areas measured`}>
-        <s-progress value={overall} max={100} accessibilityLabel={`Scan progress ${overall}%`} tone={scan.status === 'partial' ? 'warning' : 'auto'} />
-        <s-box paddingBlockStart="base">
+      <Section heading={running ? (hasPhases ? `Running · ${overall}%` : 'Running') : scan.status === 'complete' ? 'Complete' : 'Partial'} subheading={`${hasPhases ? `${done} of ${scan.phases.length} phases done · ` : ''}${scan.urlsCrawled} of ${scan.urlsPlanned} URLs crawled · ${scan.areasMeasured} of ${scan.areasTotal} sub-areas measured`}>
+        {hasPhases && <s-progress value={overall} max={100} accessibilityLabel={`Scan progress ${overall}%`} tone={scan.status === 'partial' ? 'warning' : 'auto'} />}
+        {hasPhases && <s-box paddingBlockStart="base">
           <s-stack direction="block" gap="base">
             {scan.phases.map((p) => (
               <s-stack key={p.id} direction="block" gap="small-300">
@@ -39,7 +41,7 @@ export function ScanDetail() {
               </s-stack>
             ))}
           </s-stack>
-        </s-box>
+        </s-box>}
       </Section>
       {!running && scan.scoresAfter && Object.keys(scan.scoresAfter).length > 0 && (
         <Section heading="Scores after this scan">

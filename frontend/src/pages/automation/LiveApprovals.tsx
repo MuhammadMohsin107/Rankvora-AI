@@ -6,7 +6,7 @@ import { FixDialog, type FixItem } from '../../components/FixDialog';
 import { useStore } from '../../state/store';
 import { describeFailure } from '../../state/backendSync';
 import { fetchAiFixProposals } from '../../data/findings.repository';
-import { pillarLabel } from '../../fixtures/pillars';
+import { pillarLabel } from '../../state/catalog';
 
 interface Waiting { issueId: string; title: string; pillar: Parameters<typeof pillarLabel>[0]; drafts: number; failed: number }
 type Load = { state: 'loading' } | { state: 'error'; message: string } | { state: 'ready'; waiting: Waiting[] };

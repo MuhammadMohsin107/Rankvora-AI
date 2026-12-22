@@ -2,11 +2,10 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createEmptyLiveState } from '../../state/backendSync';
-import { buildInitialState } from '../../state/initial';
-import type { DemoState } from '../../state/types';
+import type { StoreState } from '../../state/types';
 import { ToastProvider } from '../../host/Toast';
 
-const { store } = vi.hoisted(() => ({ store: { state: null as unknown as DemoState, isLive: true, dispatch: null as unknown as ReturnType<typeof vi.fn> } }));
+const { store } = vi.hoisted(() => ({ store: { state: null as unknown as StoreState, isLive: true, dispatch: null as unknown as ReturnType<typeof vi.fn> } }));
 vi.mock('../../state/store', () => ({ useStore: () => ({ state: store.state, dispatch: store.dispatch, isLive: store.isLive, syncStatus: 'ready', loadProblem: null, refreshLive: () => undefined }) }));
 
 import { Onboarding } from './Onboarding';
@@ -17,7 +16,7 @@ const mount = (tab: string) => render(
 );
 
 /** A connected store whose merchant has answered everything. */
-function liveState(completed: boolean): DemoState {
+function liveState(completed: boolean): StoreState {
   const s = createEmptyLiveState();
   s.store.name = 'Cedar & Loom';
   s.onboarding.completed = completed;
@@ -88,30 +87,5 @@ describe('Onboarding for a connected store', () => {
     fireEvent.click(screen.getByText('Save changes'));
     expect(store.dispatch.mock.calls.map(([a]) => a.type)).toEqual(['ONBOARDING_SAVE']);
     expect(screen.queryByText('Onboarding answers saved')).toBeNull();
-  });
-});
-
-describe('Onboarding in the demo', () => {
-  it('keeps its simulated sync, fixture prefill and fixture audit route', () => {
-    const demo = buildInitialState('returning');
-    demo.onboarding.completed = false;
-    demo.onboarding.step = 5;
-    demo.onboarding.setup = { ...demo.onboarding.setup, industries: ['home-furniture'], markets: ['US'], language: 'en', improveFirst: ['search-snippets'], targetKeywords: ['oak dining table'], competitors: ['oakandlinen.test'], crawlerPolicy: 'allow-all', publishAiFiles: false };
-    store.state = demo; store.isLive = false;
-    const { container } = mount('goals');
-    expect(container.textContent).toMatch(/Searches \/ month/);
-    expect(container.textContent).toMatch(/oak dining table/);
-  });
-
-  it('finishes the demo as before: unchanged actions and the fixture audit page', () => {
-    const demo = buildInitialState('returning');
-    demo.onboarding.completed = false;
-    demo.onboarding.step = 5;
-    demo.onboarding.setup = { ...demo.onboarding.setup, industries: ['home-furniture'], markets: ['US'], language: 'en', improveFirst: ['search-snippets'], targetKeywords: ['oak dining table'], competitors: [], crawlerPolicy: 'allow-all', publishAiFiles: false };
-    store.state = demo; store.isLive = false;
-    mount('finish');
-    fireEvent.click(screen.getByText('Finish and run first audit'));
-    expect(store.dispatch.mock.calls.map(([a]) => a.type)).toEqual(['KEYWORDS_TRACK', 'ONBOARDING_COMPLETE', 'START_SCAN']);
-    expect(screen.getByTestId('where').textContent).toBe('/dashboard/audits/scan-015');
   });
 });

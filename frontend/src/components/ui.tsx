@@ -3,8 +3,9 @@ import { Card, Notice } from './viz';
 import { PageSkeleton, type SkeletonVariant } from './Skeleton';
 import type { Severity, BatchStatus, ApprovalStatus, DraftStatus, ConnectionStatus } from '../state/types';
 import { severityTone, severityLabel } from '../state/scoring';
+import { useStore } from '../state/store';
 export type CheckStatus = 'pass' | 'fail' | 'partial' | 'unknown' | 'not-applicable';
-import { fmtDate } from '../fixtures/util';
+import { fmtDate } from '../lib/format';
 
 type Tone = 'info' | 'success' | 'warning' | 'critical' | 'neutral' | 'caution' | 'auto';
 
@@ -158,9 +159,11 @@ export function BeforeAfter({ label, before, after, emptyLabel = '(empty)' }: { 
 }
 
 export function SerpPreview({ url, title, description }: { url: string; title: string; description: string }) {
+  const { state } = useStore();
+  const host = state.store.domain || state.store.myshopifyDomain;
   return (
     <div className="preview-serp" aria-label="Search result preview">
-      <div className="url">northline.example › {url.replace(/^\//, '').replace(/\//g, ' › ')}</div>
+      <div className="url">{host} › {url.replace(/^\//, '').replace(/\//g, ' › ')}</div>
       <div className="title">{title}</div>
       <div className="desc">{description || <em>No description set: search engines will generate one from page text.</em>}</div>
     </div>

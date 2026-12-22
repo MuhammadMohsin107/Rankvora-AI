@@ -304,6 +304,10 @@ async function persistAudit(storeId: number, outcomes: PillarOutcome[], snapshot
           snapshotWarnings: snapshot.warnings,
           failedChecks: outcomes.flatMap((outcome) => outcome.failedChecks),
           checksRegistered: checkCount,
+          // Where the time went and what Shopify charged for it — measured, never estimated — so a
+          // slow audit can be explained from its record alone. Absent when a provider has none.
+          ...(snapshot.timings ? { timings: snapshot.timings } : {}),
+          ...(snapshot.shopifyApi ? { shopifyApi: snapshot.shopifyApi } : {}),
         },
       })
       .returning({ id: audits.id }),
@@ -419,6 +423,8 @@ export async function runAuditJob(jobId: number, deps: RunnerDeps = {}): Promise
       pages: snapshot.pages.length,
       articles: snapshot.articles.length,
       warnings: snapshot.warnings.length,
+      ...(snapshot.timings ? { timings: snapshot.timings } : {}),
+      ...(snapshot.shopifyApi ? { shopifyApi: snapshot.shopifyApi } : {}),
     });
 
     if (speed) snapshot.pageSpeed = await settledPageSpeed(job.storeId, snapshot.pageSpeed, speed);

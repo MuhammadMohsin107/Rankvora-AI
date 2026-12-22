@@ -1,27 +1,13 @@
-// Deterministic helpers so the fixtures are stable between reloads.
-// Fixture clock: captured when the fixtures are built, so relative dates stay sensible.
-export const NOW = new Date().toISOString();
-
-export function rng(seed: number) {
-  let s = seed >>> 0;
-  return () => {
-    s = (s + 0x6d2b79f5) >>> 0;
-    let t = s;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-export function daysAgo(n: number, base = NOW): string {
+// Small pure helpers for formatting dates, numbers and ids.
+export function daysAgo(n: number, base = new Date().toISOString()): string {
   const d = new Date(base);
   d.setUTCDate(d.getUTCDate() - n);
   return d.toISOString();
 }
-export function hoursAgo(n: number, base = NOW): string {
+export function hoursAgo(n: number, base = new Date().toISOString()): string {
   return new Date(new Date(base).getTime() - n * 3600_000).toISOString();
 }
-export function minutesAgo(n: number, base = NOW): string {
+export function minutesAgo(n: number, base = new Date().toISOString()): string {
   return new Date(new Date(base).getTime() - n * 60_000).toISOString();
 }
 export function isoDate(iso: string): string { return iso.slice(0, 10); }

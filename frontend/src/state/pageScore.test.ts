@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createEmptyLiveState } from './backendSync';
 import { scorePage, savedDraft } from './seoScore';
-import { fmtPrice } from '../fixtures/util';
+import { fmtPrice } from '../lib/format';
 import type { Product } from './types';
 
 // The page score of a product on a connected store counts only what the server measured. A figure nobody measured
@@ -21,9 +21,10 @@ const check = (s: ReturnType<typeof score>, id: string) => s.checks.find((c) => 
 
 describe('internal links to a product page', () => {
   it('is not measured when no link scan can say, and is left out of the SEO score', () => {
-    const without = score(product(), { inboundLinks: null });
+    const metaSet = { seoTitle: 'Blue stoneware mug | Cedar & Loom', seoDescription: 'x'.repeat(140), imageAlt: 'A blue stoneware mug' };
+    const without = score(product(metaSet), { inboundLinks: null });
     expect(check(without, 'links').status).toBe('unknown');
-    const withLinks = score(product(), { inboundLinks: 0 });
+    const withLinks = score(product(metaSet), { inboundLinks: 0 });
     expect(check(withLinks, 'links').status).toBe('bad');
     // One check fewer in the average, so the score rises; the unmeasured check does not count as a failure.
     expect(without.seo).toBeGreaterThan(withLinks.seo);
@@ -40,6 +41,16 @@ describe('internal links to a product page', () => {
   it('says "at least" when the scan stopped counting early, so a floor is not shown as the exact figure', () => {
     const floor = score(product(), { inboundLinks: 2000, inboundIsLowerBound: true });
     expect(check(floor, 'links')).toMatchObject({ status: 'good', detail: 'At least 2000 other pages on your store link here.' });
+  });
+});
+
+describe('what is never guessed', () => {
+  it('has no focus keyword unless the merchant chose one, and no invented link count', () => {
+    const s = score(product({ material: 'Oak', type: 'Dining Table', price: 7 }));
+    expect(check(s, 'kw').status).toBe('bad');
+    expect(check(s, 'links').status).toBe('unknown');
+    expect(check(s, 'schema').status).toBe('unknown');
+    expect(check(s, 'crawl').status).toBe('unknown');
   });
 });
 

@@ -5,14 +5,14 @@ import { SRC } from '../../state/sources';
 import { ListTable } from '../../components/table';
 import { useStore } from '../../state/store';
 import { overallScore, TARGET } from '../../state/scoring';
-import { PILLARS } from '../../fixtures/pillars';
-import { findings, waitingApprovals, runningWork, recentlyVerified, lastCompleteScan, nextScanAt } from '../../state/selectors';
+import { PILLARS } from '../../state/catalog';
+import { findings, runningWork, recentlyVerified, lastCompleteScan, nextScanAt } from '../../state/selectors';
 import { Page, Card, StatTile, SemiGauge, Ring, Bar, SeverityBar, Pill, Steps, scoreTone, Notice } from '../../components/viz';
-import { BatchBadge, Loading } from '../../components/ui';
+import { BatchBadge } from '../../components/ui';
 import { LineChart } from '../../components/charts';
 import { FindingsList, ReanalyzeButton, sevCounts, bandTone } from './shared';
 import { areaHref, SECTION_TABS } from '../../routes';
-import { fmtDateTime, fmtRelative, fmtNum } from '../../fixtures/util';
+import { fmtDateTime, fmtRelative, fmtNum } from '../../lib/format';
 import { useToast } from '../../host/Toast';
 import { hasFirstAudit } from '../../state/firstAudit';
 import { useMatchHeight } from '../../lib/useMatchHeight';
@@ -30,17 +30,16 @@ function noReading(signal: Signal<unknown> | undefined, connect: { href: string;
 }
 
 export function Dashboard() {
-  const { state, isLive } = useStore(); const toast = useToast(); const fit = useMatchHeight();
-  if (state.flags.loadingDemo) return <Page heading="Dashboard"><Loading label="Loading store health" variant="dashboard" /></Page>;
+  const { state } = useStore(); const toast = useToast(); const fit = useMatchHeight();
   // A connected store with a finished audit shows it, whether or not the setup answers are complete: results are never held behind setup.
-  if (!state.onboarding.completed && !(isLive && hasFirstAudit(state))) {
+  if (!state.onboarding.completed && !hasFirstAudit(state)) {
     return (
       <Page heading="Welcome to Rankvora AI" description={`${state.store.name} is connected. Finish onboarding to run the first audit. Nothing changes in the store unless you choose it.`}>
         <Card tint>
           <div className="rv-row rv-between" style={{ gap: 20 }}>
             <div className="rv-row" style={{ gap: 18, flexWrap: 'nowrap' }}>
               <Ring value={Math.round(((state.onboarding.step - 1) / SECTION_TABS.onboarding.length) * 100)} size={84} stroke={9} tone="info" label="Setup progress">{state.onboarding.step - 1}/{SECTION_TABS.onboarding.length}</Ring>
-              <div className="rv-col" style={{ gap: 4, maxWidth: '62ch' }}><span className="rv-h3" style={{ fontSize: 18 }}>{state.onboarding.step > 1 ? 'Pick up where you left off' : 'Get set up in five short steps'}</span><span className="rv-muted">Rankvora syncs your store and suggests your industry, keywords and competitors. You confirm, and the first audit starts. It takes about two minutes.</span></div>
+              <div className="rv-col" style={{ gap: 4, maxWidth: '62ch' }}><span className="rv-h3" style={{ fontSize: 18 }}>{state.onboarding.step > 1 ? 'Pick up where you left off' : 'Get set up in five short steps'}</span><span className="rv-muted">Rankvora syncs your store and suggests your industry, keywords and competitors. You confirm, and the first audit starts.</span></div>
             </div>
             <s-button variant="primary" href={`/onboarding/${SECTION_TABS.onboarding[Math.min(SECTION_TABS.onboarding.length - 1, Math.max(0, state.onboarding.step - 1))].id}`}>{state.onboarding.step > 1 ? `Continue onboarding (step ${Math.min(state.onboarding.step, SECTION_TABS.onboarding.length)} of ${SECTION_TABS.onboarding.length})` : 'Start onboarding'}</s-button>
           </div>
@@ -49,16 +48,14 @@ export function Dashboard() {
       </Page>
     );
   }
-  const o = overallScore(state); const all = findings(state); const open = all.filter((f) => f.result.status === 'open'); const passed = all.filter((f) => f.result.status === 'passed'); const counts = sevCounts(open);
-  const scan = lastCompleteScan(state); const running = runningWork(state); const approvals = waitingApprovals(state); const verified = recentlyVerified(state); const next = nextScanAt(state, isLive);
+  const o = overallScore(state); const all = findings(state); const open = all.filter((f) => f.result.status === 'open'); const counts = sevCounts(open);
+  const scan = lastCompleteScan(state); const running = runningWork(state); const verified = recentlyVerified(state); const next = nextScanAt(state);
   const history = state.scoreHistory; const prev = history.length > 1 ? history[history.length - 2] : null; const delta = o.score !== null && prev?.overall != null ? o.score - prev.overall : null;
-  const gsc = state.connections.find((c) => c.id === 'gsc'); const ga4 = state.connections.find((c) => c.id === 'ga4'); const psi = state.connections.find((c) => c.id === 'psi');
-  const last28 = state.traffic.slice(-28); const clicks = last28.reduce((a, d) => a + d.organicClicks, 0); const aiVisits = last28.reduce((a, d) => a + d.aiReferral, 0);
-  // A connected store's two Google outcome tiles come from the server's own readings: a real number, or the reason there is none. Never a 0 for a source that was not read.
+  // The two Google outcome tiles come from the server's own readings: a real number, or the reason there is none. Never a 0 for a source that was not read.
   const sigs = state.dashboardSignals; const searchSig = sigs?.searchTraffic; const referralSig = sigs?.aiReferrals;
   const search = searchSig?.status === 'ready' ? searchSig.data : null; const referrals = referralSig?.status === 'ready' ? referralSig.data : null;
-  const lcp = state.speedTests.filter((t) => t.templateId === 'tpl-product' && t.device === 'mobile').sort((a, b) => b.runAt.localeCompare(a.runAt))[0];
-  const promptArea = o.pillars.ai.areas.find((a) => a.area.id === 'prompt-tracking');
+  const speedSig = sigs?.mobileSpeed; const speed = speedSig?.status === 'ready' ? speedSig.data : null; const lcpSeconds = speed ? +(speed.lcpMs / 1000).toFixed(2) : null;
+  const mentionSig = sigs?.aiMentions; const mention = mentionSig?.status === 'ready' ? mentionSig.data : null;
   const expired = state.connections.filter((c) => c.status === 'expired' || c.status === 'failed');
   const todo = [!state.prompts.length && { title: 'AI prompt monitoring', text: 'Add the questions customers ask, to see whether assistants name your store.', href: '/ai/visibility', cta: 'Add questions' }, !state.aiSettings.indexNowPublished && { title: 'IndexNow key', text: 'Publish a key file so page changes reach Bing and other engines at once.', href: areaHref('sitemap-indexability'), cta: 'Set up' }, !state.aiSettings.llmsPublished && { title: 'llms.txt and agents.md', text: 'Generate both files from the catalogue and publish them at the storefront root.', href: '/ai/crawlers', cta: 'Generate' }].filter(Boolean) as { title: string; text: string; href: string; cta: string }[];
   const healthy = PILLARS.reduce((a, p) => a + o.pillars[p.id].healthy, 0); const analyzed = PILLARS.reduce((a, p) => a + o.pillars[p.id].analyzed, 0);
@@ -69,19 +66,17 @@ export function Dashboard() {
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); const a = document.createElement('a'); a.href = url; a.download = `rankvora-report-${history[history.length - 1]?.date ?? 'latest'}.csv`; a.click(); URL.revokeObjectURL(url); toast('Report exported as CSV');
   };
   const critical = open.filter((f) => f.severity === 'critical');
-  // A connected store says what the server says: off, the date it gave, due now (the next check starts it), or not known yet. Only the demo works a date out itself.
-  const scheduleLine = !isLive ? `Next scheduled audit: ${next ? fmtDateTime(next) : 'on demand'}.`
-    : state.schedule.enabled === undefined ? 'Next scheduled audit: not known yet.'
+  // Says what the server says: off, the date it gave, due now (the next check starts it), or not known yet.
+  const scheduleLine = state.schedule.enabled === undefined ? 'Next scheduled audit: not known yet.'
     : !state.schedule.enabled ? 'Automatic audits are off.'
     : !next ? 'Next scheduled audit: on demand.'
     : new Date(next).getTime() <= Date.now() ? 'Next scheduled audit: due now, it starts at the next check.'
     : `Next scheduled audit: ${fmtDateTime(next)}.`;
-  // A connected store counts areas, not the demo's list of sample checks, which a live audit never ran.
   const measuredAreas = PILLARS.flatMap((p) => o.pillars[p.id].areas).filter((a) => a.status === 'measured' && a.score !== null);
   const goodAreas = measuredAreas.filter((a) => (a.score ?? 0) >= 75).length;
   return (
     <Page heading="Dashboard" description={`What is healthy, what changed and what to fix next for ${state.store.name} (${state.store.domain}). ${scan ? `Analyzed ${fmtRelative(scan.startedAt)}.` : 'Not analyzed yet.'}`} actions={<s-button icon="settings" href="/onboarding">Setup and preferences</s-button>}>
-      {isLive && !state.onboarding.completed && <Notice tone="info" heading="Finish setting up Rankvora"><s-paragraph>Your first audit is done. Answer a few questions about your business so the next audits and fixes fit your store.</s-paragraph><s-button slot="primary-action" href="/onboarding">Continue setup</s-button></Notice>}
+      {!state.onboarding.completed && <Notice tone="info" heading="Finish setting up Rankvora"><s-paragraph>Your first audit is done. Answer a few questions about your business so the next audits and fixes fit your store.</s-paragraph><s-button slot="primary-action" href="/onboarding">Continue setup</s-button></Notice>}
       {critical.length > 0 && <Notice tone="critical" heading={`${critical.length} critical issue${critical.length === 1 ? '' : 's'} open`}><s-paragraph>{critical[0].issue.title}: {critical[0].result.observed}</s-paragraph><s-button slot="primary-action" href={`/issue/${critical[0].issue.id}`}>Review</s-button></Notice>}
       {expired.length > 0 && critical.length === 0 && <Notice tone="warning" heading={`${expired.map((c) => c.provider).join(', ')} need${expired.length === 1 ? 's' : ''} attention`}><s-paragraph>Measurements that depend on these sources are paused until they are reconnected.</s-paragraph><s-button slot="primary-action" href="/integrations">Open integrations</s-button></Notice>}
       {o.provisional && critical.length === 0 && expired.length === 0 && <Notice tone="warning" heading="Scores are provisional"><s-paragraph>Only {o.measured} of {o.total} sub-areas were measured in the last audit. Unmeasured areas earn no score and are left out, so numbers can move when they are measured.</s-paragraph>{scan && <s-button slot="primary-action" href={`/dashboard/audits/${scan.id}`}>See audit notes</s-button>}</Notice>}
@@ -91,16 +86,14 @@ export function Dashboard() {
           <div className="rv-col rv-center" style={{ gap: 12 }}>
             <SemiGauge value={o.score} label="Store health" caption={`Target ${TARGET} · ${o.measured} of ${o.total} areas measured${o.provisional ? ' · provisional' : ''}`} />
             {delta !== null && delta !== 0 && <span className={`rv-delta ${delta > 0 ? 'up' : 'down'}`}>{delta > 0 ? '▲' : '▼'} {Math.abs(delta)} since the previous audit</span>}
-            <div className="rv-row" style={{ justifyContent: 'center' }}><ReanalyzeButton label="Rescan" /><s-button href="/content/approvals">Review approvals{approvals.length ? ` (${approvals.length})` : ''}</s-button></div>
+            <div className="rv-row" style={{ justifyContent: 'center' }}><ReanalyzeButton label="Rescan" /><s-button href="/content/approvals">Review approvals</s-button></div>
           </div>
           <div className="rv-col" style={{ gap: 14 }}>
             <div className="rv-tiles">
-              <StatTile icon="search" tone="info" label="Pages scanned" value={scan?.urlsCrawled ?? 0} sub={scan ? <>{`of ${fmtNum(scan.urlsPlanned)} public URLs`}{isLive && scan.crawlNote ? <><br />{scan.crawlNote}</> : null}</> : 'No audit yet'} />
+              <StatTile icon="search" tone="info" label="Pages scanned" value={scan ? scan.urlsCrawled : null} sub={scan ? <>{`of ${fmtNum(scan.urlsPlanned)} public URLs`}{scan.crawlNote ? <><br />{scan.crawlNote}</> : null}</> : 'No audit yet'} />
               <StatTile icon="alert-diamond" tone="critical" label="Critical issues" value={counts.critical} valueTone={counts.critical ? 'critical' : undefined} sub="override the status label" />
               <StatTile icon="alert-triangle" tone="warning" label="Need improvement" value={counts.high + counts.medium + counts.low} valueTone={counts.high ? 'warning' : undefined} sub={`${counts.high} high · ${counts.medium} medium · ${counts.low} low`} />
-              {isLive
-                ? <StatTile icon="check-circle" tone="success" label="Healthy areas" value={goodAreas} valueTone="success" sub={`scoring 75 or more, of ${measuredAreas.length} measured`} />
-                : <StatTile icon="check-circle" tone="success" label="Good results" value={passed.length} valueTone="success" sub={`of ${all.length} checks`} />}
+              <StatTile icon="check-circle" tone="success" label="Healthy areas" value={goodAreas} valueTone="success" sub={`scoring 75 or more, of ${measuredAreas.length} measured`} />
               <StatTile icon="heart" tone="success" label="Healthy items" value={healthy} sub={`of ${fmtNum(analyzed)} analyzed`} />
             </div>
             <SeverityBar counts={counts} />
@@ -116,7 +109,7 @@ export function Dashboard() {
               <div className="rv-tile-h"><b>{p.label}</b><Pill tone={bandTone(ps.tone)}>{ps.label}</Pill></div>
               <div className="rv-tile-m"><Ring value={ps.score} label={`${p.label} score`} /><div className="rv-col" style={{ flex: 1, alignItems: 'flex-start' }}>{d !== null && d !== 0 && <span className={`rv-delta ${d > 0 ? 'up' : 'down'}`}>{d > 0 ? '▲' : '▼'} {Math.abs(d)}</span>}</div></div>
               <Bar value={ps.score ?? 0} max={100} marker={TARGET} tone={scoreTone(ps.score)} label={`${p.label}: ${ps.score ?? 0} of 100, target ${TARGET}`} />
-              <div className="rv-tile-foot"><span>{ps.score !== null ? `${Math.max(0, TARGET - ps.score)} to target${isLive ? '' : ` · weight ${p.weight}%`}` : ps.measured ? (isLive ? `Only ${ps.measured} of ${ps.total} areas measured` : 'Too few areas measured') : 'Not measured'}</span><span>{ps.open} open</span></div>
+              <div className="rv-tile-foot"><span>{ps.score !== null ? `${Math.max(0, TARGET - ps.score)} to target` : ps.measured ? `Only ${ps.measured} of ${ps.total} areas measured` : 'Not measured'}</span><span>{ps.open} open</span></div>
             </Link>
           ); })}
       </div>
@@ -127,14 +120,10 @@ export function Dashboard() {
         </Card>
         <Card source={'Google Search Console, Google Analytics, PageSpeed Insights and AI assistants'} title="Outcomes" subtitle="Read from your own connected sources. They never feed the health score.">
         <div className="rv-tiles">
-          {isLive
-            ? <StatTile icon="cursor" tone="info" label="Organic clicks (28 d)" value={search ? search.clicks : null} spark={search?.daily && search.daily.length > 1 ? search.daily.map((d) => d.clicks) : undefined} sub={search ? `Google Search Console${search.changePercent !== null ? ` · ${search.changePercent > 0 ? '+' : ''}${search.changePercent}% vs the 28 days before` : ''}` : noReading(searchSig, { href: '/integrations/gsc', connect: 'Connect Search Console', property: 'Choose a Search Console property' })} />
-            : <StatTile icon="cursor" tone="info" label="Organic clicks (28 d)" value={gsc?.status === 'connected' ? clicks : null} spark={gsc?.status === 'connected' ? last28.map((d) => d.organicClicks) : undefined} sub={gsc?.status === 'connected' ? 'Google Search Console' : <s-link href="/integrations/gsc">Connect Search Console</s-link>} />}
-          <StatTile icon="bolt" tone={lcp && lcp.lab.lcp > 2.5 ? 'warning' : 'success'} label="Mobile LCP (product)" value={psi?.status === 'connected' && lcp ? lcp.lab.lcp : null} unit={psi?.status === 'connected' && lcp ? 's' : undefined} valueTone={lcp && lcp.lab.lcp > 2.5 && psi?.status === 'connected' ? 'warning' : undefined} sub={psi?.status === 'connected' ? <s-link href="/speed">PageSpeed lab test · good is 2.5 s</s-link> : 'PageSpeed measurement unavailable'} />
-          <StatTile icon="chat" tone="accent" label="AI mention rate" value={promptArea?.score ?? null} unit={promptArea?.score != null ? '%' : undefined} spark={state.prompts[0]?.trend.map((t) => t.mentionRate)} sub={promptArea?.score != null ? `${state.prompts.length} tracked questions` : <s-link href="/ai/visibility">Track shopper questions</s-link>} />
-          {isLive
-            ? <StatTile icon="wand" tone="success" label="AI referral visits (28 d)" value={referrals ? referrals.sessions : null} sub={referrals ? 'Google Analytics 4 · a minimum, not a full count' : noReading(referralSig, { href: '/integrations/ga4', connect: 'Connect Google Analytics', property: 'Choose a Google Analytics property' })} />
-            : <StatTile icon="wand" tone="success" label="AI referral visits (28 d)" value={ga4?.status === 'connected' ? aiVisits : null} spark={ga4?.status === 'connected' ? last28.map((d) => d.aiReferral) : undefined} sub={ga4?.status === 'connected' ? 'Google Analytics 4' : <s-link href="/integrations/ga4">Connect Google Analytics</s-link>} />}
+          <StatTile icon="cursor" tone="info" label="Organic clicks (28 d)" value={search ? search.clicks : null} spark={search?.daily && search.daily.length > 1 ? search.daily.map((d) => d.clicks) : undefined} sub={search ? `Google Search Console${search.changePercent !== null ? ` · ${search.changePercent > 0 ? '+' : ''}${search.changePercent}% vs the 28 days before` : ''}` : noReading(searchSig, { href: '/integrations/gsc', connect: 'Connect Search Console', property: 'Choose a Search Console property' })} />
+          <StatTile icon="bolt" tone={speed && speed.rating !== 'good' ? 'warning' : 'success'} label="Mobile LCP" value={lcpSeconds} unit={lcpSeconds !== null ? 's' : undefined} valueTone={speed && speed.rating !== 'good' ? 'warning' : undefined} sub={speed ? <s-link href="/speed">{`PageSpeed ${speed.source === 'field' ? 'real-visitor data' : 'lab test'} · good is 2.5 s`}</s-link> : noReading(speedSig, { href: '/speed', connect: 'Open Speed', property: 'Open Speed' })} />
+          <StatTile icon="chat" tone="accent" label="AI mention rate" value={mention ? Math.round(mention.rate * 100) : null} unit={mention ? '%' : undefined} spark={mention?.series && mention.series.length > 1 ? mention.series.map((t) => Math.round(t.rate * 100)) : undefined} sub={mention ? `${mention.mentions} of ${mention.samples} sampled answers${mention.provisional ? ' · early read' : ''}` : <s-link href="/ai/visibility">Track shopper questions</s-link>} />
+          <StatTile icon="wand" tone="success" label="AI referral visits (28 d)" value={referrals ? referrals.sessions : null} sub={referrals ? 'Google Analytics 4 · a minimum, not a full count' : noReading(referralSig, { href: '/integrations/ga4', connect: 'Connect Google Analytics', property: 'Choose a Google Analytics property' })} />
         </div>
       </Card>
       </div>

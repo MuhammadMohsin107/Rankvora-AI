@@ -309,3 +309,92 @@ describe('ShopifyClient · a request that never answers', () => {
     await assert.rejects(client.graphql('{ shop { name } }'), (error: unknown) => error instanceof StoreDataError && error.code === 'API_UNAVAILABLE');
   });
 });
+
+describe('ShopifyClient · what the read cost', () => {
+  it('sums Shopify’s own cost answers and the time slept for the bucket — nothing estimated', async () => {
+    let calls = 0;
+    const { client, sleeps } = makeClient(async () => {
+      calls += 1;
+      if (calls === 1) {
+        // Comfortable: no pause.
+        return gqlResponse({ data: { ok: 1 }, extensions: { cost: { requestedQueryCost: 300, actualQueryCost: 120, throttleStatus: { maximumAvailable: 2000, currentlyAvailable: 1500, restoreRate: 100 } } } });
+      }
+      if (calls === 2) {
+        // Refused: the client waits for the bucket, then asks again.
+        return gqlResponse({
+          errors: [{ message: 'Throttled', extensions: { code: 'THROTTLED' } }],
+          extensions: { cost: { requestedQueryCost: 300, throttleStatus: { maximumAvailable: 2000, currentlyAvailable: 0, restoreRate: 100 } } },
+        });
+      }
+      // Answered, but the bucket is now below the floor: a pre-emptive pause follows.
+      return gqlResponse({ data: { ok: 2 }, extensions: { cost: { requestedQueryCost: 300, actualQueryCost: 200, throttleStatus: { maximumAvailable: 2000, currentlyAvailable: 100, restoreRate: 100 } } } });
+    });
+
+    await client.graphql('query { ok }');
+    await client.graphql('query { ok }');
+    const usage = client.usage();
+
+    assert.equal(usage.requests, 3, 'the refused attempt was still a request Shopify answered');
+    assert.equal(usage.requestedCost, 900);
+    // Actual cost is only what Shopify reported as charged; a THROTTLED answer reports none.
+    assert.equal(usage.actualCost, 320);
+    assert.equal(usage.throttleWaitMs, sleeps.reduce((sum, ms) => sum + ms, 0));
+    assert.ok(usage.throttleWaitMs > 0);
+    assert.deepEqual(usage.bucket, { maximumAvailable: 2000, restoreRate: 100 });
+  });
+
+  it('starts at zero and records nothing it was not told', async () => {
+    const { client } = makeClient(async () => gqlResponse({ data: { ok: 1 } }));
+    assert.deepEqual(client.usage(), { requests: 0, requestedCost: 0, actualCost: 0, throttleWaitMs: 0, bucket: null });
+    await client.graphql('query { ok }');
+    assert.deepEqual(client.usage(), { requests: 1, requestedCost: 0, actualCost: 0, throttleWaitMs: 0, bucket: null });
+  });
+
+  it('is a copy: changing what usage() returned does not change the record', async () => {
+    const { client } = makeClient(async () => gqlResponse({ data: { ok: 1 }, extensions: THROTTLE_OK }));
+    await client.graphql('query { ok }');
+    const first = client.usage();
+    first.requests = 99;
+    if (first.bucket) first.bucket.restoreRate = 1;
+    assert.equal(client.usage().requests, 1);
+    assert.equal(client.usage().bucket?.restoreRate, 100);
+  });
+});
+
+describe('ShopifyClient.paginate · continuation cursor', () => {
+  function pages(perPage: number, total: number) {
+    return async (_url: string, init?: { body?: string }) => {
+      const { variables } = JSON.parse(init?.body ?? '{}') as { variables: { first: number; after: string | null } };
+      const start = variables.after ? Number(variables.after.slice(1)) : 0;
+      const nodes = Array.from({ length: Math.min(variables.first, perPage, total - start) }, (_, i) => ({ id: start + i + 1 }));
+      const end = start + nodes.length;
+      return gqlResponse({ data: { things: { nodes, pageInfo: { hasNextPage: end < total, endCursor: `c${end}` } } } });
+    };
+  }
+  const select = (data: { things: Connection<{ id: number }> }) => data.things;
+
+  it('hands back the cursor of the last page read when it stopped at the limit', async () => {
+    const { client } = makeClient(pages(250, 1000));
+    const result = await client.paginate('query', select, 500);
+    assert.equal(result.items.length, 500);
+    assert.equal(result.truncated, true);
+    // The next page of the same connection begins right after item 500.
+    assert.equal(result.endCursor, 'c500');
+  });
+
+  it('still hands back the last cursor when the list was read to the end', async () => {
+    const { client } = makeClient(pages(250, 300));
+    const result = await client.paginate('query', select, 1000);
+    assert.equal(result.items.length, 300);
+    assert.equal(result.truncated, false);
+    assert.equal(result.endCursor, 'c300');
+  });
+
+  it('gives no cursor when a page overshot the limit, so nothing is skipped by continuing from it', async () => {
+    // Shopify should never return more than asked, but a cursor past cut items would be wrong.
+    const { client } = makeClient(async () => gqlResponse({ data: { things: { nodes: [{ id: 1 }, { id: 2 }, { id: 3 }], pageInfo: { hasNextPage: true, endCursor: 'c3' } } } }));
+    const result = await client.paginate('query', select, 2);
+    assert.equal(result.items.length, 2);
+    assert.equal(result.endCursor, null);
+  });
+});

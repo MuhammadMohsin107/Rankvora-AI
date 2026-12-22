@@ -1,3 +1,4 @@
+import { ApiError } from '../middleware/error.js';
 import { resolveStoreDataProvider } from '../audit-engine/store-data/index.js';
 import type { SnapshotProduct, StoreSnapshot } from '../audit-engine/store-data/types.js';
 import { assess as assessAgentic } from '../audit-engine/checks/ai-discovery/agentic-attrs.js';
@@ -201,6 +202,10 @@ function assessProduct(snapshot: StoreSnapshot, product: SnapshotProduct): Produ
 export async function getProductAiReadiness(storeId: number): Promise<ProductReadinessResult> {
   const provider = await resolveStoreDataProvider(storeId);
   const snapshot = await provider.buildSnapshot();
+  // A failed products read is not an empty catalogue: say so rather than report "0 products analysed".
+  if (!snapshot.coverage.products) {
+    throw new ApiError(502, 'Rankvora AI could not read your products from Shopify just now, so their readiness could not be measured. Try again shortly.', 'PRODUCTS_UNREADABLE');
+  }
 
   // Published products only — the same rule the three audit checks now apply, so this list and
   // their sub-pillar pages count the same products.

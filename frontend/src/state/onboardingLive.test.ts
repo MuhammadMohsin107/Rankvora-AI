@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { backendActionFor, createEmptyLiveState, clearOnboardingSuggestionsCache, hydrateLiveStateDetailed } from './backendSync';
 import { buildStepPayloads, industryLabel, pillarFor } from './onboardingMapping';
-import type { DemoState, GuidedSetup } from './types';
+import type { StoreState, GuidedSetup } from './types';
 import * as apiMod from '../lib/api';
 import * as onboardingRepo from '../data/onboarding.repository';
 import * as auditsRepo from '../data/audits.repository';
@@ -15,7 +15,7 @@ beforeEach(() => {
 const job = { id: 9, storeId: 1, type: 'audit', status: 'queued', progress: 0, stage: null, error: null, auditId: null, startedAt: null, finishedAt: null, createdAt: '' } as const;
 
 /** A merchant who has answered every question on the screen the way a connected store holds them. */
-function answered(patch: Partial<GuidedSetup> = {}): DemoState {
+function answered(patch: Partial<GuidedSetup> = {}): StoreState {
   const state = createEmptyLiveState();
   state.store.name = 'Cedar & Loom';
   state.onboarding.setup = {

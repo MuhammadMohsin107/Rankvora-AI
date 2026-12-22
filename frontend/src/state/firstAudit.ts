@@ -1,4 +1,4 @@
-import type { DemoState } from './types';
+import type { StoreState } from './types';
 
 /** Where a merchant starts their first analysis. */
 export const AUDIT_STORE_PATH = '/audit-store';
@@ -8,16 +8,14 @@ export const AUDIT_STORE_PATH = '/audit-store';
  *
  * "Unknown" (the server has not answered, so `onboarding.audit` is absent) is NOT "none yet": nothing is
  * decided from it, so a failed request can never send a merchant to the wrong page or past the audit.
- * The demo is a self-contained simulation with its own onboarding and is never held back.
  */
-export function needsFirstAudit(state: Pick<DemoState, 'onboarding'>, isLive: boolean): boolean {
-  if (!isLive) return false;
+export function needsFirstAudit(state: Pick<StoreState, 'onboarding'>): boolean {
   const audit = state.onboarding.audit;
   return audit !== undefined && !audit.firstAuditAt;
 }
 
 /** True when the server says a finished analysis of this store exists. */
-export function hasFirstAudit(state: Pick<DemoState, 'onboarding'>): boolean {
+export function hasFirstAudit(state: Pick<StoreState, 'onboarding'>): boolean {
   return Boolean(state.onboarding.audit?.firstAuditAt);
 }
 

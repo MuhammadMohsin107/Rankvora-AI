@@ -408,8 +408,8 @@ export const handlesRedirectsCheck: AuditCheck = {
     const redirectCount = redirects.items.length;
 
     if (analyzed === 0) {
-      if (!index || incomplete.length === 4) {
-        return unavailableResult('handles-redirects', 'Your store has no URL redirects, and Rankvora AI could not read your products, collections, pages or articles to check their handles.');
+      if (!index || incomplete.length > 0) {
+        return unavailableResult('handles-redirects', 'Your store has no URL redirects, and Rankvora AI could not read all of your products, collections, pages or articles to check their handles.');
       }
     }
 

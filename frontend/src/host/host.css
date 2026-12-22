@@ -1,4 +1,4 @@
-/* Simulated Shopify admin host frame (new admin look: dark sidebar, light rounded app panel).
+/* Shopify admin host frame (dark sidebar, light rounded app panel).
    Styles ONLY the preview shell and the developer toolbar; the app surface has its own stylesheet. */
 :root { --host-ink: #1a1a1a; --host-side-fg: #e3e3e3; --host-side-muted: #a3a3a3; --host-panel: #f1f1f1; --host-font: Inter, -apple-system, BlinkMacSystemFont, "San Francisco", "Segoe UI", Roboto, "Helvetica Neue", sans-serif; }
 * { box-sizing: border-box; }
@@ -35,7 +35,7 @@ html, body { margin: 0; background: var(--host-ink); font-family: var(--host-fon
 .host-titlebar .trail a:hover { color: #1a1a1a; background: #f1f1f1; } .host-titlebar .trail a:focus-visible { outline: 2px solid #2463bc; outline-offset: 1px; }
 .host-titlebar .trail li.app a { color: #1a1a1a; font-weight: 600; } .host-titlebar .trail li.current > span:not(.sep) { color: #1a1a1a; font-weight: 600; }
 .host-titlebar .trail .sep { color: #b5b5b5; flex: 0 0 auto; }
-.host-titlebar .demo-tag { font-size: 11px; color: #616161; border: 1px solid #d5d5d5; border-radius: 999px; padding: 2px 9px; }
+.host-titlebar .store-tag { font-size: 11px; color: #616161; border: 1px solid #d5d5d5; border-radius: 999px; padding: 2px 9px; }
 .host-titlebar .menu-btn { display: none; }
 .host-main { flex: 1; min-width: 0; padding: 14px 20px 40px; }
 .host-footer-note { text-align: center; font-size: 11.5px; color: #8a8a8a; padding: 28px 16px 8px; }
@@ -45,7 +45,7 @@ html, body { margin: 0; background: var(--host-ink); font-family: var(--host-fon
 .polaris-missing { max-width: 640px; margin: 48px auto; background: #fff; border: 1px solid #e1e1e1; border-radius: 12px; padding: 24px; font-size: 14px; line-height: 1.5; } .polaris-missing code { background: #f1f1f1; padding: 1px 4px; border-radius: 4px; }
 .host-loading { display: grid; place-items: center; min-height: 50vh; color: #b5b5b5; font-size: 13px; }
 @media (max-width: 900px) {
-  .host-titlebar .menu-btn { display: grid; } .host-titlebar .demo-tag { display: none; }
+  .host-titlebar .menu-btn { display: grid; } .host-titlebar .store-tag { display: none; }
   /* Narrow screens: keep the app icon and the current page; the back button reaches the parent. */
   .host-titlebar .trail li:not(.app):not(.current), .host-titlebar .trail li.app span:not(.app-ico) { display: none; }
   .host-sidebar { position: fixed; left: 0; top: 0; bottom: 0; height: auto; z-index: 40; background: var(--host-ink); transform: translateX(-100%); transition: transform .15s ease; box-shadow: 4px 0 16px rgba(0,0,0,.3); }

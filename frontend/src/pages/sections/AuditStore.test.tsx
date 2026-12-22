@@ -2,12 +2,12 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createEmptyLiveState } from '../../state/backendSync';
-import type { DemoState } from '../../state/types';
+import type { StoreState } from '../../state/types';
 import type { JobRow } from '../../data/api.types';
 import type { OnboardingSnapshot } from '../../data/onboarding.repository';
 import { ApiError } from '../../lib/api';
 
-const { store } = vi.hoisted(() => ({ store: { state: null as unknown as DemoState, isLive: true, refreshLive: null as unknown as ReturnType<typeof vi.fn> } }));
+const { store } = vi.hoisted(() => ({ store: { state: null as unknown as StoreState, isLive: true, refreshLive: null as unknown as ReturnType<typeof vi.fn> } }));
 vi.mock('../../state/store', () => ({ useStore: () => ({ state: store.state, dispatch: vi.fn(), isLive: store.isLive, syncStatus: 'ready', loadProblem: null, refreshLive: store.refreshLive }) }));
 
 import * as auditsRepo from '../../data/audits.repository';
@@ -19,7 +19,7 @@ const job = (patch: Partial<JobRow> = {}): JobRow => ({ id: 20, storeId: 1, type
 const snapshot = (detail: string, firstAuditAt: string | null = null): OnboardingSnapshot => ({ firstAuditAt, capabilities: [{ key: 'first_audit', label: 'First analysis', status: 'action_required', detail, action: null }] } as unknown as OnboardingSnapshot);
 const NONE = 'Your store has not been analysed yet.';
 
-function liveState(audit: { firstAuditAt: string | null; running: boolean; stage: string | null }): DemoState {
+function liveState(audit: { firstAuditAt: string | null; running: boolean; stage: string | null }): StoreState {
   const s = createEmptyLiveState();
   s.store.name = 'Acme Store';
   s.store.myshopifyDomain = 'acme-store.myshopify.com';

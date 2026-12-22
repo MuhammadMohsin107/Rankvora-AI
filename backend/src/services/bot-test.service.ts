@@ -304,15 +304,15 @@ function buildSummary(input: {
   if (!allowed) {
     return `robots.txt disallows ${crawler.name} for this path. The server answered HTTP ${status}, but a compliant crawler never sends the request — so in practice ${crawler.name} sees nothing here. ${crawler.effect}`;
   }
+  const robotsNote = robotsFetched ? '' : ' (robots.txt could not be fetched, so the spec default — allow — was applied.)';
   if (status === null || status >= 400) {
-    return `robots.txt admits ${crawler.name}, but the server answered HTTP ${status ?? '—'} — so there is nothing for it to read at this URL.`;
+    return `robots.txt admits ${crawler.name}, but the server answered HTTP ${status ?? '—'} — so there is nothing for it to read at this URL.${robotsNote}`;
   }
   if (status >= 300) {
-    return `robots.txt admits ${crawler.name}, and the server redirected the request (HTTP ${status}). Check that the destination is the page you expect.`;
+    return `robots.txt admits ${crawler.name}, and the server redirected the request (HTTP ${status}). Check that the destination is the page you expect.${robotsNote}`;
   }
   if (textLength === 0) {
-    return `robots.txt admits ${crawler.name} and the server returned HTTP ${status}, but no readable text was found in the response. An assistant fetching this URL would have nothing to quote.`;
+    return `robots.txt admits ${crawler.name} and the server returned HTTP ${status}, but no readable text was found in the response. An assistant fetching this URL would have nothing to quote.${robotsNote}`;
   }
-  const robotsNote = robotsFetched ? '' : ' (robots.txt could not be fetched, so the spec default — allow — was applied.)';
   return `${crawler.name} can read this page: robots.txt admits it, the server returned HTTP ${status}, and ${textLength.toLocaleString()} characters of readable text came back.${robotsNote}`;
 }

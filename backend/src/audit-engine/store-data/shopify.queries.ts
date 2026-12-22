@@ -796,12 +796,16 @@ export async function fetchTheme(client: ShopifyClient): Promise<FetchedTheme | 
       if (!content) continue;
       if (node.filename === 'config/settings_data.json') {
         // Shopify writes this file with a leading /* ... */ banner — strip it before parsing.
-        const parsed = JSON.parse(content.replace(/^\s*\/\*[\s\S]*?\*\//, '')) as { current?: unknown };
-        const current = parsed.current;
-        const blocks = current && typeof current === 'object' ? (current as { blocks?: Record<string, { type?: string; disabled?: boolean }> }).blocks ?? {} : {};
-        appEmbeds = Object.values(blocks)
-          .filter((block) => typeof block?.type === 'string')
-          .map((block) => ({ type: block.type as string, disabled: Boolean(block.disabled) }));
+        const parsed = JSON.parse(content.replace(/^\s*\/\*[\s\S]*?\*\//, '')) as { current?: unknown; presets?: Record<string, unknown> };
+        // `current` is either the settings themselves or the NAME of the preset that holds them.
+        const current = typeof parsed.current === 'string' ? parsed.presets?.[parsed.current] : parsed.current;
+        // Anything else is unreadable, which stays null (unknown), never an empty list ("no apps").
+        if (current && typeof current === 'object') {
+          const blocks = (current as { blocks?: Record<string, { type?: string; disabled?: boolean }> }).blocks ?? {};
+          appEmbeds = Object.values(blocks)
+            .filter((block) => typeof block?.type === 'string')
+            .map((block) => ({ type: block.type as string, disabled: Boolean(block.disabled) }));
+        }
       }
       if (node.filename === 'layout/theme.liquid') {
         // Only absolute URLs count: Liquid-served theme assets are already measured by size
@@ -912,10 +916,12 @@ async function paginateAll<T, D>(
   query: string,
   select: (data: D) => RawConnection<T> | null | undefined,
   onPage?: (itemsRead: number) => Promise<void> | void,
+  startAfter: string | null = null,
 ): Promise<{ items: T[]; stalled: boolean }> {
   const items: T[] = [];
   const seen = new Set<string>();
-  let after: string | null = null;
+  let after: string | null = startAfter;
+  if (startAfter) seen.add(startAfter);
   for (;;) {
     const data: D = await client.graphql<D>(query, { first: 250, after });
     const connection = select(data);
@@ -960,17 +966,24 @@ interface RawHandleNode {
  * Every handle of one resource type, read to the end of Shopify's list with only the fields a
  * handle audit needs. Used when the catalogue fetch did not already read the complete list — it
  * caps collections, pages and articles, and products beyond a memory ceiling.
+ *
+ * `after` starts the read from a cursor of the SAME connection, in its default order: the
+ * catalogue read already walked the list up to there, so the handles it holds are reused and
+ * only the rest is read. On a 10,000-product store that is the difference between forty more
+ * requests against Shopify's cost bucket and one.
  */
 export async function fetchAllHandles(
   client: ShopifyClient,
   type: HandleResourceType,
   onPage?: (itemsRead: number) => Promise<void> | void,
+  after: string | null = null,
 ): Promise<{ items: SnapshotHandle[]; stalled: boolean }> {
   const { items, stalled } = await paginateAll<RawHandleNode, Record<string, RawConnection<RawHandleNode>>>(
     client,
     HANDLE_QUERIES[type],
     (data) => data[CONNECTION_KEY[type]],
     onPage,
+    after,
   );
   const handles: SnapshotHandle[] = [];
   for (const node of items) {

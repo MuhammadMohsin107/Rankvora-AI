@@ -498,3 +498,92 @@ describe('ShopifyStoreDataProvider variant completion', () => {
     assert.ok(snapshot.warnings.some((warning) => /variants: product 6 could not be read in full — .*Internal error/.test(warning)));
   });
 });
+
+describe('ShopifyStoreDataProvider handle index · a catalogue cut at the ceiling', () => {
+  /** Products are read in pages of up to `perPage`; the handle query serves the same list, same order. */
+  function catalogue(total: number, perPage: number, options: { refuseContinuation?: boolean; totalsUnknown?: boolean } = {}) {
+    const handleCalls: Array<{ first: number; after: string | null }> = [];
+    let productPages = 0;
+    const page = (connection: string, first: number, after: string | null, node: (i: number) => unknown) => {
+      const start = after ? Number(after.slice(1)) : 0;
+      const nodes = Array.from({ length: Math.max(0, Math.min(first, perPage, total - start)) }, (_, i) => node(start + i + 1));
+      const end = start + nodes.length;
+      return gqlResponse({ data: { [connection]: { nodes, pageInfo: { hasNextPage: end < total, endCursor: `c${end}` } } } });
+    };
+    const client = new ShopifyClient({
+      shopDomain: 'test.myshopify.com',
+      accessToken: 'token',
+      sleepImpl: async () => {},
+      maxRetries: 0,
+      fetchImpl: async (_url, init) => {
+        const { query, variables } = JSON.parse(init?.body ?? '{}') as { query: string; variables: { first: number; after: string | null } };
+        const name = query.match(/query\s+(\w+)/)?.[1] ?? '';
+        if (name === 'ScoreloShopIdentity') return gqlResponse({ data: SHOP });
+        if (name === 'ScoreloCatalogTotals') {
+          // With no total to size itself to, the read falls back to the configured product limit.
+          if (options.totalsUnknown) return gqlResponse({ errors: [{ message: 'Access denied for productsCount field', extensions: { code: 'ACCESS_DENIED' } }] });
+          return gqlResponse({ data: { productsCount: { count: total, precision: 'EXACT' }, collectionsCount: { count: 0, precision: 'EXACT' } } });
+        }
+        if (name === 'ScoreloProducts') {
+          productPages += 1;
+          return page('products', variables.first, variables.after, (i) => ({ id: `gid://shopify/Product/${i}`, handle: `p${i}`, status: 'ACTIVE', publishedAt: '2024-01-01T00:00:00Z' }));
+        }
+        if (name === 'ScoreloProductHandles') {
+          handleCalls.push({ first: variables.first, after: variables.after });
+          // Only the carried-over cursor is refused — the first handle request, which starts mid-list.
+          if (options.refuseContinuation && handleCalls.length === 1 && variables.after !== null) {
+            return gqlResponse({ errors: [{ message: 'Variable $after of type String was provided invalid value' }] });
+          }
+          return page('products', variables.first, variables.after, (i) => ({ id: `gid://shopify/Product/${i}`, handle: `p${i}`, status: 'ACTIVE', publishedAt: '2024-01-01T00:00:00Z' }));
+        }
+        if (name === 'ScoreloPolicies') return gqlResponse({ data: { shop: { shopPolicies: [] } } });
+        if (name === 'ScoreloUrlRedirects') return gqlResponse({ data: { urlRedirects: emptyConnection } });
+        const key = name.replace('Scorelo', '').toLowerCase();
+        return gqlResponse({ data: { [key]: emptyConnection } });
+      },
+    });
+    return { client, handleCalls, productPages: () => productPages };
+  }
+
+  it('reuses the handles it already read and continues from the catalogue’s last cursor instead of starting over', async () => {
+    // 7 products, pages of 2, limit 4 (no total to size to): the catalogue holds p1..p4 and stops with more to read.
+    const { client, handleCalls, productPages } = catalogue(7, 2, { totalsUnknown: true });
+    const snapshot = await new ShopifyStoreDataProvider(client, 42, 'test.myshopify.com', 4).buildSnapshot();
+    assert.equal(snapshot.products.length, 4);
+    assert.equal(snapshot.scope.productsTruncated, true);
+    assert.equal(productPages(), 2);
+
+    // The handle read picked up at c4 — the cursor the catalogue read stopped on — and read p5..p7.
+    assert.deepEqual(handleCalls.map((call) => call.after), ['c4', 'c6']);
+    const productHandles = snapshot.handleIndex?.handles.filter((handle) => handle.type === 'product').map((handle) => handle.handle);
+    assert.deepEqual(productHandles, ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7']);
+    assert.equal(snapshot.handleIndex?.complete.product, true);
+    assert.equal(snapshot.warnings.some((warning) => warning.startsWith('handles')), false, snapshot.warnings.join('\n'));
+  });
+
+  it('falls back to reading the whole list when Shopify refuses the carried-over cursor, and says so', async () => {
+    const { client, handleCalls } = catalogue(7, 2, { refuseContinuation: true, totalsUnknown: true });
+    const snapshot = await new ShopifyStoreDataProvider(client, 42, 'test.myshopify.com', 4).buildSnapshot();
+    // One refused continuation, then the full walk from the start: c0 → c2 → c4 → c6.
+    assert.deepEqual(handleCalls.map((call) => call.after), ['c4', null, 'c2', 'c4', 'c6']);
+    const productHandles = snapshot.handleIndex?.handles.filter((handle) => handle.type === 'product').map((handle) => handle.handle);
+    assert.deepEqual(productHandles, ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7']);
+    assert.equal(snapshot.handleIndex?.complete.product, true);
+    assert.ok(snapshot.warnings.some((warning) => warning.includes('could not be continued')), snapshot.warnings.join('\n'));
+  });
+
+  it('records how long each step took and what Shopify charged, from Shopify’s own answers', async () => {
+    const { client } = catalogue(3, 10);
+    const snapshot = await new ShopifyStoreDataProvider(client, 42, 'test.myshopify.com', 100).buildSnapshot();
+    assert.ok(snapshot.timings, 'timings are recorded');
+    for (const step of ['shop', 'products', 'collections', 'pages', 'articles', 'policies', 'theme', 'storefront', 'redirects', 'handles', 'crawl'] as const) {
+      assert.equal(typeof snapshot.timings?.[step], 'number', `${step} has a measured time`);
+      assert.ok((snapshot.timings?.[step] ?? -1) >= 0);
+    }
+    // The fake never sends a cost extension, so nothing is invented: only the request count is known.
+    assert.ok((snapshot.shopifyApi?.requests ?? 0) > 0);
+    assert.equal(snapshot.shopifyApi?.requestedCost, 0);
+    assert.equal(snapshot.shopifyApi?.actualCost, 0);
+    assert.equal(snapshot.shopifyApi?.bucket, null);
+  });
+});

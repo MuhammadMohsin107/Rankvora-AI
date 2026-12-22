@@ -10,7 +10,7 @@ import { fetchFixTargetInfo, revertFix, type FixTargetInfo } from '../data/fixCe
 import { FIELD_LENGTHS, titleFieldBounds, valueProblem, type LengthBounds } from '../data/fixBounds';
 import { applyHeadline, isOpenDraft, planProblem, reauditNote, resourceLabel, RESOURCE_WORD, rowOutcome, undoMessage } from './liveFixText';
 import type { FixItem } from './FixDialog';
-import type { DemoState } from '../state/types';
+import type { StoreState } from '../state/types';
 
 /** One finding a fix is run on, with the words the dialog needs for it. */
 interface Target { findingId: number; subPillar: string; generator: 'ai' | 'template' | null; fieldLabel: string; issueTitle: string }
@@ -21,7 +21,7 @@ interface Row { proposal: AiFixProposal; target: Target; include: boolean; value
 type UndoState = { kind: 'working' } | { kind: 'done'; text: string } | { kind: 'error'; text: string };
 type Phase = 'loading' | 'ready' | 'drafting' | 'saving' | 'saved';
 
-export function targetsFor(state: Pick<DemoState, 'issueTypes' | 'results'>, items: FixItem[]): Target[] {
+export function targetsFor(state: Pick<StoreState, 'issueTypes' | 'results'>, items: FixItem[]): Target[] {
   const out = new Map<number, Target>();
   for (const item of items) {
     const issue = state.issueTypes.find((i) => i.id === item.issueId);
@@ -40,7 +40,7 @@ const boundsFor = (subPillar: string, suffixLength: number): LengthBounds | unde
 };
 
 /**
- * The Fix dialog of a connected store. Nothing here is simulated: drafts come from the server (an AI request only when
+ * The Fix dialog. Drafts come from the server (an AI request only when
  * the merchant asks for one), the merchant reviews and edits them, the save sends exactly the text they confirmed, and
  * every line of the result, and of an undo, is what the server answered for that item.
  */

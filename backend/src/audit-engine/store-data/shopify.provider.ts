@@ -273,7 +273,20 @@ export class ShopifyStoreDataProvider implements StoreDataProvider {
 
     // Reports only work that has happened. A fraction is given only when both numbers are real:
     // items read against a total Shopify reported, or pages loaded against the pages chosen.
+    // Each step's wall time, closed when the next step is announced; the crawl keeps its own span
+    // because it runs beside the later Admin steps. Recorded so a slow audit can be read back.
+    const timings: Partial<Record<SnapshotStep, number>> = {};
+    let timedStep: SnapshotStep | null = null;
+    let timedSince = Date.now();
+    const closeStep = () => {
+      if (timedStep !== null && timedStep !== 'crawl') timings[timedStep] = (timings[timedStep] ?? 0) + (Date.now() - timedSince);
+    };
     const report = async (step: SnapshotStep, label: string, fraction?: number) => {
+      if (step !== timedStep) {
+        closeStep();
+        timedStep = step;
+        timedSince = Date.now();
+      }
       await onProgress?.({ step, label, ...(fraction !== undefined ? { fraction: Math.max(0, Math.min(1, fraction)) } : {}) });
     };
     const count = (value: number) => value.toLocaleString('en-US');
@@ -337,6 +350,42 @@ export class ShopifyStoreDataProvider implements StoreDataProvider {
     const theme = await this.safe('theme', warnings, () => fetchTheme(this.client));
     await report('storefront', 'Checking your storefront is reachable');
     const storefront = await this.safe('storefront', warnings, () => probeStorefront(primaryUrl));
+
+    const productList = products?.items ?? [];
+
+    // ── Storefront crawl ──
+    // Its targets are the merchant's own real resources, so it starts once the catalogue lists are
+    // in hand — and it starts HERE, beside the redirect and handle reads, because it talks to the
+    // storefront while they talk to the Admin API: the two do not share Shopify's query-cost
+    // bucket, so running them together costs nothing and saves the whole crawl's wall time. It
+    // waits for the storefront probe above so the probe's answer is not skewed by crawl traffic.
+    // Nothing else depends on it: a crawl failure degrades the crawl-based checks to
+    // `unavailable` and leaves every Admin check exactly as it was.
+    //
+    // Its progress is held back until the Admin steps are done: the bar would otherwise jump to
+    // the crawl band and back, and the label would alternate between two unrelated reads.
+    let crawlVisible = false;
+    let crawlSeen: { attempted: number; total: number } | null = null;
+    const crawlLabel = (attempted: number, total: number) => `Loading storefront pages — ${count(attempted)} of ${count(total)}`;
+    const crawlStarted = Date.now();
+    const crawling = this.safe('crawl', warnings, () => this.runCrawl({
+      primaryUrl,
+      products: productList,
+      collections: collections?.items ?? [],
+      pages: pages?.items ?? [],
+      articles: articles?.items ?? [],
+      onPage: async (attempted, total) => {
+        crawlSeen = { attempted, total };
+        if (crawlVisible) await report('crawl', crawlLabel(attempted, total), attempted / total);
+      },
+    })).then((result) => {
+      timings.crawl = Date.now() - crawlStarted;
+      return result;
+    });
+    // Awaited below; this only marks the promise handled in the meantime, so a rejection raised
+    // while the Admin reads are still running cannot surface as an unhandled one.
+    crawling.catch(() => undefined);
+
     // Redirects report their own availability (scope-denied is an expected state, not an error),
     // so they bypass safe(): a denial must reach the check as a REASON, not vanish as a warning.
     await report('redirects', 'Reading URL redirects');
@@ -349,22 +398,15 @@ export class ShopifyStoreDataProvider implements StoreDataProvider {
     await report('handles', 'Reading every product, collection, page and article handle');
     const handleIndex = await this.buildHandleIndex(warnings, { products, collections, pages, articles }, report);
 
-    const productList = products?.items ?? [];
-
-    // ── Storefront crawl ──
-    // Runs AFTER the Admin fetch because its targets are the merchant's own real resources, and
-    // it is the last thing to run because nothing else depends on it: a crawl failure degrades
-    // the crawl-based checks to `unavailable` and leaves every Admin check exactly as it was.
     await report('crawl', 'Loading storefront pages');
-    const crawl = await this.safe('crawl', warnings, () => this.runCrawl({
-      primaryUrl,
-      products: productList,
-      collections: collections?.items ?? [],
-      pages: pages?.items ?? [],
-      articles: articles?.items ?? [],
-      onPage: (attempted, total) => report('crawl', `Loading storefront pages — ${count(attempted)} of ${count(total)}`, attempted / total),
-    }));
+    crawlVisible = true;
+    const crawl = await crawling;
+    if (crawlSeen !== null) {
+      const seen: { attempted: number; total: number } = crawlSeen;
+      await report('crawl', crawlLabel(seen.attempted, seen.total), seen.attempted / seen.total);
+    }
     if (crawl?.warnings.length) warnings.push(...crawl.warnings.map((warning) => `crawl: ${warning}`));
+    closeStep();
 
     return {
       storeId: this.storeId,
@@ -411,6 +453,8 @@ export class ShopifyStoreDataProvider implements StoreDataProvider {
         articlesTruncated: articles?.truncated ?? false,
       },
       warnings,
+      timings,
+      shopifyApi: this.client.usage(),
     };
   }
 
@@ -451,14 +495,15 @@ export class ShopifyStoreDataProvider implements StoreDataProvider {
    *
    * A catalogue list is reused when it was read to the end — no second request for the common
    * store. When it was capped (collections, pages and articles stop at 250; products at the memory
-   * ceiling) or failed, that type's handles are read again to the end with a query that asks for
-   * nothing but id, title, handle and publication state. A type that still cannot be read is
-   * marked incomplete with the reason, and the check verifies nothing against it.
+   * ceiling) or failed, that type's handles are read to the end with a query that asks for
+   * nothing but id, title, handle and publication state — for products, from the cursor where the
+   * catalogue read stopped, so the handles already in hand are not read twice. A type that still
+   * cannot be read is marked incomplete with the reason, and the check verifies nothing against it.
    */
   private async buildHandleIndex(
     warnings: string[],
     lists: {
-      products: { items: SnapshotProduct[]; truncated: boolean } | null;
+      products: { items: SnapshotProduct[]; truncated: boolean; endCursor?: string | null } | null;
       collections: { items: SnapshotCollection[]; truncated: boolean } | null;
       pages: { items: SnapshotPage[]; truncated: boolean } | null;
       articles: { items: SnapshotArticle[]; truncated: boolean } | null;
@@ -467,10 +512,10 @@ export class ShopifyStoreDataProvider implements StoreDataProvider {
   ): Promise<SnapshotHandleIndex> {
     const now = Date.now();
     const live = (publishedAt: string | null) => publishedAt !== null && Date.parse(publishedAt) <= now;
+    const productHandles = (items: SnapshotProduct[]): SnapshotHandle[] =>
+      items.map((item) => ({ id: item.id, type: 'product' as const, title: item.title, handle: item.handle, blogHandle: null, published: item.status === 'active' && item.publishedAt !== null }));
     const fromCatalogue: Record<HandleResourceType, SnapshotHandle[] | null> = {
-      product: lists.products && !lists.products.truncated
-        ? lists.products.items.map((item) => ({ id: item.id, type: 'product' as const, title: item.title, handle: item.handle, blogHandle: null, published: item.status === 'active' && item.publishedAt !== null }))
-        : null,
+      product: lists.products && !lists.products.truncated ? productHandles(lists.products.items) : null,
       collection: lists.collections && !lists.collections.truncated
         ? lists.collections.items.map((item) => ({ id: item.id, type: 'collection' as const, title: item.title, handle: item.handle, blogHandle: null, published: null }))
         : null,
@@ -482,6 +527,15 @@ export class ShopifyStoreDataProvider implements StoreDataProvider {
         : null,
     };
 
+    // A catalogue cut at the product ceiling still holds every handle up to its last page, and the
+    // cursor of that page. The handle read then carries on from there instead of walking the
+    // whole list again — on a 10,000-product store that second walk was forty more requests
+    // against the same cost bucket, for handles already in hand. Should Shopify refuse the
+    // carried-over cursor, the full read below runs as before; nothing is lost, only time.
+    const productContinuation = lists.products && lists.products.truncated && lists.products.endCursor
+      ? { handles: productHandles(lists.products.items), after: lists.products.endCursor }
+      : null;
+
     const index: SnapshotHandleIndex = { handles: [], complete: {}, gaps: {} };
     for (const type of ['product', 'collection', 'page', 'article'] as const) {
       const reused = fromCatalogue[type];
@@ -491,8 +545,19 @@ export class ShopifyStoreDataProvider implements StoreDataProvider {
         continue;
       }
       try {
-        const { items, stalled } = await fetchAllHandles(this.client, type, (read) =>
-          report?.('handles', `Reading all ${type} handles — ${read.toLocaleString('en-US')} read`));
+        const progress = (read: number) => report?.('handles', `Reading all ${type} handles — ${read.toLocaleString('en-US')} read`);
+        let read: { items: SnapshotHandle[]; stalled: boolean } | null = null;
+        if (type === 'product' && productContinuation) {
+          try {
+            const already = productContinuation.handles.length;
+            const rest = await fetchAllHandles(this.client, type, (count) => progress(already + count), productContinuation.after);
+            read = { items: [...productContinuation.handles.filter((item) => item.handle), ...rest.items], stalled: rest.stalled };
+          } catch (error) {
+            if (error instanceof StoreDataError && (error.code === 'TOKEN_REVOKED' || error.code === 'RATE_LIMITED')) throw error;
+            warnings.push(`handles: the product list could not be continued from the catalogue read (${describeError(error)}); it was read again from the start`);
+          }
+        }
+        const { items, stalled } = read ?? await fetchAllHandles(this.client, type, progress);
         index.handles.push(...items);
         index.complete[type] = !stalled;
         if (stalled) {
@@ -549,8 +614,8 @@ export class ShopifyStoreDataProvider implements StoreDataProvider {
     }).crawl(targets, resources.onPage);
   }
 
-  private async fetchProducts(primaryUrl: string, limit: number, onPage?: (read: number) => Promise<void> | void): Promise<{ items: SnapshotProduct[]; truncated: boolean }> {
-    const { items: raw, truncated } = await this.client.paginate<GqlProduct, ProductsResponse>(
+  private async fetchProducts(primaryUrl: string, limit: number, onPage?: (read: number) => Promise<void> | void): Promise<{ items: SnapshotProduct[]; truncated: boolean; endCursor: string | null }> {
+    const { items: raw, truncated, endCursor } = await this.client.paginate<GqlProduct, ProductsResponse>(
       PRODUCTS_QUERY,
       (data) => data.products,
       limit,
@@ -600,7 +665,7 @@ export class ShopifyStoreDataProvider implements StoreDataProvider {
       };
     });
 
-    return { items, truncated };
+    return { items, truncated, endCursor };
   }
 
   /**

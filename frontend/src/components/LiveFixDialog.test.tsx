@@ -12,7 +12,7 @@ const { refreshLive, storeState } = vi.hoisted(() => ({
   } as { issueTypes: unknown[]; results: unknown[] },
 }));
 
-vi.mock('../state/store', () => ({ useStore: () => ({ state: storeState, isLive: true, refreshLive, syncStatus: 'ready' }) }));
+vi.mock('../state/store', () => ({ useStore: () => ({ state: storeState, refreshLive, syncStatus: 'ready' }) }));
 
 import { LiveFixDialog } from './LiveFixDialog';
 

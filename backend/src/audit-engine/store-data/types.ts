@@ -405,6 +405,27 @@ export interface StoreSnapshot {
   /** Non-fatal problems hit while building the snapshot (e.g. a scope-denied resource).
    * Recorded rather than thrown so one missing resource cannot kill an entire audit. */
   warnings: string[];
+  /**
+   * Wall-clock milliseconds each step of the read took, measured by the provider's own clock.
+   * The crawl overlaps the Admin steps, so its time is its own span, not a share of the total.
+   * Absent on snapshots built before this existed and in fixtures. Recorded in the audit's
+   * metadata so a slow audit can be read back without reproducing it.
+   */
+  timings?: Partial<Record<SnapshotStep, number>>;
+  /** What the read spent against Shopify's query-cost bucket, from Shopify's own cost answers. */
+  shopifyApi?: ShopifyApiUsage;
+}
+
+/**
+ * What one store read spent against Shopify's GraphQL query-cost bucket — Shopify's own numbers,
+ * summed. Mirrors the client's usage record so this module does not import the client.
+ */
+export interface ShopifyApiUsage {
+  requests: number;
+  requestedCost: number;
+  actualCost: number;
+  throttleWaitMs: number;
+  bucket: { maximumAvailable: number; restoreRate: number } | null;
 }
 
 /** The steps of reading a store, in the order a snapshot performs them. */

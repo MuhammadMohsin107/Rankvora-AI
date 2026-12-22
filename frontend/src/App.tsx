@@ -59,16 +59,16 @@ function AppRoutes() {
   useSlotAssignmentFix('app-main');
   usePolarisChangeOnce('app-main');
   usePolarisTableBorders();
-  const { state, syncStatus, isLive, loadProblem, refreshLive } = useStore();
+  const { state, syncStatus, loadProblem, refreshLive } = useStore();
   const location = useLocation();
   // Google sends the merchant back here once they have approved; the connection is made from this signed-in session.
-  useGoogleReturn(isLive, refreshLive);
-  if (isLive && syncStatus === 'loading' && !state.store.name) {
+  useGoogleReturn(true, refreshLive);
+  if (syncStatus === 'loading' && !state.store.name) {
     return <PageSkeleton variant={skeletonVariant(location.pathname)} label="Loading store data" />;
   }
   // Without the store and the setup answers, an unreachable server looks exactly like a store that is not set up.
   // Say so, rather than sending the merchant through setup again.
-  if (isLive && syncStatus === 'error') {
+  if (syncStatus === 'error') {
     return (
       <div className="host-loading" role="alert">
         <p>{loadProblem ?? 'Rankvora could not load your store.'}</p>
@@ -79,12 +79,12 @@ function AppRoutes() {
   const completed = state.onboarding.completed;
   // A connected store whose first analysis has not finished goes to the page that runs it, whatever it asked for.
   // The decision is the server's (firstAuditAt); until the server has answered, nothing is decided from it.
-  const awaitingAudit = needsFirstAudit(state, isLive);
+  const awaitingAudit = needsFirstAudit(state);
   if (awaitingAudit && !allowedBeforeFirstAudit(location.pathname, location.search)) return <Navigate to={AUDIT_STORE_PATH} replace />;
-  const home = isLive && state.onboarding.audit ? (hasFirstAudit(state) ? '/dashboard' : AUDIT_STORE_PATH) : completed ? '/dashboard' : '/onboarding';
+  const home = state.onboarding.audit ? (hasFirstAudit(state) ? '/dashboard' : AUDIT_STORE_PATH) : completed ? '/dashboard' : '/onboarding';
   return (
     <>
-      {isLive && loadProblem && (
+      {loadProblem && (
         <Notice tone="warning" heading="Some of your data could not be loaded">
           <s-paragraph>{loadProblem}</s-paragraph>
           <s-button slot="primary-action" onClick={refreshLive}>Try again</s-button>

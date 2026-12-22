@@ -5,22 +5,19 @@ import { ResourceCell } from '../../components/ResourceThumb';
 import { Page, Card } from '../../components/viz';
 import { useStore } from '../../state/store';
 import { resourceChecks, checkSummary, findings } from '../../state/selectors';
-import { PublishBadge, Loading, ErrorState } from '../../components/ui';
+import { PublishBadge } from '../../components/ui';
 import { useTableState, DataTable, PageInfo, SortSelect, FilterBar } from '../../components/table';
 import { FixDialog, type FixItem } from '../../components/FixDialog';
 import { canFixNow } from '../sections/shared';
 import { useToast } from '../../host/Toast';
-import { fmtDate, fmtRelative, thumb } from '../../fixtures/util';
-import type { Product, ResourceType } from '../../state/types';
-
-const shapeFor = (type: string): 'table' | 'sofa' | 'shelf' | 'lamp' | 'throw' | 'chair' | 'box' => /Table|Desk|Bench|Console/.test(type) ? 'table' : /Sofa/.test(type) ? 'sofa' : /Shelf|Dresser/.test(type) ? 'shelf' : /Lamp/.test(type) ? 'lamp' : /Throw|Rug|Cushion/.test(type) ? 'throw' : /Chair|Stool/.test(type) ? 'chair' : 'box';
-export const productThumb = (p: Product) => thumb(p.color, p.title, shapeFor(p.type));
+import { fmtDate, fmtRelative } from '../../lib/format';
+import type { ResourceType } from '../../state/types';
 
 /** Page score as one badge, the same on every list. */
 export function ScoreBadge({ value }: { value: number | null }) { return value === null ? <s-text color="subdued">Not scored</s-text> : <s-badge tone={scoreTone(value)}>{value} · {scoreLabel(value)}</s-badge>; }
 
 interface Item { id: string; title: string; updatedAt: string; status: string }
-interface Row { item: Item; sub: string; score: number; critical: number; warnings: number; assessed: number; extra: string }
+interface Row { item: Item; sub: string; score: number | null; critical: number; warnings: number; assessed: number; extra: string }
 interface Config { type: ResourceType; title: string; noun: string; items: Item[]; sub: (id: string) => string; path: string;
   /** One list-specific filter, shown in the same place on every list. */
   filter?: { label: string; all: string; options: [string, string][]; value: (id: string) => string[] } }
@@ -31,23 +28,21 @@ interface Config { type: ResourceType; title: string; noun: string; items: Item[
  */
 function Inventory({ cfg }: { cfg: Config }) {
   const { state, dispatch } = useStore(); const toast = useToast(); const [fix, setFix] = useState<FixItem[] | null>(null);
-  const rows = useMemo<Row[]>(() => cfg.items.map((item) => { const sum = checkSummary(resourceChecks(state, cfg.type, item.id)); return { item, sub: cfg.sub(item.id), score: savedScore(state, cfg.type, item.id)?.overall ?? 0, critical: sum.critical, warnings: sum.warnings, assessed: sum.assessed, extra: (cfg.filter?.value(item.id) ?? []).join('|') }; }), [state, cfg.type]); // eslint-disable-line react-hooks/exhaustive-deps
+  const rows = useMemo<Row[]>(() => cfg.items.map((item) => { const sum = checkSummary(resourceChecks(state, cfg.type, item.id)); return { item, sub: cfg.sub(item.id), score: savedScore(state, cfg.type, item.id)?.overall ?? null, critical: sum.critical, warnings: sum.warnings, assessed: sum.assessed, extra: (cfg.filter?.value(item.id) ?? []).join('|') }; }), [state, cfg.type]); // eslint-disable-line react-hooks/exhaustive-deps
   const t = useTableState<Row>(rows, { pageSize: 10, initialSort: 'work', getId: (r) => r.item.id,
     match: (r, f, q) => (!q || r.item.title.toLowerCase().includes(q) || r.sub.toLowerCase().includes(q)) && (!f.status || f.status === 'all' || (f.status === 'critical' ? r.critical > 0 : f.status === 'warnings' ? r.critical === 0 && r.warnings > 0 : r.critical + r.warnings === 0)) && (!f.extra || f.extra === 'all' || r.extra.split('|').includes(f.extra)),
-    sortValue: (r, k) => k === 'work' ? r.score : k === 'best' ? -r.score : k === 'updated' ? -new Date(r.item.updatedAt).getTime() : k === 'title' ? r.item.title : null });
-  if (state.flags.loadingDemo) return <Page heading={cfg.title}><Loading label={`Loading ${cfg.noun}`} /></Page>;
+    sortValue: (r, k) => k === 'work' ? r.score : k === 'best' ? (r.score === null ? null : -r.score) : k === 'updated' ? -new Date(r.item.updatedAt).getTime() : k === 'title' ? r.item.title : null });
   const fixable = findings(state).filter(canFixNow);
   // Every fixable issue that touches the ticked rows goes into one confirmation; a field is never written twice.
   const fixRows = (ids: string[]) => { const seen = new Set<string>(); const items = fixable.map((f) => ({ issueId: f.issue.id, resourceIds: f.result.affectedIds.filter((id) => ids.includes(id) && !seen.has(`${f.issue.field}:${id}`) && seen.add(`${f.issue.field}:${id}`)) })).filter((i) => i.resourceIds.length); if (!items.length) { toast(`The selected ${cfg.noun} have nothing Rankvora can fix for you. Open one to edit it.`); return false; } setFix(items); return true; };
   const scan = state.scans.find((s) => s.status !== 'running'); const flagged = rows.filter((r) => r.critical + r.warnings > 0).length;
   return (
     <Page heading={cfg.title}>
-      {state.flags.errorDemo && <ErrorState heading="List could not be refreshed">The {cfg.noun} could not be reloaded from the store. Showing the last synced list.</ErrorState>}
-      <Card source={`${SRC.shopify}. Page score calculated by Rankvora.`} title={cfg.title} subtitle={`${rows.length} ${cfg.noun} · ${flagged} with issues · ${scan ? `analyzed ${fmtRelative(scan.startedAt)}` : 'not analyzed yet'}`} actions={<s-button icon="refresh" onClick={() => { dispatch({ type: 'SYNC_SHOPIFY' }); toast(`${cfg.title} reloaded from Shopify`); }}>Reload</s-button>} flush>
+      <Card source={`${SRC.shopify}. Page score calculated by Rankvora.`} title={cfg.title} subtitle={`${rows.length} ${cfg.noun} · ${flagged} with issues · ${scan ? `analyzed ${fmtRelative(scan.startedAt)}` : 'not analyzed yet'}`} actions={<s-button icon="refresh" onClick={() => dispatch({ type: 'SYNC_SHOPIFY' })}>Reload</s-button>} flush>
         <DataTable<Row>
           columns={[
             { key: 'title', title: cfg.title.replace(/s$/, ''), listSlot: 'primary', text: (r) => r.item.title, render: (r) => <ResourceCell type={cfg.type} id={r.item.id} sub={r.sub}><s-link href={`${cfg.path}/${r.item.id}`}>{r.item.title}</s-link></ResourceCell> },
-            { key: 'score', title: 'Page score', listSlot: 'labeled', text: (r) => String(r.score), render: (r) => <ScoreBadge value={r.score} /> },
+            { key: 'score', title: 'Page score', listSlot: 'labeled', text: (r) => (r.score === null ? '' : String(r.score)), render: (r) => <ScoreBadge value={r.score} /> },
             { key: 'issues', title: 'Issues', listSlot: 'secondary', text: (r) => `${r.critical} critical, ${r.warnings} warnings`, render: (r) => <span className="rv-row" style={{ gap: 6 }}>{r.critical > 0 && <s-badge tone="critical">{r.critical} critical</s-badge>}{r.warnings > 0 && <s-badge tone="warning">{r.warnings} to improve</s-badge>}{r.critical + r.warnings === 0 && (r.assessed ? <s-badge tone="success">No issues</s-badge> : <s-text color="subdued">Not checked</s-text>)}</span> },
             { key: 'status', title: 'Status', listSlot: 'inline', text: (r) => r.item.status, render: (r) => <PublishBadge status={r.item.status} /> },
             { key: 'updated', title: 'Last updated', listSlot: 'labeled', text: (r) => r.item.updatedAt.slice(0, 10), render: (r) => fmtDate(r.item.updatedAt) },

@@ -125,12 +125,13 @@ export interface TrafficDay { date: string; search: number; referral: number; ai
 
 export interface SpeedTest {
   id: string; templateId: string; url: string; device: 'mobile' | 'desktop'; runAt: string;
-  lab: { lcp: number; cls: number; tbt: number; fcp: number; speedIndex: number; ttfb: number };
-  field?: { lcp: number; cls: number; inp: number; sampleSize: number; period: string } | null;
+  /** A metric the test did not return is null; it is never filled in with 0. */
+  lab: { lcp: number | null; cls: number | null; tbt: number | null; fcp: number | null; speedIndex: number | null; ttfb: number | null };
+  field?: { lcp: number | null; cls: number | null; inp: number | null } | null;
   opportunities: { id: string; title: string; savingsMs: number; detail: string; resource: string }[];
   diagnostics: { label: string; value: string }[]; elementLcp: string; longTasks: { source: string; ms: number }[];
 }
-export interface SpeedTemplate { id: string; name: string; sampleUrl: string; urlsRepresented: number; }
+export interface SpeedTemplate { id: string; name: string }
 
 export interface IndexInspection { url: string; verdict: 'Indexed' | 'Not indexed' | 'Crawled, not indexed' | 'Excluded by noindex'; lastCrawl: string; canonical: string; }
 export interface BotTest { crawler: string; path: string; status: number; allowed: boolean; title: string; bytes: number; note: string; at: string; }
@@ -139,7 +140,7 @@ export type ConnectionProvider = 'Shopify' | 'Microsoft Clarity' | 'Google Searc
 export interface BacklinkDomain { domain: string; firstSeen: string; lastSeen: string; links: number; targetUrl: string; targetStatus: number; change: 'new' | 'lost' | 'stable'; anchor: string; }
 export interface BacklinkSnapshot { source: string; observedAt: string; referringDomains: number; totalLinks: number; newDomains: number; lostDomains: number; domains: BacklinkDomain[]; landingPageProblems: { url: string; status: number; linkingDomains: number; suggestion: string }[]; history: { date: string; referringDomains: number }[]; }
 export interface ClarityData { daily: { date: string; sessions: number; rage: number; dead: number; quickBack: number }[]; pages: { url: string; template: string; sessions: number; rage: number; dead: number; scroll: number }[]; insights: { title: string; detail: string; tone: 'critical' | 'warning' | 'info' }[]; }
-export interface SearchQuery { query: string; clicks: number; impressions: number; position: number; previous: number; url: string; }
+export interface SearchQuery { query: string; clicks: number; impressions: number; position: number; url: string; }
 export interface SupportTicket { id: string; subject: string; topic: string; status: 'open' | 'answered' | 'closed'; createdAt: string; updatedAt: string; messages: { from: 'you' | 'support'; text: string; at: string }[]; }
 export interface ContentPlan { id: string; keyword: string; createdAt: string; sample?: boolean; topics: { title: string; topic: ArticleTopic; intent: string; volume: number; difficulty: number; articleId?: string }[]; }
 
@@ -232,10 +233,6 @@ export interface NotificationPrefs { events: Record<string, boolean>; digest: 'w
 
 export interface ScoreSnapshot { date: string; overall: number | null; seo: number | null; content: number | null; speed: number | null; ai: number | null; note?: string; issuesOpen: number; issuesResolved: number; }
 
-export type ScenarioId =
-  | 'returning' | 'first-install' | 'scan-running' | 'assessment-incomplete' | 'measurement-failure' | 'critical-finding'
-  | 'connection-expired' | 'no-approvals' | 'failed-verification';
-
 export interface StoreProfile {
   name: string; domain: string; myshopifyDomain: string; category: string; country: string; currency: string; timezone: string;
   counts: { products: number; collections: number; pages: number; articles: number; publicUrls: number };
@@ -263,9 +260,7 @@ export interface LiveReadinessView { checkedAt: string; analyzed: number; availa
 /** What the server knows about one tracked keyword. Positions are Search Console averages; null means no data. */
 export interface TrackedKeywordLive { position: number | null; previousPosition: number | null; clicks: number; impressions: number; history: { date: string; position: number }[]; source: string }
 
-export interface DemoState {
-  version: number;
-  scenario: ScenarioId;
+export interface StoreState {
   store: StoreProfile;
   onboarding: Onboarding;
   permissions: Permissions;
@@ -275,18 +270,16 @@ export interface DemoState {
   liveScores?: LiveScores;
   issueTypes: IssueType[];
   results: IssueResult[];
-  resolvedIssueIds: string[];
   products: Product[];
   collections: Collection[];
   pages: InfoPage[];
   articles: Article[];
   drafts: ContentDraft[];
-  approvals: ApprovalItem[];
   batches: ChangeBatch[];
   scans: ScanRun[];
   prompts: AiPrompt[];
-  traffic: TrafficDay[];
-  trafficPartialFrom?: string | null;
+  /** Google Analytics totals for the last 28 days, only when Analytics is connected and answered. Null otherwise. */
+  analytics: { endDate: string; sessions: number; engagedSessions: number; conversions: number } | null;
   /**
    * Live only: the outcome readings the server took from Google (organic clicks, AI referral visits, ...).
    * Each is `ready` with a real number, or `unavailable` with the reason and the sentence to show, so a
@@ -298,27 +291,14 @@ export interface DemoState {
   indexInspections: IndexInspection[];
   botTests: BotTest[];
   productReadiness: { checkedAt: string | null; live?: LiveReadinessView | null };
-  backlinks: BacklinkSnapshot | null;
-  clarity: ClarityData;
   queries: SearchQuery[];
-  truthResolutions: Record<string, string>;
-  tickets: SupportTicket[];
-  plans: ContentPlan[];
   /** Rich text saved from the editor, by resource id. The plain text stays on the resource for the audit. */
   html: Record<string, string>;
-  focusKeywords: Record<string, string>;
-  studio: StudioAutomation;
-  qa: QaItem[];
   trackedKeywords: { keyword: string; addedAt: string; live?: TrackedKeywordLive }[];
   /** Keywords from the merchant's setup that are not tracked yet. Only filled for a connected store. */
   keywordSuggestions?: string[];
-  areaSettings: Record<string, AreaSettingsState>;
-  areaHistory: HistoryEntry[];
   connections: Connection[];
-  billing: BillingState;
   notifications: NotificationPrefs;
   aiSettings: AiDiscoverySettings;
   scoreHistory: ScoreSnapshot[];
-  flags: { forceVerificationFailure: boolean; loadingDemo: boolean; errorDemo: boolean };
-  clock: { now: string };
 }

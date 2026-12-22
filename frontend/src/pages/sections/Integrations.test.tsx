@@ -142,13 +142,3 @@ describe('Integrations for a connected store', () => {
     window.history.pushState({}, '', '/');
   });
 });
-
-describe('Integrations in the demo', () => {
-  beforeEach(() => { authState.status = 'unauthenticated'; authState.user = null; });
-  it('keeps the simulated connect flow and its switches', async () => {
-    mount();
-    expect((await screen.findAllByText('Google Search Console', { selector: '.rv-strong' })).length).toBeGreaterThan(0);
-    expect(document.body.textContent).toMatch(/simulated in this preview/i);
-    expect(document.querySelector('s-switch')).not.toBeNull();
-  });
-});

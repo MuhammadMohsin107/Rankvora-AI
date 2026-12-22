@@ -12,10 +12,10 @@ const { refreshLive, storeState } = vi.hoisted(() => ({
     batches: [], approvals: [],
   } as { issueTypes: unknown[]; results: unknown[]; batches: unknown[]; approvals: unknown[] },
 }));
-vi.mock('../../state/store', () => ({ useStore: () => ({ state: storeState, isLive: true, refreshLive, syncStatus: 'ready' }) }));
+vi.mock('../../state/store', () => ({ useStore: () => ({ state: storeState, refreshLive, syncStatus: 'ready' }) }));
 
-import { History } from './History';
-import { Approvals } from './Approvals';
+import { LiveHistory as History } from './LiveHistory';
+import { LiveApprovals as Approvals } from './LiveApprovals';
 
 const item = (id: number, over: Partial<FixHistoryItem> = {}): FixHistoryItem => ({
   id, status: 'applied', findingId: 7, findingTitle: 'Title tags over the display limit', pillar: 'seo', subPillar: 'title-tags', resourceType: 'product', resourceId: String(id),

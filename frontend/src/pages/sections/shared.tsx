@@ -1,22 +1,19 @@
 import { useState, type ReactNode } from 'react';
 import { SRC, areaSource } from '../../state/sources';
 import { ResourceCell } from '../../components/ResourceThumb';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { useStore } from '../../state/store';
 import { areaScore, pillarScore, TARGET, type AreaScore } from '../../state/scoring';
 import { findings, openFindings, resourceHref, type Finding } from '../../state/selectors';
-import { PILLARS } from '../../fixtures/pillars';
-import { resourceOf, buildChangeLines } from '../../state/generators';
+import { PILLARS } from '../../state/catalog';
 import { FixDialog, type FixItem } from '../../components/FixDialog';
 import { Card, StatTile, SemiGauge, Tabs, AccRow, Ring, KV, Pill, SeverityBar, Page, Crumb, PageSub, type Tone, Notice } from '../../components/viz';
 import { SeverityBadge } from '../../components/ui';
 import { useTableState, DataTable, PageInfo, SortSelect, FilterBar } from '../../components/table';
 import { useToast } from '../../host/Toast';
 import { areaHref, pillarHref } from '../../routes';
-import { fmtNum, fmtRelative } from '../../fixtures/util';
-import { AreaSettingsView } from './AreaTools';
-import { areaConfig, areaMode, featureState, settingForIssue } from '../../state/rules';
-import type { Severity, ResourceType, PillarId } from '../../state/types';
+import { fmtNum, fmtRelative } from '../../lib/format';
+import type { Severity, ResourceType, PillarId, StoreState } from '../../state/types';
 
 export const sevIcon: Record<Severity, string> = { critical: 'alert-diamond', high: 'alert-triangle', medium: 'alert-circle', low: 'info' };
 export const sevTone: Record<Severity, Tone> = { critical: 'critical', high: 'warning', medium: 'caution', low: 'info' };
@@ -35,17 +32,25 @@ export function ReanalyzeButton({ label = 'Re-analyze', slot }: { label?: string
 ReanalyzeButton.actionButton = true;
 
 const statusText: Record<string, [string, Tone]> = { 'awaiting-approval': ['Awaiting approval', 'warning'], applying: ['Saving', 'info'], verifying: ['Checking', 'info'], failed: ['Could not be saved', 'critical'], resolved: ['Resolved', 'success'] };
-/** Where the settings of an area live: its Settings tab, or the settings card on its single page. */
-export const settingsHref = (areaId: string) => `${areaHref(areaId)}${areaMode(areaId) === 'tabs' ? '?view=settings' : ''}`;
-/** A finding Rankvora can fix by saving new values (as opposed to one a setting resolves, or one fixed by hand). */
-export const canFixNow = (f: Finding) => f.result.status === 'open' && f.result.fixAvailable && ['open', 'failed'].includes(f.result.findingStatus) && !settingForIssue(f.issue.id);
+/** A finding Rankvora can fix by saving new values (as opposed to one fixed by hand). */
+export const canFixNow = (f: Finding) => f.result.status === 'open' && f.result.fixAvailable && ['open', 'failed'].includes(f.result.findingStatus);
+
+/** The title, type and storefront path of one resource the store holds, or null when the id is not one of them. */
+function resourceOf(state: StoreState, id: string): { type: ResourceType; title: string; handle: string } | null {
+  const p = state.products.find((x) => x.id === id); if (p) return { type: 'product', title: p.title, handle: `/products/${p.handle}` };
+  const c = state.collections.find((x) => x.id === id); if (c) return { type: 'collection', title: c.title, handle: `/collections/${c.handle}` };
+  const g = state.pages.find((x) => x.id === id); if (g) return { type: 'page', title: g.title, handle: `/pages/${g.handle}` };
+  const a = state.articles.find((x) => x.id === id); if (a) return { type: 'article', title: a.title, handle: `/${a.handle}` };
+  const t = state.speedTemplates.find((x) => x.id === id); if (t) return { type: 'template', title: `${t.name} template`, handle: state.speedTests.find((x) => x.templateId === t.id)?.url ?? '' };
+  return null;
+}
 
 /**
  * Findings as an accordion with Critical / Need improvement / Good result tabs. Each open finding has one clear next
- * step: Fix (confirm, then saved), Turn on in settings, or Open details when it has to be changed by hand.
+ * step: Fix (confirm, then saved), or Open details when it has to be changed by hand.
  */
 export function FindingsList({ items, showPassed = true, emptyText = 'No checks in this area yet.', currentArea }: { items: Finding[]; showPassed?: boolean; emptyText?: string; currentArea?: string }) {
-  const { state, isLive } = useStore(); const [fix, setFix] = useState<FixItem[] | null>(null);
+  const { state } = useStore(); const [fix, setFix] = useState<FixItem[] | null>(null);
   const open = items.filter((f) => f.result.status === 'open'); const critical = open.filter((f) => f.severity === 'critical'); const improve = open.filter((f) => f.severity !== 'critical');
   const good = items.filter((f) => f.result.status === 'passed'); const unknown = items.filter((f) => f.result.status === 'unknown');
   const first = critical.length ? 'critical' : improve.length ? 'improve' : 'good';
@@ -58,16 +63,15 @@ export function FindingsList({ items, showPassed = true, emptyText = 'No checks 
       <Tabs tabs={tabs} active={active} onChange={setTab} label="Findings by result" inCard />
       <div className="rv-acc-list" role="tabpanel" aria-label={tabs.find((t) => t.id === active)?.label}>
         {shown.map((f) => { const area = state.subAreas.find((a) => a.id === f.issue.subArea); const isOpen = f.result.status === 'open'; const st = statusText[f.result.findingStatus];
-          const setting = isOpen ? settingForIssue(f.issue.id) : null; const fixNow = canFixNow(f); const here = setting && setting.areaId === currentArea && areaMode(setting.areaId) === 'single';
+          const fixNow = canFixNow(f);
           return (
             <AccRow key={f.issue.id} icon={isOpen ? sevIcon[f.severity] : f.result.status === 'passed' ? 'check-circle' : 'question-circle'} tone={isOpen ? sevTone[f.severity] : f.result.status === 'passed' ? 'success' : 'neutral'} area={area?.name ?? ''} title={f.issue.title}
               description={isOpen ? f.issue.summary.replace('{n}', String(f.result.affectedCount)) : f.result.observed}
-              meta={isOpen ? <span className="rv-row" style={{ gap: 6 }}>{st && <Pill tone={st[1]}>{st[0]}</Pill>}{!st && fixNow && <Pill tone="info">Can be fixed here</Pill>}{!st && setting && <Pill tone="info">Fixed by a setting</Pill>}<Pill>{fmtNum(f.result.affectedCount)} {f.issue.unit}</Pill></span> : undefined}>
-              <KV items={[['Why it matters', f.issue.why], ['Observed', f.result.observed], ['Recommendation', setting ? `Switch on “${setting.feature.title}” in ${state.subAreas.find((a) => a.id === setting.areaId)?.name ?? 'the area'} settings.` : f.issue.recommendation], ...(isOpen && isLive && !fixNow && f.result.liveFix?.note ? [['Fixing it here', f.result.liveFix.note] as [string, ReactNode]] : []), ...(isOpen ? [['Severity', <SeverityBadge severity={f.severity} />] as [string, ReactNode]] : [])]} />
+              meta={isOpen ? <span className="rv-row" style={{ gap: 6 }}>{st && <Pill tone={st[1]}>{st[0]}</Pill>}{!st && fixNow && <Pill tone="info">Can be fixed here</Pill>}<Pill>{fmtNum(f.result.affectedCount)} {f.issue.unit}</Pill></span> : undefined}>
+              <KV items={[['Why it matters', f.issue.why], ['Observed', f.result.observed], ['Recommendation', f.issue.recommendation], ...(isOpen && !fixNow && f.result.liveFix?.note ? [['Fixing it here', f.result.liveFix.note] as [string, ReactNode]] : []), ...(isOpen ? [['Severity', <SeverityBadge severity={f.severity} />] as [string, ReactNode]] : [])]} />
               <div className="rv-row">
-                {fixNow && <s-button variant="primary" onClick={() => setFix([{ issueId: f.issue.id }])}>{isLive ? 'Review and fix' : `Fix ${fmtNum(f.result.affectedCount)} ${f.issue.unit}`}</s-button>}
-                {setting && (here ? <s-button variant="primary" onClick={() => { const el = document.getElementById('area-settings'); if (el instanceof HTMLDetailsElement) el.open = true; el?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }}>Turn on in settings</s-button> : <s-button variant="primary" href={settingsHref(setting.areaId)}>Turn on in settings</s-button>)}
-                <s-button variant={fixNow || setting ? 'tertiary' : undefined} href={`/issue/${f.issue.id}`}>Open details</s-button>
+                {fixNow && <s-button variant="primary" onClick={() => setFix([{ issueId: f.issue.id }])}>Review and fix</s-button>}
+                <s-button variant={fixNow ? 'tertiary' : undefined} href={`/issue/${f.issue.id}`}>Open details</s-button>
                 {area && area.id !== currentArea && <s-button variant="tertiary" href={areaHref(area.id)}>Open {area.name}</s-button>}
               </div>
             </AccRow>
@@ -95,25 +99,19 @@ const order: Severity[] = ['critical', 'high', 'medium', 'low'];
 const typeName: Record<string, string> = { product: 'Product', collection: 'Collection', page: 'Page', article: 'Blog post', template: 'Template', store: 'Store' };
 const TEXT_AREAS = ['meta-descriptions', 'title-tags', 'image-alt'];
 
-/**
- * Page body for one sub-area. Areas with template rules get two tabs (Issues, Settings); Schema is settings only; every
- * other area is a single page with its issues first and its settings below. `views={false}` forces the single layout
- * where the panel already sits inside a tab.
- */
+/** Page body for one sub-area: its score, what Rankvora found, and the evidence behind it. */
 /** A second table shown in the same card as the area's own table, behind an in-card switch. */
 export interface AltTable { ownLabel: string; label: string; count: number; title: string; subtitle: string; content: ReactNode }
-export function AreaPanel({ areaId, children, views = true, alsoFindings, altTable, collapseSettings }: { areaId: string; children?: ReactNode; views?: boolean;
-  /** Sub-areas whose findings join this area's list, so related checks are not repeated in a second card. */ alsoFindings?: string[]; altTable?: AltTable; /** Fold the settings into a closed disclosure. */ collapseSettings?: boolean }) {
+export function AreaPanel({ areaId, children, alsoFindings, altTable }: { areaId: string; children?: ReactNode;
+  /** Sub-areas whose findings join this area's list, so related checks are not repeated in a second card. */ alsoFindings?: string[]; altTable?: AltTable }) {
   const { state } = useStore(); const toast = useToast();
   const area = state.subAreas.find((a) => a.id === areaId);
   const [fix, setFix] = useState<FixItem[] | null>(null); const [table, setTable] = useState<'own' | 'alt'>('own');
   const rows: Row[] = [];
   const ownAll = area ? findings(state, { subArea: area.id }) : []; const fixableOpen = ownAll.filter(canFixNow);
   if (area) {
-    const before = new Map<string, string>();
-    if (!TEXT_AREAS.includes(area.id)) fixableOpen.forEach((f) => buildChangeLines(state, f.issue, f.result).lines.forEach((l) => before.set(l.resourceId, l.before)));
     const valueOf = (id: string): string => { const p = state.products.find((x) => x.id === id); const c = state.collections.find((x) => x.id === id); const g = state.pages.find((x) => x.id === id); const a = state.articles.find((x) => x.id === id);
-      if (area.id === 'meta-descriptions') return p?.seoDescription ?? c?.seoDescription ?? g?.seoDescription ?? a?.seoDescription ?? ''; if (area.id === 'title-tags') return p?.seoTitle ?? c?.seoTitle ?? g?.seoTitle ?? a?.seoTitle ?? ''; if (area.id === 'image-alt') return p?.imageAlt ?? c?.imageAlt ?? g?.imageAlt ?? a?.imageAlt ?? ''; if (['product-descriptions', 'copy-uniqueness', 'answerable-qa'].includes(area.id)) return (p?.description ?? '').slice(0, 90); if (area.id === 'collection-descriptions') return (c?.description ?? '').slice(0, 90); if (area.id === 'catalog-feed') return p ? `${p.gtin ?? 'no GTIN'} · ${p.category || 'no category'}` : ''; if (area.id === 'media-richness') return p ? `${p.imageCount} image${p.imageCount === 1 ? '' : 's'}` : ''; return before.get(id) ?? ''; };
+      if (area.id === 'meta-descriptions') return p?.seoDescription ?? c?.seoDescription ?? g?.seoDescription ?? a?.seoDescription ?? ''; if (area.id === 'title-tags') return p?.seoTitle ?? c?.seoTitle ?? g?.seoTitle ?? a?.seoTitle ?? ''; if (area.id === 'image-alt') return p?.imageAlt ?? c?.imageAlt ?? g?.imageAlt ?? a?.imageAlt ?? ''; if (['product-descriptions', 'copy-uniqueness', 'answerable-qa'].includes(area.id)) return (p?.description ?? '').slice(0, 90); if (area.id === 'collection-descriptions') return (c?.description ?? '').slice(0, 90); if (area.id === 'catalog-feed') return p ? `${p.gtin ?? 'no GTIN'} · ${p.category || 'no category'}` : ''; if (area.id === 'media-richness') return p ? `${p.imageCount} image${p.imageCount === 1 ? '' : 's'}` : ''; return ''; };
     const wide = ['meta-descriptions', 'title-tags'].includes(area.id);
     // Image alt text lists every image Rankvora read: products, collections, blog posts and pages that carry one.
     const sample = area.id === 'image-alt' ? [...state.products.filter((p) => p.imageCount > 0).slice(0, 120).map((p) => p.id), ...state.collections.map((c) => c.id), ...state.articles.filter((a) => a.status === 'published').map((a) => a.id), ...state.pages.filter((p) => p.imageAlt !== undefined).map((p) => p.id)]
@@ -124,26 +122,17 @@ export function AreaPanel({ areaId, children, views = true, alsoFindings, altTab
     new Set([...affected.keys(), ...sample]).forEach((id) => { const r = resourceOf(state, id); const e = affected.get(id); if (r) rows.push({ id, title: r.title, type: r.type, handle: r.handle, issueTitles: e?.titles ?? [], severity: e?.sev ?? null, value: valueOf(id), fixable: !!e?.fixable }); else if (e) rows.push({ id, title: id, type: 'store', handle: '', issueTitles: e.titles, severity: e.sev, value: '', fixable: e.fixable }); });
   }
   const t = useTableState<Row>(rows, { pageSize: 10, initialSort: 'severity', getId: (r) => r.id, match: (r, f, q) => (!q || r.title.toLowerCase().includes(q) || r.handle.includes(q)) && (!f.type || f.type === 'all' || r.type === f.type) && (!f.status || f.status === 'all' || (f.status === 'issues' ? r.issueTitles.length > 0 : r.issueTitles.length === 0)), sortValue: (r, k) => k === 'severity' ? (r.severity ? order.indexOf(r.severity) : 9) : k === 'title' ? r.title : k === 'length' ? r.value.length : null });
-  const [sp, setSp] = useSearchParams();
   if (!area) return <Card><div className="rv-empty">This area does not exist.</div></Card>;
-  const mode = views ? areaMode(area.id) : 'single';
-  const view = mode === 'tabs' && sp.get('view') === 'settings' ? 'settings' : 'issues';
-  const setView = (v: string) => setSp(v === 'issues' ? {} : { view: v });
-  const a = areaScore(area, state.issueTypes, state.results, state);
-  const own = ownAll; const open = own.filter((f) => f.result.status === 'open');
+  const a = areaScore(area, state.issueTypes, state.results);
+  const own = ownAll;
   const scan = state.scans.find((s) => s.status !== 'running');
   const withIssues = rows.filter((r) => r.issueTitles.length).length; const measured = a.status === 'measured';
-  const cfg = areaConfig(area.id, area.name); const rulesOn = cfg.features.filter((f) => featureState(state, area.id, f).on).length;
-  if (mode === 'settings') return <AreaSettingsView areaId={area.id} />;
-  const viewTabs = <Tabs label={`${area.name} views`} active={view} onChange={setView} tabs={[{ id: 'issues', label: 'Issues', count: open.length, tone: open.length ? 'warning' : 'success' }, { id: 'settings', label: 'Settings', count: `${rulesOn}/${cfg.features.length} on` }]} />;
-  if (mode === 'tabs' && view === 'settings') return <>{viewTabs}<AreaSettingsView areaId={area.id} /></>;
   // One dialog per save: rows are matched to the issue that can fix them, and a page is never written twice.
   const fixRows = (ids: string[]) => { const seen = new Set<string>(); const items = fixableOpen.map((f) => ({ issueId: f.issue.id, resourceIds: f.result.affectedIds.filter((id) => ids.includes(id) && !seen.has(`${f.issue.field}:${id}`) && seen.add(`${f.issue.field}:${id}`)) })).filter((i) => i.resourceIds.length); if (!items.length) { toast('Rankvora cannot change the selected rows for you. Open one to see what to change by hand.'); return false; } setFix(items); return true; };
   const listed = alsoFindings ? [...own, ...alsoFindings.flatMap((id) => findings(state, { subArea: id }))] : own;
   const textArea = TEXT_AREAS.includes(area.id); const unitCap = area.unit[0].toUpperCase() + area.unit.slice(1);
   return (
     <>
-      {mode === 'tabs' && viewTabs}
       {!measured && <Notice tone={area.status === 'error' ? 'warning' : 'info'} heading={area.status === 'error' ? 'Measurement failed on the last audit' : 'Not measured yet'}><s-paragraph>{area.statusNote ?? 'This area was not measured.'} {area.status === 'error' ? 'It is recorded as Unknown and left out of the score, not counted as a failure.' : 'Unmeasured areas earn no score and are left out of the pillar average.'}</s-paragraph>{area.dependsOn && <s-button slot="primary-action" href={area.dependsOn === 'PageSpeed Insights' ? '/integrations' : /IndexNow/i.test(area.dependsOn) ? '/seo/sitemap-indexability' : '/ai/visibility'}>Set up {area.dependsOn}</s-button>}</Notice>}
       <Card source={areaSource(area.id)} title={area.name} subtitle={`${area.description} ${scan ? `Last analyzed ${fmtRelative(scan.startedAt)}.` : 'Not analyzed yet.'}`} actions={<Pill tone={bandTone(a.tone)}>{a.label}</Pill>}>
         <div className="rv-grid rv-hero">
@@ -182,9 +171,6 @@ export function AreaPanel({ areaId, children, views = true, alsoFindings, altTab
           )}
         </Card>
       )}
-      {mode === 'single' && (collapseSettings
-        ? <details id="area-settings" className="rv-more" style={{ scrollMarginTop: 16 }}><summary>Settings<s-icon type="chevron-down" size="small" /></summary><div className="rv-stack"><AreaSettingsView areaId={area.id} inline /></div></details>
-        : <div id="area-settings" className="rv-stack" style={{ scrollMarginTop: 16 }}><AreaSettingsView areaId={area.id} inline /></div>)}
       <FixDialog items={fix} onClose={() => setFix(null)} />
     </>
   );
@@ -202,7 +188,7 @@ export function PillarSummary({ pillar, children }: { pillar: PillarId; children
           <Ring value={ps.score} size={104} stroke={11} label={`${def.label} score`} />
           <div className="rv-col" style={{ gap: 6 }}>
             <div className="rv-row" style={{ gap: 8 }}><span className="rv-h3">{def.label} health</span><Pill tone={bandTone(ps.tone)}>{ps.label}</Pill></div>
-            <span className="rv-muted">{ps.score !== null ? `${Math.max(0, TARGET - ps.score)} points to the target of ${TARGET}. Weight in overall health: ${def.weight}%.` : 'Too few areas were measured to score this pillar.'}</span>
+            <span className="rv-muted">{ps.score !== null ? `${Math.max(0, TARGET - ps.score)} points to the target of ${TARGET}.` : 'Too few areas were measured to score this pillar.'}</span>
             <div className="rv-row" style={{ gap: 8 }}>{delta !== null && delta !== 0 && <span className={`rv-delta ${delta > 0 ? 'up' : 'down'}`}>{delta > 0 ? '▲' : '▼'} {Math.abs(delta)} since last audit</span>}{ps.provisional && <Pill tone="caution">Provisional</Pill>}</div>
           </div>
         </div>

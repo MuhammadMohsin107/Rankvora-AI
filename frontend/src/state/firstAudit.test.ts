@@ -13,25 +13,22 @@ const cap = (detail: string): Capability => ({ key: 'first_audit', label: 'First
 
 describe('who is sent to the first audit', () => {
   it('a connected store with no finished audit needs one', () => {
-    expect(needsFirstAudit(withAudit({ firstAuditAt: null, running: false, stage: null }), true)).toBe(true);
-    expect(needsFirstAudit(withAudit({ firstAuditAt: null, running: true, stage: 'Reading products' }), true)).toBe(true);
+    expect(needsFirstAudit(withAudit({ firstAuditAt: null, running: false, stage: null }))).toBe(true);
+    expect(needsFirstAudit(withAudit({ firstAuditAt: null, running: true, stage: 'Reading products' }))).toBe(true);
   });
 
   it('a store with a finished audit never does, whatever else is true', () => {
     const state = withAudit({ firstAuditAt: '2026-12-14T10:40:17.000Z', running: true, stage: null });
-    expect(needsFirstAudit(state, true)).toBe(false);
+    expect(needsFirstAudit(state)).toBe(false);
     expect(hasFirstAudit(state)).toBe(true);
   });
 
   it('decides nothing while the server has not answered', () => {
     const state = withAudit(undefined);
-    expect(needsFirstAudit(state, true)).toBe(false);
+    expect(needsFirstAudit(state)).toBe(false);
     expect(hasFirstAudit(state)).toBe(false);
   });
 
-  it('never holds back the demo', () => {
-    expect(needsFirstAudit(withAudit({ firstAuditAt: null, running: false, stage: null }), false)).toBe(false);
-  });
 });
 
 describe('what a merchant may open before the first audit', () => {

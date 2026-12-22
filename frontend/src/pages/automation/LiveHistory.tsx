@@ -7,7 +7,7 @@ import { useStore } from '../../state/store';
 import { describeFailure } from '../../state/backendSync';
 import { fetchFixHistory, HISTORY_PAGE_SIZE, revertFix, type FixHistoryItem, type FixHistoryPage, type FixHistoryStatus } from '../../data/fixCenter.repository';
 import { reauditNote, undoMessage } from '../../components/liveFixText';
-import { fmtRelative } from '../../fixtures/util';
+import { fmtRelative } from '../../lib/format';
 
 type Filter = FixHistoryStatus | 'all';
 type Load = { state: 'loading' } | { state: 'error'; message: string } | { state: 'ready'; data: FixHistoryPage };

@@ -57,10 +57,37 @@ interface ThrottleStatus {
   restoreRate: number;
 }
 
+interface CostExtension {
+  requestedQueryCost?: number;
+  actualQueryCost?: number;
+  throttleStatus?: ThrottleStatus;
+}
+
 interface GraphQLBody<T> {
   data?: T;
   errors?: Array<{ message?: string; extensions?: { code?: string } }> | string;
-  extensions?: { cost?: { throttleStatus?: ThrottleStatus } };
+  extensions?: { cost?: CostExtension };
+}
+
+/**
+ * What one client has spent against Shopify's query-cost bucket so far. Every number is read from
+ * Shopify's own `extensions.cost` answers or from this client's own clock; nothing is estimated.
+ *
+ * WHY IT IS KEPT: a catalogue read is bounded by the bucket's restore rate, not by our code or the
+ * network. Without these counts an operator looking at a slow audit cannot tell "Shopify made us
+ * wait" from "we asked for too much", so the audit records them in its metadata.
+ */
+export interface ShopifyApiUsage {
+  /** Requests that reached Shopify and were answered, retries included. */
+  requests: number;
+  /** Sum of `requestedQueryCost` over answered requests, where Shopify reported one. */
+  requestedCost: number;
+  /** Sum of `actualQueryCost` — what the bucket was really charged — where Shopify reported one. */
+  actualCost: number;
+  /** Milliseconds this client slept for the bucket: pre-emptive refills and THROTTLED retries. */
+  throttleWaitMs: number;
+  /** Shopify's own description of the bucket, from the last answer that carried one. */
+  bucket: { maximumAvailable: number; restoreRate: number } | null;
 }
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -102,6 +129,7 @@ export class ShopifyClient {
   private readonly sleepImpl: (ms: number) => Promise<void>;
   private readonly maxRetries: number;
   private readonly requestTimeoutMs: number;
+  private readonly spent: ShopifyApiUsage = { requests: 0, requestedCost: 0, actualCost: 0, throttleWaitMs: 0, bucket: null };
   /** Serializes calls so we never burst past Shopify's leaky bucket. */
   private chain: Promise<unknown> = Promise.resolve();
 
@@ -218,11 +246,14 @@ export class ShopifyClient {
         }
 
         const errors = normalizeErrors(body.errors);
+        this.noteCost(body.extensions?.cost);
         if (errors.length > 0) {
           if (errors.some((error) => error.code === 'THROTTLED')) {
             if (attempt >= this.maxRetries) throw new StoreDataError('RATE_LIMITED', 'Shopify rate limit exceeded after retries', true);
             attempt += 1;
-            await this.sleepImpl(this.throttleWaitMs(body.extensions?.cost?.throttleStatus, attempt));
+            const wait = this.throttleWaitMs(body.extensions?.cost?.throttleStatus, attempt);
+            this.spent.throttleWaitMs += wait;
+            await this.sleepImpl(wait);
             continue;
           }
           if (errors.some((error) => error.code === 'ACCESS_DENIED')) {
@@ -239,12 +270,29 @@ export class ShopifyClient {
         // roughly as long as it takes the leaky bucket to refill to a comfortable level.
         const throttle = body.extensions?.cost?.throttleStatus;
         if (throttle && throttle.maximumAvailable > 0 && throttle.currentlyAvailable / throttle.maximumAvailable < THROTTLE_FLOOR) {
-          await this.sleepImpl(this.refillMs(throttle));
+          const wait = this.refillMs(throttle);
+          this.spent.throttleWaitMs += wait;
+          await this.sleepImpl(wait);
         }
 
         return body.data;
       }
     });
+  }
+
+  /** A copy of what this client has spent so far — see ShopifyApiUsage. */
+  usage(): ShopifyApiUsage {
+    return { ...this.spent, bucket: this.spent.bucket ? { ...this.spent.bucket } : null };
+  }
+
+  private noteCost(cost: CostExtension | undefined): void {
+    this.spent.requests += 1;
+    if (typeof cost?.requestedQueryCost === 'number' && Number.isFinite(cost.requestedQueryCost)) this.spent.requestedCost += cost.requestedQueryCost;
+    if (typeof cost?.actualQueryCost === 'number' && Number.isFinite(cost.actualQueryCost)) this.spent.actualCost += cost.actualQueryCost;
+    const throttle = cost?.throttleStatus;
+    if (throttle && typeof throttle.maximumAvailable === 'number' && typeof throttle.restoreRate === 'number') {
+      this.spent.bucket = { maximumAvailable: throttle.maximumAvailable, restoreRate: throttle.restoreRate };
+    }
   }
 
   /** How long to wait after a THROTTLED error, floored so a missing cost extension still backs off. */
@@ -267,8 +315,10 @@ export class ShopifyClient {
    *
    * `limit` caps TOTAL nodes returned (scope control for large stores). The caller learns whether
    * it stopped early via the returned `truncated` flag rather than silently receiving a partial
-   * list. The query MUST accept `$first: Int!` and `$after: String` and return `pageInfo
-   * { hasNextPage endCursor }` alongside `nodes`.
+   * list, and gets the cursor of the last page read (`endCursor`) so a cheaper read of the same
+   * connection can carry on from where this one stopped instead of starting over. The query MUST
+   * accept `$first: Int!` and `$after: String` and return `pageInfo { hasNextPage endCursor }`
+   * alongside `nodes`.
    */
   async paginate<T, D>(
     query: string,
@@ -277,7 +327,7 @@ export class ShopifyClient {
     variables: Record<string, unknown> = {},
     /** Called after each page with the number of items read so far — for progress reporting. */
     onPage?: (itemsRead: number) => Promise<void> | void,
-  ): Promise<{ items: T[]; truncated: boolean }> {
+  ): Promise<{ items: T[]; truncated: boolean; endCursor: string | null }> {
     const items: T[] = [];
     let cursor: string | null = null;
     let hasNextPage = true;
@@ -304,7 +354,10 @@ export class ShopifyClient {
       seenCursors.add(cursor);
     }
 
-    return { items: items.slice(0, limit), truncated: hasNextPage && items.length >= limit };
+    // The cursor is only a true continuation point when the pages read line up with the items
+    // kept: a last page that overshot the limit was cut, so its cursor would skip the cut items.
+    const endCursor = items.length <= limit ? cursor : null;
+    return { items: items.slice(0, limit), truncated: hasNextPage && items.length >= limit, endCursor };
   }
 }
 

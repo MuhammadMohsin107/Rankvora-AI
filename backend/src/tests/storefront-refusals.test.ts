@@ -92,6 +92,13 @@ describe('SEO reachability probes when the storefront says “not now”', () =>
     assert.deepEqual(result.findings, []);
   });
 
+  it('is not measured when the storefront never answers (timeout / network failure), instead of scoring 0', async () => {
+    globalThis.fetch = (async () => { throw new TypeError('fetch failed'); }) as typeof fetch;
+    const result = await check();
+    assert.equal(result.status, 'unavailable');
+    assert.match(result.details.unavailableReason ?? '', /did not answer/);
+  });
+
   it('is not measured when every probe is refused', async () => {
     storefront(() => busy());
     const result = await check();

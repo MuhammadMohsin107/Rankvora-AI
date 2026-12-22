@@ -3,18 +3,17 @@ import { SRC } from '../../state/sources';
 import { pillarScore } from '../../state/scoring';
 import { findings, resourceChecks, checkSummary } from '../../state/selectors';
 import { Page, Card, StatTile, Tabs, TabPanel, Pill, Meter, Embedded } from '../../components/viz';
-import { Loading } from '../../components/ui';
 import { useSectionTab } from '../../components/nav';
 import { SECTION_TABS } from '../../routes';
 import { AreaCard, FindingsList, PillarSummary, ReanalyzeButton } from './shared';
 import { ProductsInventory, CollectionsInventory, PagesInventory, ArticlesInventory } from '../catalog/inventories';
-import { fmtRelative } from '../../fixtures/util';
+import { fmtRelative } from '../../lib/format';
 import type { ResourceType } from '../../state/types';
 
 function Home() {
   const { state } = useStore(); const ps = pillarScore('content', state); const all = findings(state, { pillar: 'content' });
   const recent = state.batches.filter((b) => b.kind === 'change' && ['verified', 'rolled-back'].includes(b.status)).slice(0, 4);
-  const P = state.products; const n = P.length || 1;
+  const P = state.products;
   const cover: [string, number, number][] = [['Products with a description', P.filter((p) => p.description.length >= 200).length, P.length], ['Products with a meta description', P.filter((p) => p.seoDescription).length, P.length], ['Products with image alt text', P.filter((p) => p.imageAlt).length, P.length], ['Products with 3 or more images', P.filter((p) => p.imageCount >= 3).length, P.length], ['Collections with an introduction', state.collections.filter((c) => c.description.length >= 80).length, state.collections.length], ['Articles updated in the last year', state.articles.filter((a) => a.status === 'published' && Date.now() - new Date(a.updatedAt).getTime() < 365 * 86400000).length, state.articles.filter((a) => a.status === 'published').length]];
   return (
     <>
@@ -23,7 +22,7 @@ function Home() {
       <div className="rv-grid rv-split">
         <Card source={SRC.audit} title="Content findings" subtitle="Across products, collections, articles and pages"><FindingsList items={all} /></Card>
         <div className="rv-stack">
-          <Card source={SRC.shopify} title="Catalogue coverage" subtitle={`${n} products · ${state.collections.length} collections · ${state.articles.length} articles`}><div className="rv-meters">{cover.map(([label, v, max]) => { const pct = max ? Math.round((v / max) * 100) : 0; return <Meter key={label} label={label} value={v} max={max || 1} tone={pct >= 90 ? 'success' : pct >= 60 ? 'warning' : 'critical'} suffix={`${v}/${max} · ${pct}%`} />; })}</div></Card>
+          <Card source={SRC.shopify} title="Catalogue coverage" subtitle={`${P.length} products · ${state.collections.length} collections · ${state.articles.length} articles`}><div className="rv-meters">{cover.filter(([, , max]) => max > 0).map(([label, v, max]) => { const pct = Math.round((v / max) * 100); return <Meter key={label} label={label} value={v} max={max} tone={pct >= 90 ? 'success' : pct >= 60 ? 'warning' : 'critical'} suffix={`${v}/${max} · ${pct}%`} />; })}</div></Card>
           <Card source={SRC.activity} title="Recent changes" subtitle="Saved from fixes and the editor" actions={<s-button href="/content/history">History</s-button>}>
             <ul className="rv-list">{recent.map((b) => <li key={b.id}><span className="rv-col" style={{ gap: 2 }}><s-link href={`/content/history/${b.id}`}>{b.title}</s-link><span className="rv-muted" style={{ fontSize: 12 }}>{b.changes.length} change{b.changes.length === 1 ? '' : 's'} · {fmtRelative(b.updatedAt)}</span></span><Pill tone={b.status === 'verified' ? 'success' : 'neutral'}>{b.status === 'verified' ? 'Saved' : 'Undone'}</Pill></li>)}{recent.length === 0 && <li><span className="rv-muted">Fixes and edits you save appear here, each with an Undo.</span></li>}</ul>
           </Card>
@@ -51,7 +50,6 @@ function InventoryStats({ type, ids, noun }: { type: ResourceType; ids: string[]
 
 export function ContentOpt() {
   const { state } = useStore(); const [tab, setTab] = useSectionTab('content');
-  if (state.flags.loadingDemo) return <Page heading="Content Optimization"><Loading label="Loading content audit" variant="content" /></Page>;
   const counts: Record<string, number | undefined> = { products: state.products.length, collections: state.collections.length, articles: state.articles.length, pages: state.pages.length };
   const tabs = SECTION_TABS.content.map((t) => ({ id: t.id, label: t.label, count: counts[t.id] }));
   return (

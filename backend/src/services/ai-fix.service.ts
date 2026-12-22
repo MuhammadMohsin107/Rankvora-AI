@@ -19,7 +19,7 @@ import {
 } from '../lib/ai/fix-policy.js';
 import { generateAltText } from '../lib/alt-text/template.js';
 import { getAltTextConfig } from './altText.service.js';
-import { getFinding, updateFindingStatusInStore } from './finding.service.js';
+import { getFinding } from './finding.service.js';
 import { getCurrentStoreId } from './store.service.js';
 import { readResourceContent } from './fix-content.service.js';
 import { readBusinessContext } from './business-context.service.js';
@@ -903,19 +903,13 @@ async function decideFixProposalInStore(
     throw new ApiError(422, toView(updated).statusDetail ?? check.detail, 'FIX_PROPOSAL_INVALID');
   }
 
-  // ── Hand off to the EXISTING fix engine ──
-  // Same entry point the manual flow uses, so tenancy, status transitions and the audit trail
-  // behave identically whether a fix came from a person or from a model.
-  await updateFindingStatusInStore(resolvedStoreId, proposal.findingId, { status: 'resolved' });
-
+  // Approving only records the decision. The finding is NOT marked resolved here: nothing has been
+  // written to the store, and only a saved fix followed by a re-audit can say it is resolved.
   const updated = await decided({
     status: 'approved',
     decidedAt: now,
     decidedBy: userId,
-    // Stated plainly rather than reported as applied: Rankvora AI holds read-only Shopify scopes,
-    // so no value has been written to the store. Claiming otherwise would be a lie the merchant
-    // would discover on the next audit.
-    statusDetail: 'Approved. Rankvora AI currently holds read-only Shopify access, so this value has not been written to your store — the finding has been marked resolved and the approved value is recorded here.',
+    statusDetail: 'Approved. This value has not been written to your store yet, and the finding stays open until a saved fix is confirmed by a new audit.',
   });
 
   console.log(`[scorelo-ai] proposal ${proposalId} approved by user ${userId} for finding ${proposal.findingId}`);

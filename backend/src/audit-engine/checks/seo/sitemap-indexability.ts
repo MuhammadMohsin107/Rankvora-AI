@@ -56,14 +56,16 @@ export const sitemapIndexabilityCheck: AuditCheck = {
     // Each probe the storefront actually answered. One refused with "not now" says nothing about the
     // store, so it gets no row, no finding and no place in the score.
     const gated = storefront.passwordProtected;
+    // Status 0 is "no answer at all" (timeout, DNS or network failure): the storefront was not looked at,
+    // so it is not a missing page and must not be scored as one.
     const answered = {
-      homepage: gated || !isTemporaryRefusal(storefront.homepage.status),
-      robots: !isTemporaryRefusal(storefront.robots.status),
-      sitemap: !isTemporaryRefusal(storefront.sitemap.status),
+      homepage: gated || (storefront.homepage.status !== 0 && !isTemporaryRefusal(storefront.homepage.status)),
+      robots: storefront.robots.status !== 0 && !isTemporaryRefusal(storefront.robots.status),
+      sitemap: storefront.sitemap.status !== 0 && !isTemporaryRefusal(storefront.sitemap.status),
     };
     const analyzed = Object.values(answered).filter(Boolean).length;
     if (analyzed === 0) {
-      return unavailableResult('sitemap', `Your storefront answered HTTP ${storefront.homepage.status}, which means “too busy, try again later”, so indexability was not checked. Run the audit again later.`);
+      return unavailableResult('sitemap', storefront.homepage.status === 0 ? 'Your storefront did not answer (timeout or network failure), so indexability was not checked. Run the audit again later.' : `Your storefront answered HTTP ${storefront.homepage.status}, which means “too busy, try again later”, so indexability was not checked. Run the audit again later.`);
     }
 
     // ── 1. Storefront gate ──

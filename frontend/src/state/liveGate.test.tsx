@@ -49,7 +49,7 @@ describe('a connected store never claims what the server did not do', () => {
 
   it('refuses an action with no server operation, leaves state alone and shows no success message', async () => {
     await mount();
-    pageClicks({ type: 'ARTICLE_PUBLISH', ids: ['a1'] }, 'Published to your blog');
+    pageClicks({ type: 'CONNECT', id: 'clarity', propertyId: 'x' }, 'Published to your blog');
     expect(await screen.findByText(backendSync.NOT_CONNECTED_MESSAGE)).toBeTruthy();
     expect(screen.queryByText('Published to your blog')).toBeNull();
   });

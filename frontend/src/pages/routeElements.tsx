@@ -17,8 +17,9 @@ import { ScanDetail } from './home/ScanDetail';
 import { IssueDetail } from './audits/IssueDetail';
 import { UrlDetail } from './audits/UrlDetail';
 import { ProductDetail, CollectionDetail, PageDetail, ArticleDetail } from './catalog/ResourceEditor';
-import { Approvals, ApprovalDetail } from './automation/Approvals';
-import { History, BatchDetail } from './automation/History';
+import { LiveApprovals } from './automation/LiveApprovals';
+import { LiveHistory } from './automation/LiveHistory';
+import { BatchDetail } from './automation/BatchDetail';
 
 /** Ten top-level sections; sub-areas are tabs on /section/:tab. Detail pages sit under the section they belong to. */
 export function routeElements() {
@@ -32,9 +33,8 @@ export function routeElements() {
     <Route key="seo" path="/seo/:tab?" element={<Seo />} />,
     <Route key="keywords" path="/keywords/:tab?" element={<Keywords />} />,
     <Route key="studio" path="/studio/:tab?" element={<Studio />} />,
-    <Route key="content-approvals" path="/content/approvals" element={<Approvals />} />,
-    <Route key="content-approval" path="/content/approvals/:id" element={<ApprovalDetail />} />,
-    <Route key="content-history" path="/content/history" element={<History />} />,
+    <Route key="content-approvals" path="/content/approvals" element={<LiveApprovals />} />,
+    <Route key="content-history" path="/content/history" element={<LiveHistory />} />,
     <Route key="content-batch" path="/content/history/:id" element={<BatchDetail />} />,
     <Route key="content-product" path="/content/products/:id" element={<ProductDetail />} />,
     <Route key="content-collection" path="/content/collections/:id" element={<CollectionDetail />} />,

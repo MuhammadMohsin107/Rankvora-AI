@@ -21,7 +21,7 @@ const FOLLOW_LIMIT_MS = 20 * 60 * 1000;
  * reports a finished audit.
  */
 export function AuditStore() {
-  const { state, isLive, refreshLive } = useStore();
+  const { state, refreshLive } = useStore();
   const run = useAuditRun();
   const { state: runState, reset: resetRun } = run;
   /** The latest answer this page itself fetched, which is newer than the one the store loaded with. */
@@ -37,7 +37,7 @@ export function AuditStore() {
 
   // Follow a run this page did not start, until it has a result or has ended without one.
   useEffect(() => {
-    if (!isLive || !following) return;
+    if (!following) return;
     let alive = true;
     let idle = 0;
     const began = Date.now();
@@ -57,7 +57,7 @@ export function AuditStore() {
     };
     const timer = window.setInterval(() => void check(), POLL_MS);
     return () => { alive = false; window.clearInterval(timer); };
-  }, [isLive, following, refreshLive]);
+  }, [following, refreshLive]);
 
   // A start the server refused because a run is already going (begun in another tab) is not a failure:
   // pick that run up. A genuinely failed run stays on screen with its own message.
@@ -93,7 +93,6 @@ export function AuditStore() {
     }
   });
 
-  if (!isLive) return <Navigate to="/dashboard" replace />;
   if (!state.onboarding.audit) return <Page heading="Audit your store"><Loading label="Checking your store" variant="form" /></Page>;
   // An audit exists: there is nothing to run first. This is also where a finished run ends up.
   if (state.onboarding.audit.firstAuditAt) return <Navigate to="/dashboard" replace />;

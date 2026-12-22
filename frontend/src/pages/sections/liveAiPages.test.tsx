@@ -20,7 +20,7 @@ vi.mock('../../state/backendSync', async (importActual) => {
     ...actual,
     hydrateLiveStateDetailed: vi.fn(async () => {
       // The real hydration puts this session's real bot-test answers back after every refresh; the stand-in does the same.
-      const state = live.make!() as import('../../state/types').DemoState;
+      const state = live.make!() as import('../../state/types').StoreState;
       state.botTests = actual.recentBotTests();
       return { state, problem: null };
     }),
@@ -33,14 +33,14 @@ import * as aiDiscovery from '../../data/aiDiscovery.repository';
 import * as publishing from '../../data/publishing.repository';
 import { StoreProvider } from '../../state/store';
 import { ToastProvider } from '../../host/Toast';
-import type { DemoState } from '../../state/types';
+import type { StoreState } from '../../state/types';
 import { AiDiscovery } from './AiDiscovery';
 import { Keywords } from './Keywords';
 import { Speed } from './Speed';
 import { IndexingTools } from './Indexing';
 
 /** What a real store looks like before anything has been measured, with a name that is not the demo's. */
-function merchantState(patch?: (s: DemoState) => void): DemoState {
+function merchantState(patch?: (s: StoreState) => void): StoreState {
   const s = backendSync.createEmptyLiveState(null);
   s.store.name = 'Acme Store';
   s.store.domain = 'acme-store.com';
@@ -146,7 +146,7 @@ describe('crawler tests, discovery files and readiness are the server\'s own ans
   });
 
   it('runs the bot test through the server and shows what it returned, not a made-up page', async () => {
-    live.make = () => merchantState((s) => { s.products = [{ id: 'p1', handle: 'linen-sheet', title: 'Linen sheet', description: '', attributes: {}, metafields: {}, variants: [] } as unknown as DemoState['products'][number]]; });
+    live.make = () => merchantState((s) => { s.products = [{ id: 'p1', handle: 'linen-sheet', title: 'Linen sheet', description: '', attributes: {}, metafields: {}, variants: [] } as unknown as StoreState['products'][number]]; });
     const test = vi.spyOn(aiDiscovery, 'runBotTest').mockResolvedValue({
       bot: { name: 'GPTBot', vendor: 'OpenAI', purpose: 'training', effect: '', userAgent: 'x' }, url: 'https://acme-store.com/',
       robots: { fetched: true, allowed: false, hasSpecificGroup: true, crawlDelaySeconds: null },
@@ -224,7 +224,7 @@ describe('keywords and speed show only what the server reported', () => {
 
   it('speed shows the real report and no hardcoded extra cards', async () => {
     live.make = () => merchantState((s) => {
-      s.speedTests = [{ id: 'tpl-home-mobile', templateId: 'tpl-home', url: 'https://acme-store.com/', device: 'mobile', runAt: new Date().toISOString(), lab: { lcp: 3.1, cls: 0.02, tbt: 120, fcp: 0, speedIndex: 0, ttfb: 0 }, field: null, opportunities: [{ id: 'unused-javascript', title: 'Reduce unused JavaScript', savingsMs: 900, detail: '120 KiB', resource: '' }], diagnostics: [], elementLcp: '', longTasks: [] }];
+      s.speedTests = [{ id: 'tpl-home-mobile', templateId: 'tpl-home', url: 'https://acme-store.com/', device: 'mobile', runAt: new Date().toISOString(), lab: { lcp: 3.1, cls: 0.02, tbt: 120, fcp: null, speedIndex: null, ttfb: null }, field: null, opportunities: [{ id: 'unused-javascript', title: 'Reduce unused JavaScript', savingsMs: 900, detail: '120 KiB', resource: '' }], diagnostics: [], elementLcp: '', longTasks: [] }];
     });
     await visit('/speed', <Speed />, '/speed/:tab?');
     expect(body()).toContain('3.1');

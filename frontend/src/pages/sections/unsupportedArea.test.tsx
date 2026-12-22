@@ -18,7 +18,7 @@ vi.mock('../../state/backendSync', async (importActual) => {
   const actual = await importActual<typeof import('../../state/backendSync')>();
   return {
     ...actual,
-    hydrateLiveStateDetailed: vi.fn(async () => ({ state: live.make!() as import('../../state/types').DemoState, problem: null })),
+    hydrateLiveStateDetailed: vi.fn(async () => ({ state: live.make!() as import('../../state/types').StoreState, problem: null })),
   };
 });
 
