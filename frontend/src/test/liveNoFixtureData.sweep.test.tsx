@@ -90,10 +90,10 @@ describe('every page of a connected store is free of fixture data', () => {
 function populated() {
   const s = backendSync.createEmptyLiveState(null);
   s.store.name = 'Acme Store'; s.store.domain = 'acme-store.com'; s.onboarding.setup.brandName = 'Acme';
-  const product: Product = { id: 'p-1', handle: 'acme-lamp', title: 'Acme Brass Desk Lamp', type: 'Lamps', material: '', color: '', collectionIds: [], price: 49, variants: [], description: 'A lamp.', seoTitle: 'Acme Brass Desk Lamp', seoDescription: 'A lamp.', imageAlt: '', imageCount: 1, status: 'active', locale: 'en', updatedAt: '2026-01-01T00:00:00Z', category: '', attributes: {}, inventory: 3, metafields: {} };
-  const collection: Collection = { id: 'c-1', handle: 'acme-lamps', title: 'Acme Lamps', description: 'Lamps.', seoTitle: 'Acme Lamps', seoDescription: 'Lamps.', productIds: ['p-1'], status: 'active', locale: 'en', updatedAt: '2026-01-01T00:00:00Z', color: '#000' };
-  const page: InfoPage = { id: 'pg-1', handle: 'acme-about', title: 'About Acme Store', body: 'About us.', seoTitle: 'About', seoDescription: 'About.', status: 'active', locale: 'en', updatedAt: '2026-01-01T00:00:00Z', kind: 'info' };
-  const article: Article = { id: 'a-1', handle: 'acme-news', title: 'Acme Store opens a second workshop', topic: 'product-guide', status: 'published', outline: [], body: 'News.', seoTitle: 'News', seoDescription: 'News.', locale: 'en', updatedAt: '2026-01-01T00:00:00Z', sources: [], wordCount: 1 };
+  const product: Product = { id: 'p-1', handle: 'acme-lamp', title: 'Acme Brass Desk Lamp', type: 'Lamps', material: '', color: '', collectionIds: [], price: 49, variants: [], description: 'A lamp.', seoTitle: 'Acme Brass Desk Lamp', seoDescription: 'A lamp.', imageAlt: '', imageCount: 1, status: 'active', updatedAt: '2026-01-01T00:00:00Z', category: '', attributes: {}, inventory: 3, metafields: {} };
+  const collection: Collection = { id: 'c-1', handle: 'acme-lamps', title: 'Acme Lamps', description: 'Lamps.', seoTitle: 'Acme Lamps', seoDescription: 'Lamps.', productIds: ['p-1'], status: 'active', updatedAt: '2026-01-01T00:00:00Z', color: '#000' };
+  const page: InfoPage = { id: 'pg-1', handle: 'acme-about', title: 'About Acme Store', body: 'About us.', seoTitle: 'About', seoDescription: 'About.', status: 'active', updatedAt: '2026-01-01T00:00:00Z', kind: 'info' };
+  const article: Article = { id: 'a-1', handle: 'acme-news', title: 'Acme Store opens a second workshop', status: 'published', outline: [], body: 'News.', seoTitle: 'News', seoDescription: 'News.', updatedAt: '2026-01-01T00:00:00Z', sources: [], wordCount: 1 };
   s.products = [product]; s.collections = [collection]; s.pages = [page]; s.articles = [article];
   return s;
 }

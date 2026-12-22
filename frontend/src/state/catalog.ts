@@ -8,35 +8,35 @@ export const PILLARS: { id: PillarId; label: string; description: string; href: 
 ];
 export const pillarLabel = (id: PillarId) => PILLARS.find((p) => p.id === id)?.label ?? id;
 
-type S = [string, PillarId, string, string, string, number, string[], string?];
+type S = [string, PillarId, string, string, string, string[], string?];
 const subAreaDefs: S[] = [
-  ['title-tags', 'seo', 'Meta title', 'Optimize title tags for relevance, uniqueness and click-through.', 'pages', 285, ['meta-descriptions', 'canonicals']],
-  ['meta-descriptions', 'seo', 'Meta description', 'Check that every page earns its click with a unique, well-sized description.', 'pages', 285, ['title-tags', 'canonicals', 'sitemap-indexability']],
-  ['schema', 'seo', 'Schema', 'Structured data coverage, validation and rich-result eligibility.', 'products', 240, ['catalog-feed', 'answerable-qa']],
-  ['image-alt', 'seo', 'Image alt text', 'Alt text for images on products, collections, blog posts and pages.', 'images', 285, ['media-richness']],
-  ['canonicals', 'seo', 'Duplicates & canonicals', 'Duplicate URLs and canonicalization problems affecting indexing.', 'pages', 285, ['handles-redirects', 'title-tags']],
-  ['handles-redirects', 'seo', 'Handles & redirects', 'URL handles, redirect chains and broken destinations.', 'URLs', 285, ['canonicals', 'internal-links']],
-  ['sitemap-indexability', 'seo', 'Sitemaps & indexability', 'Sitemap coverage, index status, robots rules and exclusions.', 'URLs', 285, ['realtime-indexing']],
-  ['internal-links', 'seo', 'Internal links & 404', 'Broken links, orphan pages and linking opportunities.', 'pages', 285, ['handles-redirects']],
-  ['product-descriptions', 'content', 'Product descriptions', 'Depth, uniqueness and completeness of on-page product copy.', 'products', 240, ['copy-uniqueness', 'answerable-qa']],
-  ['collection-descriptions', 'content', 'Collection descriptions', 'Category-page copy that supports search intent and browsing.', 'collections', 12, ['product-descriptions']],
-  ['metafields', 'content', 'Metafields', 'How much of the catalogue fills in each metafield the store uses.', 'metafields', 24, ['catalog-feed', 'agentic-attributes']],
-  ['copy-uniqueness', 'content', 'Copy uniqueness', 'Pages that repeat or lightly reword the same boilerplate.', 'products', 240, ['product-descriptions']],
-  ['blog-freshness', 'content', 'Blog freshness', 'How current the blog and buying guides are.', 'articles', 24, ['product-descriptions']],
-  ['media-richness', 'content', 'Media richness', 'Image, gallery and video coverage across the catalogue.', 'products', 240, ['image-alt', 'image-optimization']],
-  ['core-web-vitals', 'speed', 'Core Web Vitals', 'LCP, INP and CLS for the storefront, measured on mobile and desktop.', 'templates', 5, ['image-optimization', 'app-script-bloat'], 'PageSpeed Insights'],
-  ['image-optimization', 'speed', 'Image optimization', 'Product images whose source is far larger than any page displays them at.', 'images', 720, ['core-web-vitals', 'media-richness']],
-  ['app-script-bloat', 'speed', 'Apps & script load', 'App embeds and layout scripts that load on every page.', 'app embeds', 5, ['theme-weight']],
-  ['theme-weight', 'speed', 'Theme weight', 'Theme scripts, stylesheets and fonts heavy enough to delay first paint.', 'assets', 118, ['app-script-bloat']],
-  ['agents-llms', 'ai', 'Crawler access and AI files', 'Whether AI crawlers can read your store, plus the llms.txt and agents.md files.', 'files', 2, ['realtime-indexing']],
-  ['agentic-attributes', 'ai', 'Agentic commerce attributes', 'Whether an agent that found a product can act on it: stock, variants it can tell apart, a readable offer.', 'products', 240, ['catalog-feed', 'metafields']],
-  ['answerable-qa', 'ai', 'Answerable Q&A + FAQ schema', 'Whether descriptions answer pre-purchase questions and pages render FAQ structured data.', 'products', 240, ['product-descriptions', 'schema']],
-  ['catalog-feed', 'ai', 'Catalog / feed readiness', 'Identifiers, price and availability read from real variant data, so agents can match and compare.', 'products', 240, ['schema', 'agentic-attributes']],
-  ['realtime-indexing', 'ai', 'Real-time indexing readiness', 'Which named AI and search crawlers robots.txt admits, and whether sitemap dates match the catalogue.', 'crawlers', 12, ['sitemap-indexability', 'indexnow']],
-  ['indexnow', 'ai', 'IndexNow readiness', 'Whether the IndexNow key file is published and matching, so instant submissions authenticate.', 'key file', 1, ['realtime-indexing'], 'IndexNow key'],
-  ['prompt-tracking', 'ai', 'Prompt tracking', 'How often assistants name this store when asked the shoppers’ own questions.', 'questions', 3, ['agents-llms'], 'Tracked questions'],
+  ['title-tags', 'seo', 'Meta title', 'Optimize title tags for relevance, uniqueness and click-through.', 'pages', ['meta-descriptions', 'canonicals']],
+  ['meta-descriptions', 'seo', 'Meta description', 'Check that every page earns its click with a unique, well-sized description.', 'pages', ['title-tags', 'canonicals', 'sitemap-indexability']],
+  ['schema', 'seo', 'Schema', 'Structured data coverage, validation and rich-result eligibility.', 'products', ['catalog-feed', 'answerable-qa']],
+  ['image-alt', 'seo', 'Image alt text', 'Alt text for images on products, collections, blog posts and pages.', 'images', ['media-richness']],
+  ['canonicals', 'seo', 'Duplicates & canonicals', 'Duplicate URLs and canonicalization problems affecting indexing.', 'pages', ['handles-redirects', 'title-tags']],
+  ['handles-redirects', 'seo', 'Handles & redirects', 'URL handles, redirect chains and broken destinations.', 'URLs', ['canonicals', 'internal-links']],
+  ['sitemap-indexability', 'seo', 'Sitemaps & indexability', 'Sitemap coverage, index status, robots rules and exclusions.', 'URLs', ['realtime-indexing']],
+  ['internal-links', 'seo', 'Internal links & 404', 'Broken links, orphan pages and linking opportunities.', 'pages', ['handles-redirects']],
+  ['product-descriptions', 'content', 'Product descriptions', 'Depth, uniqueness and completeness of on-page product copy.', 'products', ['copy-uniqueness', 'answerable-qa']],
+  ['collection-descriptions', 'content', 'Collection descriptions', 'Category-page copy that supports search intent and browsing.', 'collections', ['product-descriptions']],
+  ['metafields', 'content', 'Metafields', 'How much of the catalogue fills in each metafield the store uses.', 'metafields', ['catalog-feed', 'agentic-attributes']],
+  ['copy-uniqueness', 'content', 'Copy uniqueness', 'Pages that repeat or lightly reword the same boilerplate.', 'products', ['product-descriptions']],
+  ['blog-freshness', 'content', 'Blog freshness', 'How current the blog and buying guides are.', 'articles', ['product-descriptions']],
+  ['media-richness', 'content', 'Media richness', 'Image, gallery and video coverage across the catalogue.', 'products', ['image-alt', 'image-optimization']],
+  ['core-web-vitals', 'speed', 'Core Web Vitals', 'LCP, INP and CLS for the storefront, measured on mobile and desktop.', 'templates', ['image-optimization', 'app-script-bloat'], 'PageSpeed Insights'],
+  ['image-optimization', 'speed', 'Image optimization', 'Product images whose source is far larger than any page displays them at.', 'images', ['core-web-vitals', 'media-richness']],
+  ['app-script-bloat', 'speed', 'Apps & script load', 'App embeds and layout scripts that load on every page.', 'app embeds', ['theme-weight']],
+  ['theme-weight', 'speed', 'Theme weight', 'Theme scripts, stylesheets and fonts heavy enough to delay first paint.', 'assets', ['app-script-bloat']],
+  ['agents-llms', 'ai', 'Crawler access and AI files', 'Whether AI crawlers can read your store, plus the llms.txt and agents.md files.', 'files', ['realtime-indexing']],
+  ['agentic-attributes', 'ai', 'Agentic commerce attributes', 'Whether an agent that found a product can act on it: stock, variants it can tell apart, a readable offer.', 'products', ['catalog-feed', 'metafields']],
+  ['answerable-qa', 'ai', 'Answerable Q&A + FAQ schema', 'Whether descriptions answer pre-purchase questions and pages render FAQ structured data.', 'products', ['product-descriptions', 'schema']],
+  ['catalog-feed', 'ai', 'Catalog / feed readiness', 'Identifiers, price and availability read from real variant data, so agents can match and compare.', 'products', ['schema', 'agentic-attributes']],
+  ['realtime-indexing', 'ai', 'Real-time indexing readiness', 'Which named AI and search crawlers robots.txt admits, and whether sitemap dates match the catalogue.', 'crawlers', ['sitemap-indexability', 'indexnow']],
+  ['indexnow', 'ai', 'IndexNow readiness', 'Whether the IndexNow key file is published and matching, so instant submissions authenticate.', 'key file', ['realtime-indexing'], 'IndexNow key'],
+  ['prompt-tracking', 'ai', 'Prompt tracking', 'How often assistants name this store when asked the shoppers’ own questions.', 'questions', ['agents-llms'], 'Tracked questions'],
 ];
-export const subAreaCatalog: SubArea[] = subAreaDefs.map(([id, pillar, name, description, unit, analyzed, related, dependsOn]) => ({ id, pillar, name, description, unit, analyzed, status: 'not-measured', related, dependsOn }));
+export const subAreaCatalog: SubArea[] = subAreaDefs.map(([id, pillar, name, description, unit, related, dependsOn]) => ({ id, pillar, name, description, unit, analyzed: 0, status: 'not-measured', related, dependsOn }));
 
 type I = [string, PillarId, PillarId[], string, string, Severity, string, string, string, ResourceType, string, SupportedAction, ActionCategory | null, string | null];
 type Severity = IssueType['severity']; type ResourceType = IssueType['resourceType']; type SupportedAction = IssueType['supportedAction']; type ActionCategory = NonNullable<IssueType['actionCategory']>;

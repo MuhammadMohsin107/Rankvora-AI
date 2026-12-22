@@ -150,7 +150,7 @@ export function PromptDetail() {
         <Card source={SRC.ai} title="Competitors named most" subtitle="Across every recorded answer"><div className="rv-meters">{top.map(([c, v]) => <Meter key={c} label={c} value={v} max={p.observations.length || 1} tone="warning" suffix={`${v} answers`} />)}{top.length === 0 && <span className="rv-muted">No competitors named yet.</span>}</div></Card>
       </div>
       <Card source={SRC.ai} title="Latest sample answers" subtitle="Answers recorded from the assistants that were asked">
-        <div className="rv-grid rv-g2">{latest.map((o) => <div key={o.id} className="rv-tile-card"><div className="rv-tile-h"><b>{o.provider} · {o.model}</b><Pill tone={o.brandMentioned ? 'success' : 'neutral'}>{o.brandMentioned ? 'Brand mentioned' : 'Not mentioned'}</Pill></div><span>“{o.excerpt}”</span><KV items={[['Competitors named', o.competitors.join(', ') || 'none'], ['Sampled', `${o.surface} · ${fmtDate(o.date)}`]]} /></div>)}{latest.length === 0 && <div className="rv-empty">No answers recorded yet.</div>}</div>
+        <div className="rv-grid rv-g2">{latest.map((o) => <div key={o.id} className="rv-tile-card"><div className="rv-tile-h"><b>{o.provider} · {o.model}</b><Pill tone={o.brandMentioned ? 'success' : 'neutral'}>{o.brandMentioned ? 'Brand mentioned' : 'Not mentioned'}</Pill></div><span>“{o.excerpt}”</span><KV items={[['Competitors named', o.competitors.join(', ') || 'none'], ['Sampled', `Asked by API · ${fmtDate(o.date)}`]]} /></div>)}{latest.length === 0 && <div className="rv-empty">No answers recorded yet.</div>}</div>
       </Card>
     </Page>
   );

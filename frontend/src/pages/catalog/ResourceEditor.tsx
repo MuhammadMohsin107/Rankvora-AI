@@ -145,7 +145,7 @@ function ResourceEditor({ type, id }: { type: ResourceType; id: string }) {
   const bars: [ScoreTab, string, number][] = [['content', 'Content', score.content], ['seo', 'SEO', score.seo], ['ai', 'AI search', score.ai]];
   const area = type === 'product' || type === 'collection' ? 'description' : 'text';
   const firstSentence = draft.text.split(/(?<=[.!?])\s/)[0] ?? '';
-  const money = (n: number) => fmtPrice(n, state.store.currency);
+  const money = (n: number | null) => (n === null ? 'Price not set' : fmtPrice(n, state.store.currency));
   const notOnStore = p !== undefined && p.onlineStoreUrl === null;
   const kind = type === 'article' ? 'Blog post' : type[0].toUpperCase() + type.slice(1);
   const live = a ? a.status === 'published' : (p ?? c ?? g)!.status === 'active';

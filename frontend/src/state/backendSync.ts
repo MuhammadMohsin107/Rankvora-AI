@@ -251,28 +251,29 @@ export function createEmptyLiveState(user?: UserRow | null): StoreState {
         storeName: '',
         brandName: '',
         industries: [],
-        markets: ['US'],
-        language: 'en',
-        improveFirst: ['search-snippets'],
+        // Nothing is pre-answered: these stay empty until the merchant's own answers arrive from the server.
+        markets: [],
+        language: '',
+        improveFirst: [],
         targetKeywords: [],
         priorityPageIds: [],
         leaveAloneIds: [],
-        audience: 'consumers',
-        tone: 'clear',
+        audience: '',
+        tone: '',
         shippingSource: '',
         returnsSource: '',
         articleTopics: [],
         brandDescription: '',
         brandVariants: [],
         socialProfiles: [],
-        sellsFrom: 'online',
+        sellsFrom: '',
         locations: [],
         competitors: [],
         customerQuestions: [],
-        assistants: ['ChatGPT', 'Gemini', 'Perplexity', 'Claude'],
-        crawlerPolicy: 'allow-all',
+        assistants: [],
+        crawlerPolicy: '',
         publishAiFiles: false,
-        factSource: 'metafields',
+        factSource: '',
         warrantySource: '',
         claims: [],
       },
@@ -369,7 +370,7 @@ function applyStoreAndShopify(state: StoreState, store: StoreRow | null, shopify
     .replace(/\/.*$/, '');
 
   state.store = {
-    name: store?.name || shopify?.storeName || store?.workspaceName || 'Shopify Store',
+    name: store?.name || shopify?.storeName || store?.workspaceName || '',
     domain,
     myshopifyDomain: store?.shopifyProfile?.shopDomain || shopify?.shopDomain || '',
     category: store?.industry || '',
@@ -705,8 +706,6 @@ export function applyAuditAndFindings(
       content: h.pillars.content ?? null,
       speed: h.pillars.speed ?? null,
       ai: h.pillars['ai-discovery'] ?? null,
-      issuesOpen: 0,
-      issuesResolved: 0,
     }));
 
     // What this audit read: the counts it saved, and how many storefront pages it could load. The
@@ -767,12 +766,13 @@ export function applyAuditAndFindings(
         startedAt: item.runAt,
         finishedAt: item.runAt,
         status: 'complete',
-        trigger: 'manual',
-        urlsPlanned: planned,
-        urlsCrawled: idx === 0 ? crawled : 0,
+        // The server records neither why an audit ran nor how many pages an older one read, so they are left unknown.
+        trigger: null,
+        urlsPlanned: idx === 0 ? planned : null,
+        urlsCrawled: idx === 0 ? crawled : null,
         ...(idx === 0 ? (crawlNote ? { crawlNote } : {}) : { crawlNote: 'Pages read were not recorded for this audit.' }),
         phases: [],
-        areasMeasured: idx === 0 ? measuredKeys.size : dash.history.find((h) => String(h.id) === String(item.id))?.areasMeasured ?? 0,
+        areasMeasured: idx === 0 ? measuredKeys.size : dash.history.find((h) => String(h.id) === String(item.id))?.areasMeasured ?? null,
         areasTotal: supportedAreas,
         notes: idx === 0 && dash.overallScore.coverageNote ? [dash.overallScore.coverageNote] : [],
         scoresAfter: idx === 0 ? latestScoreSnapshot : { overall: item.overallScore },
@@ -784,7 +784,7 @@ export function applyAuditAndFindings(
             startedAt: latestHist.runAt,
             finishedAt: latestHist.runAt,
             status: 'complete',
-            trigger: 'manual',
+            trigger: null,
             urlsPlanned: planned,
             urlsCrawled: crawled,
             ...(crawlNote ? { crawlNote } : {}),
@@ -799,6 +799,8 @@ export function applyAuditAndFindings(
     }
 
     const rows = findingRows ?? [];
+    // When the latest audit ran, as the server recorded it. Never the time this page was loaded.
+    const auditRunAt = dash.history[dash.history.length - 1]?.runAt ?? null;
     const matchedResults = new Map<string, IssueResult>();
     // What the server says about writing each issue's findings to the store; see liveFix.ts.
     const liveFixByIssue = new Map<string, LiveFix>();
@@ -861,7 +863,7 @@ export function applyAuditAndFindings(
         evidence: f.evidence ?? [],
         findingStatus: f.status === 'resolved' ? 'resolved' : 'open',
         fixAvailable: false,
-        lastAssessedAt: dash.history[dash.history.length - 1]?.runAt ?? new Date().toISOString(),
+        lastAssessedAt: auditRunAt,
         severityOverride: mapSeverity(f.severity),
       });
     }
@@ -870,17 +872,21 @@ export function applyAuditAndFindings(
       const m = matchedResults.get(t.id);
       if (m) return withLiveFix(m, liveFixByIssue.get(t.id));
       const isMeasured = measuredKeys.has(t.subArea);
+      // "Passed" is claimed only when the audit measured this area and flagged nothing in it. Where it flagged
+      // something else in the same area, this particular issue was not reported on either way, so it is not shown as passing.
+      const flaggedElsewhere = rows.some((f) => uiSubAreaOf(f) === t.subArea);
+      const passed = isMeasured && !flaggedElsewhere;
       return {
         issueId: t.id,
-        status: isMeasured ? 'passed' : 'unknown',
+        status: passed ? 'passed' : 'unknown',
         affectedIds: [],
         affectedCount: 0,
-        observed: isMeasured ? `Checked on the latest audit: 0 ${t.unit} affected.` : 'Not assessed in this audit.',
+        observed: passed ? `Checked on the latest audit: 0 ${t.unit} affected.` : isMeasured ? 'The audit reported on other checks in this area, not on this one.' : 'Not assessed in this audit.',
         expected: t.why,
         evidence: [],
         findingStatus: 'resolved',
         fixAvailable: false,
-        lastAssessedAt: isMeasured ? new Date().toISOString() : null,
+        lastAssessedAt: passed ? auditRunAt : null,
       };
     });
   }
@@ -977,8 +983,6 @@ function applyAiAndSearch(
   state.aiSettings.agentTemplates = sessionAgentTemplates;
   state.productReadiness = { checkedAt: sessionReadiness?.checkedAt ?? null, live: sessionReadiness };
 
-  const market: 'US' | 'CA' = state.store.country === 'CA' ? 'CA' : 'US';
-
   if (visibility && visibility.questions.length > 0) {
     const prompts: AiPrompt[] = visibility.questions.map((q) => {
       const obs = q.cells
@@ -988,14 +992,10 @@ function applyAiAndSearch(
           date: c.latest!.checkedAt,
           provider: mapEngineProvider(c.engine),
           model: c.latest!.model || c.engine,
-          surface: 'API sample' as const,
-          market,
-          language: 'en' as const,
           brandMentioned: c.latest!.mentioned,
           citedUrls: [],
           competitors: c.latest!.competitors,
           excerpt: c.latest!.mentionContext || '',
-          productsRecommended: [],
         }));
       const samples = q.cells.reduce((sum, c) => sum + c.samples, 0);
       const mentions = q.cells.reduce((sum, c) => sum + c.mentions, 0);
@@ -1003,14 +1003,10 @@ function applyAiAndSearch(
         id: String(q.queryId),
         question: q.query,
         brand: q.brandTerm,
-        intent: 'Shopper question',
-        market,
-        language: 'en',
-        frequency: 'Weekly',
         observations: obs,
         trend:
           samples > 0
-            ? [{ date: isoDate(obs[0]?.date ?? new Date().toISOString()), mentionRate: Math.round((mentions / samples) * 100), citations: 0 }]
+            ? [{ date: isoDate(obs[0]?.date ?? new Date().toISOString()), mentionRate: Math.round((mentions / samples) * 100) }]
             : [],
         lastRunAt: obs[0]?.date ?? '',
         runs: samples,
@@ -1022,23 +1018,15 @@ function applyAiAndSearch(
       id: String(q.id),
       question: q.query,
       brand: q.brandTerm,
-      intent: 'Shopper question',
-      market,
-      language: 'en',
-      frequency: 'Weekly',
       observations: q.observations.map((o, idx) => ({
         id: `${q.id}-${idx}`,
         date: o.checkedAt,
         provider: providerFromModel(o.model),
         model: o.model || 'unknown model',
-        surface: 'API sample' as const,
-        market,
-        language: 'en',
         brandMentioned: o.mentioned,
         citedUrls: [],
         competitors: [],
         excerpt: o.mentionContext || '',
-        productsRecommended: [],
       })),
       trend: [],
       lastRunAt: q.observations[0]?.checkedAt ?? '',
@@ -1094,9 +1082,9 @@ function applyAiAndSearch(
       material: '',
       color: '',
       collectionIds: [],
-      price: p.variants[0]?.price ? Number(p.variants[0].price) : 0,
+      price: p.variants[0]?.price ? Number(p.variants[0].price) : null,
+      // This list holds published products only (the server filters on it), so every one is active.
       status: 'active',
-      locale: 'en',
       category: p.category,
       attributes: { vendor: p.vendor },
       // What Shopify holds, empty when nothing is set. Nothing is copied from the title.
@@ -1110,7 +1098,7 @@ function applyAiAndSearch(
       variants: p.variants.map((v) => ({
         id: v.id,
         title: v.title,
-        price: v.price ? Number(v.price) : 0,
+        price: v.price ? Number(v.price) : null,
         sku: v.sku,
         available: v.available ? 1 : 0,
       })),
@@ -1129,16 +1117,15 @@ function applyDrafts(state: StoreState, drafts: DraftSummary[] | null): void {
       id: d.id,
       handle: d.id,
       title: d.title || 'Untitled article',
-      topic: 'product-guide',
       status: d.status === 'published' ? 'published' : 'draft',
       outline: [],
       body: '',
-      seoTitle: d.title,
+      seoTitle: '',
       seoDescription: '',
-      locale: 'en',
       updatedAt: d.updatedAt,
       sources: [],
-      wordCount: 0,
+      // The draft list does not carry the text, so neither a word count nor a meta title is claimed.
+      wordCount: null,
       keyword: d.keyword,
     }));
   }

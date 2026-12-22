@@ -17,7 +17,7 @@ export function Support() {
   const o = overallScore(state); const scan = lastCompleteScan(state); const conns = state.connections.filter((c) => !c.builtIn && c.id !== 'shopify');
   const diag: [string, string][] = [
     ['Store', `${state.store.name} · ${state.store.myshopifyDomain}`],
-    ['Last audit', scan ? `${scan.id} · ${fmtDateTime(scan.startedAt)} · ${scan.areasMeasured}/${scan.areasTotal} areas` : 'No audit yet'],
+    ['Last audit', scan ? `${scan.id} · ${fmtDateTime(scan.startedAt)} · ${scan.areasMeasured === null ? 'areas not recorded' : `${scan.areasMeasured}/${scan.areasTotal} areas`}` : 'No audit yet'],
     ['Overall health', o.score === null ? 'Not scored' : `${o.score} (${o.label})`],
     ['Connections', conns.length ? conns.map((c) => `${c.provider}: ${c.status}`).join('; ') : 'None'],
   ];

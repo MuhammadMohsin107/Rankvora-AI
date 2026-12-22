@@ -28,10 +28,13 @@ export function thumb(color: string, label: string, shape: 'table' | 'sofa' | 's
 
 export function fmtDate(iso: string | null | undefined, opts: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', year: 'numeric' }): string {
   if (!iso) return '—';
-  return new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', ...opts }).format(new Date(iso));
+  // A bare date (2026-03-02) is a calendar day, not an instant, so it is shown as that day. Anything with a time is shown in the
+  // viewer's own timezone, not one picked for them.
+  const timeZone = /^\d{4}-\d{2}-\d{2}$/.test(iso) ? 'UTC' : undefined;
+  return new Intl.DateTimeFormat(undefined, { timeZone, ...opts }).format(new Date(iso));
 }
 export function fmtDateTime(iso: string | null | undefined): string {
-  return fmtDate(iso, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' });
+  return fmtDate(iso, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
 export function fmtRelative(iso: string | null | undefined, now = new Date().toISOString()): string {
   if (!iso) return '—';

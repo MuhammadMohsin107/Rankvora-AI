@@ -12,7 +12,7 @@ vi.mock('../../data/linkScan.repository', () => ({ fetchInboundLinks: vi.fn(asyn
 import { ContentOpt } from './ContentOpt';
 import { createEmptyLiveState } from '../../state/backendSync';
 
-const product = (id: string, title: string, over: object = {}) => ({ id, handle: id, title, type: '', material: '', color: '', collectionIds: [], price: 1, variants: [], description: 'd', seoTitle: 't', seoDescription: 'd', imageAlt: 'a', imageCount: 1, status: 'active', locale: 'en', updatedAt: new Date().toISOString(), category: '', attributes: {}, inventory: 1, metafields: {}, ...over });
+const product = (id: string, title: string, over: object = {}) => ({ id, handle: id, title, type: '', material: '', color: '', collectionIds: [], price: 1, variants: [], description: 'd', seoTitle: 't', seoDescription: 'd', imageAlt: 'a', imageCount: 1, status: 'active', updatedAt: new Date().toISOString(), category: '', attributes: {}, inventory: 1, metafields: {}, ...over });
 
 beforeEach(() => {
   const s = createEmptyLiveState(null);

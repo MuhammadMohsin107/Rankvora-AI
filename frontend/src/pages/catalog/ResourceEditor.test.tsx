@@ -11,7 +11,7 @@ vi.mock('../../data/linkScan.repository', () => ({ fetchInboundLinks: vi.fn(asyn
 import { ProductDetail } from './ResourceEditor';
 
 const LONG_ENOUGH = 'Acme Brass Desk Lamp for Warm Evening Reading';
-const lamp = { id: '11', handle: 'acme-lamp', title: 'Acme Brass Desk Lamp', type: '', material: '', color: '', collectionIds: [], price: 49, variants: [], description: 'A brass lamp.', seoTitle: '', seoDescription: '', imageAlt: '', imageCount: 0, status: 'active', locale: 'en', updatedAt: new Date().toISOString(), category: '', attributes: {}, inventory: 3, metafields: {}, onlineStoreUrl: 'https://acme-store.com/products/acme-lamp' };
+const lamp = { id: '11', handle: 'acme-lamp', title: 'Acme Brass Desk Lamp', type: '', material: '', color: '', collectionIds: [], price: 49, variants: [], description: 'A brass lamp.', seoTitle: '', seoDescription: '', imageAlt: '', imageCount: 0, status: 'active', updatedAt: new Date().toISOString(), category: '', attributes: {}, inventory: 3, metafields: {}, onlineStoreUrl: 'https://acme-store.com/products/acme-lamp' };
 
 const fix = (subPillar: string, generator: 'ai' | 'template', findingIds: number[]) => ({ findingIds, subPillar, generator, fieldLabel: subPillar, note: null });
 function setStore(results: unknown[]) {

@@ -5,12 +5,12 @@ import type { GuidedSetup } from './types';
 /**
  * Turns what the setup screen holds into what the server's step endpoint accepts.
  *
- * The screen was built against a demo vocabulary (industry slugs, "improve first" choices, US/CA codes).
+ * The screen has its own vocabulary (industry slugs, "improve first" choices, US/CA codes).
  * The server's schema is `.strict()` and closed: a label it does not know, or a key it does not list, is a 400.
  * Everything here mirrors backend/src/schemas/onboarding.schema.ts and services/onboarding-signals.ts.
  */
 
-/** The industries the demo screen offers, as [slug, label]. Labels are the server's exact `INDUSTRY_OPTIONS` entries. */
+/** The industries the screen offers, as [slug, label]. Labels are the server's exact `INDUSTRY_OPTIONS` entries. */
 export const INDUSTRY_CHOICES: [string, string][] = [
   ['apparel', 'Apparel & fashion'], ['jewellery', 'Jewellery & accessories'], ['beauty', 'Beauty & personal care'],
   ['health', 'Health & supplements'], ['food', 'Food & beverage'], ['home-furniture', 'Home & furniture'],
@@ -20,8 +20,8 @@ export const INDUSTRY_CHOICES: [string, string][] = [
 
 /**
  * The industry label the server accepts for a value the screen holds, or null when it is none of them.
- * A demo slug is translated; a label the server itself sent (live mode keeps labels) passes through when `accepted`
- * lists it. With no list to check against, only the known demo slugs and labels qualify.
+ * A screen slug is translated; a label the server itself sent (which the screen keeps as it is) passes through when `accepted`
+ * lists it. With no list to check against, only the known slugs and labels qualify.
  */
 export function industryLabel(value: string, accepted?: readonly string[]): string | null {
   const known = accepted && accepted.length > 0 ? accepted : INDUSTRY_CHOICES.map(([, label]) => label);
@@ -33,7 +33,7 @@ export function industryLabel(value: string, accepted?: readonly string[]): stri
 /** The server's pillar keys (PILLAR_KEYS). */
 export const PILLARS = ['seo', 'speed', 'content', 'ai-discovery'] as const;
 
-/** What the demo's "improve first" choices mean, as pillars. A pillar key maps to itself. */
+/** What the screen's "improve first" choices mean, as pillars. A pillar key maps to itself. */
 const IMPROVE_TO_PILLAR: Record<string, (typeof PILLARS)[number]> = {
   'search-snippets': 'seo',
   'product-content': 'content',
@@ -47,7 +47,7 @@ export function pillarFor(choice: string): string | null {
   return IMPROVE_TO_PILLAR[choice] ?? null;
 }
 
-/** `targetCountries` holds country names (the server's detected country is a name too). The demo's codes are translated. */
+/** `targetCountries` holds country names (the server's detected country is a name too). The screen's codes are translated. */
 const COUNTRY_CODES: Record<string, string> = { US: 'United States', CA: 'Canada' };
 export const countryNameFor = (value: string): string => COUNTRY_CODES[value] ?? value;
 

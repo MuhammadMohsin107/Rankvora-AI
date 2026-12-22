@@ -1,4 +1,4 @@
-// Shared domain types for the RankVora AI demo. All data is fictional.
+// Shared domain types for the app's view of a connected store.
 
 import type { DashboardSignals } from '../data/dashboard/signals.repository';
 
@@ -50,31 +50,30 @@ export interface LiveFix {
   note: string | null;
 }
 
-export interface Variant { id: string; title: string; sku: string; price: number; available: number; }
+export interface Variant { id: string; title: string; sku: string; price: number | null; available: number; }
 export interface Product {
   id: string; handle: string; title: string; type: string; material: string; color: string;
-  collectionIds: string[]; price: number; variants: Variant[]; description: string;
+  collectionIds: string[]; price: number | null; variants: Variant[]; description: string;
   seoTitle: string; seoDescription: string; imageAlt: string; imageCount: number; status: 'active' | 'draft';
-  locale: 'en'; updatedAt: string; category: string; attributes: Record<string, string>;
+  updatedAt: string; category: string; attributes: Record<string, string>;
   gtin?: string; inventory: number; metafields: Record<string, string | null>;
-  /** Live store only: the storefront address, or null when the product is not on the Online Store channel. Left out in the demo. */
+  /** Live store only: the storefront address, or null when the product is not on the Online Store channel. */
   onlineStoreUrl?: string | null;
 }
 export interface Collection {
   id: string; handle: string; title: string; description: string; seoTitle: string; seoDescription: string;
-  productIds: string[]; status: 'active' | 'draft'; locale: 'en'; updatedAt: string; color: string; imageAlt?: string;
+  productIds: string[]; status: 'active' | 'draft'; updatedAt: string; color: string; imageAlt?: string;
 }
 export interface InfoPage {
   id: string; handle: string; title: string; body: string; seoTitle: string; seoDescription: string;
-  status: 'active' | 'draft'; locale: 'en'; updatedAt: string; kind: 'policy' | 'info'; /** Set (possibly empty) when the page has an image. */ imageAlt?: string;
+  status: 'active' | 'draft'; updatedAt: string; kind: 'policy' | 'info'; /** Set (possibly empty) when the page has an image. */ imageAlt?: string;
 }
 export interface Article {
-  id: string; handle: string; title: string; topic: ArticleTopic; status: 'published' | 'draft' | 'scheduled' | 'planned' | 'awaiting-approval';
+  id: string; handle: string; title: string; status: 'published' | 'draft' | 'scheduled' | 'planned' | 'awaiting-approval';
   publishedAt?: string; scheduledFor?: string; outline: string[]; body: string; seoTitle: string; seoDescription: string;
-  locale: 'en'; updatedAt: string; sources: string[]; approvalId?: string; wordCount: number; imageAlt?: string;
+  updatedAt: string; sources: string[]; approvalId?: string; /** Null when the text has not been read, so no count is claimed. */ wordCount: number | null; imageAlt?: string;
   /** The keyword the article was written for, and whether automation wrote it. */ keyword?: string; auto?: boolean;
 }
-export type ArticleTopic = 'product-guide' | 'collection-guide' | 'product-care' | 'comparison' | 'policy-explanation';
 
 export interface DraftRevision { id: string; at: string; actor: string; note: string; status: DraftStatus; }
 export type DraftStatus = 'proposed' | 'awaiting-approval' | 'approved' | 'applying' | 'verifying' | 'applied' | 'verified' | 'rejected' | 'kept-current' | 'failed' | 'rolled-back';
@@ -105,20 +104,21 @@ export interface ChangeBatch {
 export interface ScanPhase { id: string; name: string; status: 'pending' | 'running' | 'done' | 'skipped'; progress: number; detail: string; }
 export interface ScanRun {
   id: string; startedAt: string; finishedAt: string | null; status: 'running' | 'complete' | 'partial' | 'failed';
-  trigger: 'manual' | 'scheduled' | 'onboarding'; urlsPlanned: number; urlsCrawled: number; phases: ScanPhase[];
-  areasMeasured: number; areasTotal: number; notes: string[]; scoresAfter?: Partial<Record<PillarId | 'overall', number | null>>;
+  /** Null when the server did not record why the audit ran. Pages and areas are null for an audit that did not record them. */
+  trigger: 'manual' | 'scheduled' | 'onboarding' | null; urlsPlanned: number | null; urlsCrawled: number | null; phases: ScanPhase[];
+  areasMeasured: number | null; areasTotal: number; notes: string[]; scoresAfter?: Partial<Record<PillarId | 'overall', number | null>>;
   /** Connected store only: why the storefront crawl read fewer pages than were planned, when it did. */
   crawlNote?: string;
 }
 
 export type AiProvider = 'ChatGPT' | 'Claude' | 'Gemini' | 'Perplexity';
 export interface AiObservation {
-  id: string; provider: AiProvider; model: string; surface: 'API sample'; date: string; market: 'US' | 'CA'; language: 'en';
-  brandMentioned: boolean; productsRecommended: string[]; citedUrls: string[]; competitors: string[]; excerpt: string;
+  id: string; provider: AiProvider; model: string; date: string;
+  brandMentioned: boolean; /** Empty when the answer did not record its sources. */ citedUrls: string[]; competitors: string[]; excerpt: string;
 }
 export interface AiPrompt {
-  id: string; question: string; brand: string; intent: string; market: 'US' | 'CA'; language: 'en'; frequency: 'Weekly' | 'Monthly' | 'Daily';
-  observations: AiObservation[]; trend: { date: string; mentionRate: number; citations: number }[]; lastRunAt: string; runs: number;
+  id: string; question: string; brand: string;
+  observations: AiObservation[]; trend: { date: string; mentionRate: number }[]; lastRunAt: string; runs: number;
 }
 
 export interface TrafficDay { date: string; search: number; referral: number; aiReferral: number; direct: number; engagedSessions: number; conversions: number; revenue: number; organicClicks: number; impressions: number; }
@@ -141,8 +141,6 @@ export interface BacklinkDomain { domain: string; firstSeen: string; lastSeen: s
 export interface BacklinkSnapshot { source: string; observedAt: string; referringDomains: number; totalLinks: number; newDomains: number; lostDomains: number; domains: BacklinkDomain[]; landingPageProblems: { url: string; status: number; linkingDomains: number; suggestion: string }[]; history: { date: string; referringDomains: number }[]; }
 export interface ClarityData { daily: { date: string; sessions: number; rage: number; dead: number; quickBack: number }[]; pages: { url: string; template: string; sessions: number; rage: number; dead: number; scroll: number }[]; insights: { title: string; detail: string; tone: 'critical' | 'warning' | 'info' }[]; }
 export interface SearchQuery { query: string; clicks: number; impressions: number; position: number; url: string; }
-export interface SupportTicket { id: string; subject: string; topic: string; status: 'open' | 'answered' | 'closed'; createdAt: string; updatedAt: string; messages: { from: 'you' | 'support'; text: string; at: string }[]; }
-export interface ContentPlan { id: string; keyword: string; createdAt: string; sample?: boolean; topics: { title: string; topic: ArticleTopic; intent: string; volume: number; difficulty: number; articleId?: string }[]; }
 
 /** One customer question, the answer Rankvora holds for it and the page it belongs to. `onPage` means it is shown on that page as a question and answer, with FAQ markup. */
 export interface QaItem { id: string; question: string; answer: string; resourceType: 'product' | 'collection' | 'page' | 'article' | ''; resourceId: string; onPage: boolean; source: 'found' | 'you' | 'ai'; updatedAt: string }
@@ -199,7 +197,7 @@ export interface GuidedSetup {
   /** Connected store only: how changes are approved. Empty means not answered yet, which is never consent. */
   automationConsent?: 'none' | 'ask' | 'low_risk' | '';
 }
-/** What the server said about a connected store during setup. Absent in the demo. */
+/** What the server said about a connected store during setup. Absent until the server has answered. */
 export interface OnboardingLive {
   /** The industry labels the server accepts. Empty when the server did not say. */
   industryOptions: string[];
@@ -231,7 +229,7 @@ export interface BillingState {
 
 export interface NotificationPrefs { events: Record<string, boolean>; digest: 'weekly' | 'daily' | 'off'; digestDay: string; recipients: string[]; }
 
-export interface ScoreSnapshot { date: string; overall: number | null; seo: number | null; content: number | null; speed: number | null; ai: number | null; note?: string; issuesOpen: number; issuesResolved: number; }
+export interface ScoreSnapshot { date: string; overall: number | null; seo: number | null; content: number | null; speed: number | null; ai: number | null; note?: string; }
 
 export interface StoreProfile {
   name: string; domain: string; myshopifyDomain: string; category: string; country: string; currency: string; timezone: string;

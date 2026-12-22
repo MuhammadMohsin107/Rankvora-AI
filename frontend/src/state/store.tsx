@@ -50,7 +50,7 @@ export function reducer(prev: StoreState, action: Action): StoreState {
     case 'SET_NOTIFICATIONS': Object.assign(state.notifications, action.patch); break;
     case 'START_SCAN': {
       if (state.scans.some((s) => s.status === 'running')) break;
-      state.scans.unshift({ id: 'running', startedAt: t, finishedAt: null, status: 'running', trigger: action.trigger, urlsPlanned: 0, urlsCrawled: 0, phases: [], areasMeasured: 0, areasTotal: state.subAreas.length, notes: [] });
+      state.scans.unshift({ id: 'running', startedAt: t, finishedAt: null, status: 'running', trigger: action.trigger, urlsPlanned: null, urlsCrawled: null, phases: [], areasMeasured: null, areasTotal: state.subAreas.length, notes: [] });
       break;
     }
     default: break;

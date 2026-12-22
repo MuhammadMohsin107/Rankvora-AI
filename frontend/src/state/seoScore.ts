@@ -1,5 +1,5 @@
 // Page score in the style of an on-page SEO plugin: a list of plain checks, each good / ok / bad, grouped into
-// Content, SEO and AI search. Pure functions over the demo state, so the score updates while the merchant types.
+// Content, SEO and AI search. Pure functions over the store state, so the score updates while the merchant types.
 import type { StoreState, ResourceType } from './types';
 import { subjectsCovered, words } from '../lib/textFacts';
 

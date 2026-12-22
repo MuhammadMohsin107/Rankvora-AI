@@ -113,7 +113,7 @@ describe('AI visibility for a connected store', () => {
   it('says plainly when no assistant is set up and does not let the merchant ask', async () => {
     live.make = () => merchantState((s) => {
       s.aiSettings.assistants = [{ id: 'chatgpt', label: 'ChatGPT', configured: false, selected: false, model: null }];
-      s.prompts = [{ id: '7', question: 'Where can I buy linen sheets?', brand: 'Acme', intent: 'Shopper question', market: 'US', language: 'en', frequency: 'Weekly', observations: [], trend: [], lastRunAt: '', runs: 0 }];
+      s.prompts = [{ id: '7', question: 'Where can I buy linen sheets?', brand: 'Acme', observations: [], trend: [], lastRunAt: '', runs: 0 }];
     });
     const run = vi.spyOn(aiVisibility, 'runPairs');
     await visit('/ai/visibility', <AiDiscovery />, '/ai/:tab?');
@@ -126,7 +126,7 @@ describe('AI visibility for a connected store', () => {
   it('asks only the assistants the server says are set up, through the server operation', async () => {
     live.make = () => merchantState((s) => {
       s.aiSettings.assistants = [{ id: 'chatgpt', label: 'ChatGPT', configured: true, selected: true, model: 'gpt-x' }, { id: 'claude', label: 'Claude', configured: false, selected: false, model: null }];
-      s.prompts = [{ id: '7', question: 'Where can I buy linen sheets?', brand: 'Acme', intent: 'Shopper question', market: 'US', language: 'en', frequency: 'Weekly', observations: [], trend: [], lastRunAt: '', runs: 0 }];
+      s.prompts = [{ id: '7', question: 'Where can I buy linen sheets?', brand: 'Acme', observations: [], trend: [], lastRunAt: '', runs: 0 }];
     });
     const run = vi.spyOn(aiVisibility, 'runPairs').mockResolvedValue({ checked: 1, mentioned: 1, skipped: 0, failures: [] });
     await visit('/ai/visibility', <AiDiscovery />, '/ai/:tab?');

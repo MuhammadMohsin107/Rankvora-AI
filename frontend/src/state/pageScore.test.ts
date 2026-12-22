@@ -8,7 +8,7 @@ import type { Product } from './types';
 // is shown as "not measured" and left out of every score; it is never filled in.
 const product = (over: Partial<Product> = {}): Product => ({
   id: '1', handle: 'blue-mug', title: 'Blue mug', type: 'Mugs', material: '', color: '', collectionIds: [], price: 615, variants: [], description: 'A mug.',
-  seoTitle: '', seoDescription: '', imageAlt: '', imageCount: 1, status: 'active', locale: 'en', updatedAt: '', category: '', attributes: {}, inventory: 1, metafields: {}, ...over,
+  seoTitle: '', seoDescription: '', imageAlt: '', imageCount: 1, status: 'active', updatedAt: '', category: '', attributes: {}, inventory: 1, metafields: {}, ...over,
 });
 
 function score(p: Product, measured?: { inboundLinks: number | null; inboundIsLowerBound?: boolean }) {

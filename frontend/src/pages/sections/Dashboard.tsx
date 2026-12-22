@@ -60,7 +60,7 @@ export function Dashboard() {
   const todo = [!state.prompts.length && { title: 'AI prompt monitoring', text: 'Add the questions customers ask, to see whether assistants name your store.', href: '/ai/visibility', cta: 'Add questions' }, !state.aiSettings.indexNowPublished && { title: 'IndexNow key', text: 'Publish a key file so page changes reach Bing and other engines at once.', href: areaHref('sitemap-indexability'), cta: 'Set up' }, !state.aiSettings.llmsPublished && { title: 'llms.txt and agents.md', text: 'Generate both files from the catalogue and publish them at the storefront root.', href: '/ai/crawlers', cta: 'Generate' }].filter(Boolean) as { title: string; text: string; href: string; cta: string }[];
   const healthy = PILLARS.reduce((a, p) => a + o.pillars[p.id].healthy, 0); const analyzed = PILLARS.reduce((a, p) => a + o.pillars[p.id].analyzed, 0);
   const exportCsv = () => {
-    const rows = [['date', 'overall', 'seo', 'content', 'speed', 'ai', 'issuesOpen', 'note'], ...history.map((h) => [h.date, h.overall, h.seo, h.content, h.speed, h.ai, h.issuesOpen, h.note ?? ''])];
+    const rows = [['date', 'overall', 'seo', 'content', 'speed', 'ai', 'note'], ...history.map((h) => [h.date, h.overall, h.seo, h.content, h.speed, h.ai, h.note ?? ''])];
     const issues = [['issue', 'pillar', 'severity', 'affected', 'status', 'recommendation'], ...state.issueTypes.map((i) => { const r = state.results.find((x) => x.issueId === i.id)!; return [i.title, i.pillar, i.severity, r.affectedCount, r.status, i.recommendation]; })];
     const csv = [...rows, [], ...issues].map((r) => r.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\n');
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); const a = document.createElement('a'); a.href = url; a.download = `rankvora-report-${history[history.length - 1]?.date ?? 'latest'}.csv`; a.click(); URL.revokeObjectURL(url); toast('Report exported as CSV');
@@ -90,7 +90,7 @@ export function Dashboard() {
           </div>
           <div className="rv-col" style={{ gap: 14 }}>
             <div className="rv-tiles">
-              <StatTile icon="search" tone="info" label="Pages scanned" href={scan ? `/dashboard/audits/${scan.id}` : undefined} value={scan ? scan.urlsCrawled : null} sub={scan ? <>{`of ${fmtNum(scan.urlsPlanned)} public URLs`}{scan.crawlNote ? <><br />{scan.crawlNote}</> : null}</> : 'No audit yet'} />
+              <StatTile icon="search" tone="info" label="Pages scanned" href={scan ? `/dashboard/audits/${scan.id}` : undefined} value={scan ? scan.urlsCrawled : null} sub={scan ? <>{scan.urlsPlanned === null ? 'Pages planned: not recorded' : `of ${fmtNum(scan.urlsPlanned)} public URLs`}{scan.crawlNote ? <><br />{scan.crawlNote}</> : null}</> : 'No audit yet'} />
               <StatTile icon="alert-diamond" tone="critical" label="Critical issues" href="/dashboard/scores" value={counts.critical} valueTone={counts.critical ? 'critical' : undefined} sub="override the status label" />
               <StatTile icon="alert-triangle" tone="warning" label="Need improvement" href="/dashboard/scores" value={counts.high + counts.medium + counts.low} valueTone={counts.high ? 'warning' : undefined} sub={`${counts.high} high · ${counts.medium} medium · ${counts.low} low`} />
               <StatTile icon="check-circle" tone="success" label="Healthy areas" href="/dashboard/scores" value={goodAreas} valueTone="success" sub={`scoring 75 or more, of ${measuredAreas.length} measured`} />
@@ -160,9 +160,9 @@ export function Dashboard() {
           <ListTable rows={state.scans} getId={(x) => x.id} noun="audits" exportName="audit-history" pageSize={8} emptyHeading="No audits yet" emptyBody="Run the first audit from Onboarding."
             columns={[
               { key: 'audit', title: 'Audit', listSlot: 'primary', text: (x) => fmtDateTime(x.startedAt), render: (x) => <s-link href={`/dashboard/audits/${x.id}`}>{fmtDateTime(x.startedAt)}{x.id === state.scans[0]?.id && x.status !== 'running' ? ' · Latest' : ''}</s-link> },
-              { key: 'trigger', title: 'Trigger', listSlot: 'kicker', render: (x) => x.trigger },
+              { key: 'trigger', title: 'Trigger', listSlot: 'kicker', render: (x) => x.trigger ?? 'Not recorded' },
               { key: 'overall', title: 'Overall', format: 'numeric', render: (x) => (x.status === 'running' ? 'Running' : x.scoresAfter?.overall ?? '—') },
-              { key: 'areas', title: 'Areas', format: 'numeric', render: (x) => `${x.areasMeasured}/${x.areasTotal}` },
+              { key: 'areas', title: 'Areas', format: 'numeric', render: (x) => (x.areasMeasured === null ? '—' : `${x.areasMeasured}/${x.areasTotal}`) },
             ]} />
 
         </Card>

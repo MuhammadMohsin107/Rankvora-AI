@@ -79,7 +79,7 @@ export function CollectionsInventory(props: InventoryProps) {
 }
 export function ArticlesInventory(props: InventoryProps) {
   const { state } = useStore(); const byId = (id: string) => state.articles.find((a) => a.id === id)!;
-  return <Inventory {...props} cfg={{ type: 'article', title: 'Articles', noun: 'articles', path: '/content/articles', items: state.articles, sub: (id) => { const a = byId(id); return a.publishedAt ? `Published ${fmtDate(a.publishedAt)}` : a.scheduledFor ? `Scheduled ${fmtDate(a.scheduledFor)}` : a.wordCount ? `${a.wordCount} words` : 'Not written yet'; }, filter: { label: 'Status', all: 'All statuses', options: [['published', 'Published'], ['scheduled', 'Scheduled'], ['draft', 'Draft'], ['planned', 'Planned']], value: (id) => [byId(id).status] } }} />;
+  return <Inventory {...props} cfg={{ type: 'article', title: 'Articles', noun: 'articles', path: '/content/articles', items: state.articles, sub: (id) => { const a = byId(id); return a.publishedAt ? `Published ${fmtDate(a.publishedAt)}` : a.scheduledFor ? `Scheduled ${fmtDate(a.scheduledFor)}` : a.wordCount ? `${a.wordCount} words` : `Last edited ${fmtDate(a.updatedAt)}`; }, filter: { label: 'Status', all: 'All statuses', options: [['published', 'Published'], ['scheduled', 'Scheduled'], ['draft', 'Draft'], ['planned', 'Planned']], value: (id) => [byId(id).status] } }} />;
 }
 export function PagesInventory(props: InventoryProps) {
   const { state } = useStore(); const byId = (id: string) => state.pages.find((p) => p.id === id)!;

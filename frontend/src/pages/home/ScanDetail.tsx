@@ -18,12 +18,12 @@ export function ScanDetail() {
   const overall = hasPhases ? Math.round(scan.phases.reduce((a, p) => a + p.progress, 0) / scan.phases.length) : 0;
   return (
     <Page heading={running ? 'Audit in progress' : `Audit ${scan.id}`}>
-      <PageSub>{`Started ${fmtDateTime(scan.startedAt)} · ${scan.trigger} · ${scan.urlsPlanned} URLs planned`}</PageSub>
+      <PageSub>{[`Started ${fmtDateTime(scan.startedAt)}`, scan.trigger, scan.urlsPlanned === null ? null : `${scan.urlsPlanned} URLs planned`].filter(Boolean).join(' · ')}</PageSub>
       <Crumb href="/dashboard">Dashboard</Crumb>
       {!running && <s-button slot="primary-action" variant="primary" href="/dashboard">View dashboard</s-button>}
       {scan.status === 'partial' && <Notice slot="supplemental-start" tone="warning" heading="Assessment incomplete"><s-paragraph>{scan.notes[0]}</s-paragraph></Notice>}
       {scan.crawlNote && <Notice slot="supplemental-start" tone="info" heading="Storefront pages"><s-paragraph>{scan.crawlNote}</s-paragraph></Notice>}
-      <Section heading={running ? (hasPhases ? `Running · ${overall}%` : 'Running') : scan.status === 'complete' ? 'Complete' : 'Partial'} subheading={`${hasPhases ? `${done} of ${scan.phases.length} phases done · ` : ''}${scan.urlsCrawled} of ${scan.urlsPlanned} URLs crawled · ${scan.areasMeasured} of ${scan.areasTotal} sub-areas measured`}>
+      <Section heading={running ? (hasPhases ? `Running · ${overall}%` : 'Running') : scan.status === 'complete' ? 'Complete' : 'Partial'} subheading={`${hasPhases ? `${done} of ${scan.phases.length} phases done · ` : ''}${scan.urlsCrawled === null || scan.urlsPlanned === null ? 'Pages read: not recorded' : `${scan.urlsCrawled} of ${scan.urlsPlanned} URLs crawled`} · ${scan.areasMeasured === null ? 'Sub-areas measured: not recorded' : `${scan.areasMeasured} of ${scan.areasTotal} sub-areas measured`}`}>
         {hasPhases && <s-progress value={overall} max={100} accessibilityLabel={`Scan progress ${overall}%`} tone={scan.status === 'partial' ? 'warning' : 'auto'} />}
         {hasPhases && <s-box paddingBlockStart="base">
           <s-stack direction="block" gap="base">
