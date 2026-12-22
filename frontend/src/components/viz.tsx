@@ -121,7 +121,7 @@ export function Spark({ points, tone = 'info', width = 120, height = 30, label, 
   );
 }
 
-export function StatTile({ icon, label, value, unit, sub, tone = 'neutral', delta, spark, href, valueTone }: { icon?: string; label: string; value: number | string | null; unit?: string; sub?: ReactNode; tone?: Tone; delta?: number | null; spark?: (number | null)[]; href?: string; valueTone?: Tone }) {
+export function StatTile({ icon, label, value, unit, sub, tone = 'neutral', delta, spark, href, valueTone, onClick, active }: { icon?: string; label: string; value: number | string | null; unit?: string; sub?: ReactNode; tone?: Tone; delta?: number | null; spark?: (number | null)[]; href?: string; valueTone?: Tone; /** Makes the tile a button that does something on this page (a filter), instead of a link. */ onClick?: () => void; active?: boolean }) {
   void icon; // tiles are text-only now; the prop is kept so callers do not have to change
   const inner = (<>
     <div className="rv-stat-top"><span>{label}</span></div>
@@ -129,6 +129,9 @@ export function StatTile({ icon, label, value, unit, sub, tone = 'neutral', delt
     {sub && <div className="rv-stat-sub">{sub}</div>}
     {spark && <Spark points={spark} tone={tone === 'neutral' ? 'info' : tone} label={`${label} trend`} />}
   </>);
+  if (onClick) {
+    return <s-clickable onClick={onClick} padding="base" borderWidth="base" borderRadius="base" background="base" accessibilityLabel={`${label}: ${value ?? 'not measured'}${unit ?? ''}. Show these in the list`}><div className={`rv-stat${active ? ' rv-stat-active' : ''}`} aria-pressed={active}>{inner}</div></s-clickable>;
+  }
   return href
     ? <s-clickable href={href} padding="base" borderWidth="base" borderRadius="base" background="base" accessibilityLabel={`${label}: ${value ?? 'not measured'}${unit ?? ''}`}><div className="rv-stat">{inner}</div></s-clickable>
     : <s-box padding="base" borderWidth="base" borderRadius="base" background="base"><div className="rv-stat">{inner}</div></s-box>;

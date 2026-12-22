@@ -6,7 +6,8 @@ import { Page, Card, StatTile, Tabs, TabPanel, Pill, Meter, Embedded } from '../
 import { useSectionTab } from '../../components/nav';
 import { SECTION_TABS } from '../../routes';
 import { AreaCard, FindingsList, PillarSummary, ReanalyzeButton } from './shared';
-import { ProductsInventory, CollectionsInventory, PagesInventory, ArticlesInventory } from '../catalog/inventories';
+import { ProductsInventory, CollectionsInventory, PagesInventory, ArticlesInventory, type IssueFilter } from '../catalog/inventories';
+import { useState } from 'react';
 import { fmtRelative } from '../../lib/format';
 import type { ResourceType } from '../../state/types';
 
@@ -32,17 +33,19 @@ function Home() {
   );
 }
 
-function InventoryStats({ type, ids, noun }: { type: ResourceType; ids: string[]; noun: string }) {
+function InventoryStats({ type, ids, noun, status, onStatus }: { type: ResourceType; ids: string[]; noun: string; status: IssueFilter; onStatus: (s: IssueFilter) => void }) {
   const { state } = useStore();
   const sums = ids.map((id) => checkSummary(resourceChecks(state, type, id)));
   const critical = sums.filter((s) => s.critical > 0).length; const warn = sums.filter((s) => s.critical === 0 && s.warnings > 0).length; const pass = sums.filter((s) => s.failed === 0 && s.assessed > 0).length;
+  // Pressing a tile shows those rows in the list below; pressing the lit tile again shows all.
+  const pick = (f: IssueFilter) => () => onStatus(status === f ? 'all' : f);
   const rates = sums.filter((s) => s.passRate !== null).map((s) => s.passRate!); const avg = rates.length ? Math.round(rates.reduce((a, b) => a + b, 0) / rates.length) : null;
   return (
     <div className="rv-tiles">
-      <StatTile icon="list-bulleted" tone="info" label={`${noun} analyzed`} value={ids.length} />
-      <StatTile icon="alert-diamond" tone="critical" label="With critical issues" value={critical} valueTone={critical ? 'critical' : undefined} />
-      <StatTile icon="alert-triangle" tone="warning" label="Need improvement" value={warn} valueTone={warn ? 'warning' : undefined} />
-      <StatTile icon="check-circle" tone="success" label="Passing every check" value={pass} valueTone="success" />
+      <StatTile icon="list-bulleted" tone="info" label={`${noun} analyzed`} value={ids.length} onClick={() => onStatus('all')} active={status === 'all'} />
+      <StatTile icon="alert-diamond" tone="critical" label="With critical issues" value={critical} valueTone={critical ? 'critical' : undefined} onClick={pick('critical')} active={status === 'critical'} />
+      <StatTile icon="alert-triangle" tone="warning" label="Need improvement" value={warn} valueTone={warn ? 'warning' : undefined} onClick={pick('warnings')} active={status === 'warnings'} />
+      <StatTile icon="check-circle" tone="success" label="Passing every check" value={pass} valueTone="success" onClick={pick('passing')} active={status === 'passing'} />
       <StatTile icon="target" tone="accent" label="Average checks passed" value={avg} unit={avg !== null ? '%' : undefined} />
     </div>
   );
@@ -50,17 +53,19 @@ function InventoryStats({ type, ids, noun }: { type: ResourceType; ids: string[]
 
 export function ContentOpt() {
   const { state } = useStore(); const [tab, setTab] = useSectionTab('content');
+  const [status, setStatus] = useState<IssueFilter>('all');
+  const changeTab = (t: string) => { setStatus('all'); setTab(t); };
   const counts: Record<string, number | undefined> = { products: state.products.length, collections: state.collections.length, articles: state.articles.length, pages: state.pages.length };
   const tabs = SECTION_TABS.content.map((t) => ({ id: t.id, label: t.label, count: counts[t.id] }));
   return (
     <Page heading="Content Optimization" description="Improve the content you already have: descriptions, search listings, images and articles. Open any row to edit it and see its score." actions={<ReanalyzeButton />}>
-      <Tabs tabs={tabs} active={tab} onChange={setTab} label="Content Optimization" />
+      <Tabs tabs={tabs} active={tab} onChange={changeTab} label="Content Optimization" />
       <TabPanel id={tab}>
         {tab === 'home' && <Home />}
-        {tab === 'products' && <><InventoryStats type="product" ids={state.products.map((p) => p.id)} noun="Products" /><Embedded><ProductsInventory /></Embedded></>}
-        {tab === 'collections' && <><InventoryStats type="collection" ids={state.collections.map((p) => p.id)} noun="Collections" /><Embedded><CollectionsInventory /></Embedded></>}
-        {tab === 'articles' && <><InventoryStats type="article" ids={state.articles.map((p) => p.id)} noun="Articles" /><Embedded><ArticlesInventory /></Embedded></>}
-        {tab === 'pages' && <><InventoryStats type="page" ids={state.pages.map((p) => p.id)} noun="Pages" /><Embedded><PagesInventory /></Embedded></>}
+        {tab === 'products' && <><InventoryStats type="product" ids={state.products.map((p) => p.id)} noun="Products" status={status} onStatus={setStatus} /><Embedded><ProductsInventory status={status} onStatus={setStatus} /></Embedded></>}
+        {tab === 'collections' && <><InventoryStats type="collection" ids={state.collections.map((p) => p.id)} noun="Collections" status={status} onStatus={setStatus} /><Embedded><CollectionsInventory status={status} onStatus={setStatus} /></Embedded></>}
+        {tab === 'articles' && <><InventoryStats type="article" ids={state.articles.map((p) => p.id)} noun="Articles" status={status} onStatus={setStatus} /><Embedded><ArticlesInventory status={status} onStatus={setStatus} /></Embedded></>}
+        {tab === 'pages' && <><InventoryStats type="page" ids={state.pages.map((p) => p.id)} noun="Pages" status={status} onStatus={setStatus} /><Embedded><PagesInventory status={status} onStatus={setStatus} /></Embedded></>}
       </TabPanel>
     </Page>
   );
