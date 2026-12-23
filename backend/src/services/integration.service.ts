@@ -20,7 +20,7 @@ export async function listIntegrations(userId: number, storeId?: number) {
  * repeat both as fact. For these providers the row is the record of what Shopify and Google actually
  * answered, so it is not writable through this route.
  */
-export const CONNECTOR_MANAGED_PROVIDERS = ['shopify', 'search-console', 'analytics', 'pagespeed'] as const;
+export const CONNECTOR_MANAGED_PROVIDERS = ['shopify', 'search-console', 'analytics', 'merchant-center', 'business-profile', 'pagespeed'] as const;
 
 export function isConnectorManaged(provider: string): boolean {
   return (CONNECTOR_MANAGED_PROVIDERS as readonly string[]).includes(provider);

@@ -151,6 +151,8 @@ function bodyFor(route: RouteInfo): unknown {
     'PUT /api/page-settings/:slug': { values: { overwritten: 'B' } },
     'POST /api/google/site': { siteUrl: 'sc-domain:example.com' },
     'POST /api/google/ga4/property': { propertyId: '123456' },
+    'POST /api/google/merchant/account': { accountId: '123456' },
+    'POST /api/google/business/location': { accountId: '123456', locationId: '654321' },
     'POST /api/pagespeed/run-page': { page: 'product', address: 'https://example.com/products/x' },
     'PUT /api/ai-discovery/visibility/engines': { engines: ['chatgpt'] },
     'POST /api/ai-discovery/prompt-queries': { query: 'What is the best running shoe?' },

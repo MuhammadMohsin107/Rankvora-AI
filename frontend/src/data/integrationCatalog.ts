@@ -13,7 +13,7 @@ export interface IntegrationCatalogEntry {
   /**
    * Whether a real connector exists for this provider today.
    *
-   * Only Shopify has one. The rest are listed so the roadmap is visible, but they must not offer
+   * Shopify, Google (Search Console, Analytics, Merchant Center, Business Profile) and PageSpeed have one. The rest are listed so the roadmap is visible, but they must not offer
    * a Connect button: there is nothing behind it, and a button that flips a status column without
    * authorizing anything is a false claim about the merchant's data.
    */
@@ -74,8 +74,10 @@ export const integrationCatalog: Record<string, IntegrationCatalogEntry> = {
     provider: 'merchant-center',
     group: 'AI / Discovery',
     name: 'Google Merchant Center',
+    // What the Merchant API returns: Google's own approval counts and issues, and the GTIN, brand, MPN, price and
+    // stock attributes on the products it holds.
     data: ['Product feed status', 'Availability and price', 'Identifier coverage'],
-    available: false,
+    available: true,
   },
   // Listed so the roadmap is honest, never connectable: no connector or route exists for any of these.
   bing: {
@@ -89,8 +91,10 @@ export const integrationCatalog: Record<string, IntegrationCatalogEntry> = {
     provider: 'business-profile',
     group: 'AI / Discovery',
     name: 'Google Business Profile',
+    // What the Business Profile APIs return for one chosen location: its rating and review count, how often the
+    // listing was shown and acted on, and the facts the listing carries.
     data: ['Ratings and reviews', 'Profile views', 'Listing details'],
-    available: false,
+    available: true,
   },
   'keyword-data': {
     provider: 'keyword-data',

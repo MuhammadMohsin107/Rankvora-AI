@@ -51,6 +51,9 @@ export interface SearchConsolePerformance {
   topPages: SearchConsoleRow[];
 }
 
+/** The optional connectors that ask Google for one more permission when they are connected. */
+export type GoogleFeature = 'merchant-center' | 'business-profile';
+
 export const fetchGoogleStatus = () => api.get<SearchConsoleStatus>('/google/status');
 
 /**
@@ -61,10 +64,14 @@ export const fetchGoogleStatus = () => api.get<SearchConsoleStatus>('/google/sta
  * Navigating away is deliberate: nothing is connected until Google redirects back, the server has
  * exchanged the code, and this app confirms it (finishGoogleConnect).
  */
-export async function startGoogleConnect(returnTo?: 'onboarding'): Promise<void> {
+export async function startGoogleConnect(returnTo?: 'onboarding', feature?: GoogleFeature): Promise<void> {
   // `returnTo` is signed into the state server-side, so Google sends the merchant back to guided
   // setup rather than to Integrations. Absent, the flow is exactly what it always was.
-  const { url } = await api.get<{ url: string }>(`/google/auth-url${returnTo ? `?returnTo=${returnTo}` : ''}`);
+  //
+  // `feature` asks Google for that connector's permission as well (Merchant Center or Business Profile). It is only
+  // sent from that connector's own Connect, so a merchant who wants Search Console is never shown the wider screen.
+  const query = [returnTo ? `returnTo=${returnTo}` : '', feature ? `feature=${feature}` : ''].filter(Boolean).join('&');
+  const { url } = await api.get<{ url: string }>(`/google/auth-url${query ? `?${query}` : ''}`);
   // Google's consent screen refuses to load inside an iframe, so inside the Shopify admin it is opened
   // in the top-level window; the callback then returns the merchant to the app inside their admin.
   openOutsideAdmin(url);
@@ -102,7 +109,7 @@ export function describeGoogleOutcome(
   if (outcome === 'connected') {
     return {
       tone: 'success',
-      message: 'Google connected. Choose a property.',
+      message: 'Google connected. Choose an account or property to read.',
     };
   }
   if (outcome !== 'failed') return null;

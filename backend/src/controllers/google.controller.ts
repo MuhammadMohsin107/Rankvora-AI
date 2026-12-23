@@ -2,7 +2,14 @@ import type { Request, Response } from 'express';
 import { env, googleConfigured } from '../config/env.js';
 import { optionalStoreId, requireUserId } from '../lib/requestContext.js';
 import { getCurrentStoreId } from '../services/store.service.js';
-import { buildGoogleAuthUrl, disconnectGoogle, finishGoogleConnection, handleGoogleCallback } from '../services/google-oauth.service.js';
+import {
+  buildGoogleAuthUrl,
+  disconnectGoogle,
+  finishGoogleConnection,
+  GOOGLE_FEATURES,
+  handleGoogleCallback,
+  type GoogleFeature,
+} from '../services/google-oauth.service.js';
 import { verifyGoogleState } from '../lib/jwt.js';
 import { adminAppUrl, findShopForStore } from '../services/shopify-embedded.service.js';
 import {
@@ -17,6 +24,20 @@ import {
   listAnalyticsProperties,
   selectAnalyticsProperty,
 } from '../services/analytics.service.js';
+import {
+  clearMerchantAccount,
+  getMerchantFeed,
+  getMerchantStatus,
+  listMerchantAccounts,
+  selectMerchantAccount,
+} from '../services/merchant-center.service.js';
+import {
+  clearBusinessLocation,
+  getBusinessProfileData,
+  getBusinessStatus,
+  listBusinessLocations,
+  selectBusinessLocation,
+} from '../services/business-profile.service.js';
 
 /**
  * ─── Google Search Console endpoints ─────────────────────────────────
@@ -38,7 +59,9 @@ export async function getGoogleAuthUrl(req: Request, res: Response) {
   const storeId = await getCurrentStoreId(userId, optionalStoreId(req));
   // Only the one known word is honoured; anything else is the ordinary Integrations flow.
   const returnTo = req.query.returnTo === 'onboarding' ? 'onboarding' : undefined;
-  res.json({ data: { url: buildGoogleAuthUrl(userId, storeId, returnTo) } });
+  // Likewise: only a known connector asks for its extra scope; anything else is the base connection.
+  const feature = GOOGLE_FEATURES.find((candidate): candidate is GoogleFeature => candidate === req.query.feature);
+  res.json({ data: { url: buildGoogleAuthUrl(userId, storeId, returnTo, feature) } });
 }
 
 /**
@@ -168,4 +191,69 @@ export async function getGa4Performance(req: Request, res: Response) {
   const storeId = await getCurrentStoreId(requireUserId(req), optionalStoreId(req));
   const days = typeof req.query.days === 'number' ? req.query.days : 28;
   res.json({ data: await getAnalyticsPerformance(storeId, days) });
+}
+
+/**
+ * ─── Merchant Center and Business Profile ────────────────────────────
+ *
+ * The same Google connection again, with one more scope granted when the merchant presses Connect on
+ * the card (see /auth-url `feature`). There is no separate disconnect: /disconnect ends the one grant.
+ * "Change account" and "Change location" forget only the choice.
+ */
+
+export async function getMerchantStatusHandler(req: Request, res: Response) {
+  const storeId = await getCurrentStoreId(requireUserId(req), optionalStoreId(req));
+  res.json({ data: await getMerchantStatus(storeId, googleConfigured()) });
+}
+
+export async function getMerchantAccounts(req: Request, res: Response) {
+  const storeId = await getCurrentStoreId(requireUserId(req), optionalStoreId(req));
+  res.json({ data: await listMerchantAccounts(storeId) });
+}
+
+export async function postMerchantAccount(req: Request, res: Response) {
+  const storeId = await getCurrentStoreId(requireUserId(req), optionalStoreId(req));
+  await selectMerchantAccount(storeId, req.body.accountId);
+  res.json({ data: await getMerchantStatus(storeId, googleConfigured()) });
+}
+
+export async function deleteMerchantAccount(req: Request, res: Response) {
+  const storeId = await getCurrentStoreId(requireUserId(req), optionalStoreId(req));
+  await clearMerchantAccount(storeId);
+  res.json({ data: await getMerchantStatus(storeId, googleConfigured()) });
+}
+
+/** The selected account's feed, read live. Every number comes from Google in this request. */
+export async function getMerchantFeedHandler(req: Request, res: Response) {
+  const storeId = await getCurrentStoreId(requireUserId(req), optionalStoreId(req));
+  res.json({ data: await getMerchantFeed(storeId) });
+}
+
+export async function getBusinessStatusHandler(req: Request, res: Response) {
+  const storeId = await getCurrentStoreId(requireUserId(req), optionalStoreId(req));
+  res.json({ data: await getBusinessStatus(storeId, googleConfigured()) });
+}
+
+export async function getBusinessLocations(req: Request, res: Response) {
+  const storeId = await getCurrentStoreId(requireUserId(req), optionalStoreId(req));
+  res.json({ data: await listBusinessLocations(storeId) });
+}
+
+export async function postBusinessLocation(req: Request, res: Response) {
+  const storeId = await getCurrentStoreId(requireUserId(req), optionalStoreId(req));
+  await selectBusinessLocation(storeId, req.body.accountId, req.body.locationId);
+  res.json({ data: await getBusinessStatus(storeId, googleConfigured()) });
+}
+
+export async function deleteBusinessLocation(req: Request, res: Response) {
+  const storeId = await getCurrentStoreId(requireUserId(req), optionalStoreId(req));
+  await clearBusinessLocation(storeId);
+  res.json({ data: await getBusinessStatus(storeId, googleConfigured()) });
+}
+
+/** The selected location's listing, activity and rating, read live. */
+export async function getBusinessProfileHandler(req: Request, res: Response) {
+  const storeId = await getCurrentStoreId(requireUserId(req), optionalStoreId(req));
+  const days = typeof req.query.days === 'number' ? req.query.days : 28;
+  res.json({ data: await getBusinessProfileData(storeId, days) });
 }

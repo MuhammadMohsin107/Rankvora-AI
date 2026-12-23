@@ -113,6 +113,16 @@ const EXPECTED_ROUTES = [
   'GET /api/google/ga4/properties',
   'POST /api/google/ga4/property',
   'GET /api/google/ga4/performance',
+  'GET /api/google/merchant/status',
+  'GET /api/google/merchant/accounts',
+  'POST /api/google/merchant/account',
+  'DELETE /api/google/merchant/account',
+  'GET /api/google/merchant/feed',
+  'GET /api/google/business/status',
+  'GET /api/google/business/locations',
+  'POST /api/google/business/location',
+  'DELETE /api/google/business/location',
+  'GET /api/google/business/profile',
   'GET /api/pagespeed/status',
   'POST /api/pagespeed/run',
   'POST /api/pagespeed/run-page',
@@ -245,10 +255,10 @@ const concrete = (route: string) => route
 const PUBLIC_ROUTES = new Set(['GET /api/google/callback']);
 
 describe('inventory', () => {
-  it('lists exactly the routes of these routers (103), so a new route cannot appear unreviewed', async () => {
+  it('lists exactly the routes of these routers (113), so a new route cannot appear unreviewed', async () => {
     const found = await discoverRoutes();
     assert.deepEqual(found.map((route) => route.key), EXPECTED_ROUTES);
-    assert.equal(found.length, 103);
+    assert.equal(found.length, 113);
   });
 
   it('puts every route behind authenticate except the Google OAuth callback', async () => {
@@ -318,6 +328,16 @@ const STORE_ROUTES: Array<[string, string, unknown?, Record<string, string>?]> =
   ['GET', '/api/google/ga4/properties'],
   ['POST', '/api/google/ga4/property', { propertyId: '123456' }],
   ['GET', '/api/google/ga4/performance'],
+  ['GET', '/api/google/merchant/status'],
+  ['GET', '/api/google/merchant/accounts'],
+  ['POST', '/api/google/merchant/account', { accountId: '123456' }],
+  ['DELETE', '/api/google/merchant/account'],
+  ['GET', '/api/google/merchant/feed'],
+  ['GET', '/api/google/business/status'],
+  ['GET', '/api/google/business/locations'],
+  ['POST', '/api/google/business/location', { accountId: '123456', locationId: '654321' }],
+  ['DELETE', '/api/google/business/location'],
+  ['GET', '/api/google/business/profile'],
   ['GET', '/api/pagespeed/status'],
   ['POST', '/api/pagespeed/run'],
   ['POST', '/api/pagespeed/run-page', { page: 'product', address: '/products/x' }],

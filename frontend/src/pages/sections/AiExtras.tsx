@@ -2,6 +2,7 @@ import { useStore } from '../../state/store';
 import { SRC } from '../../state/sources';
 import { findings } from '../../state/selectors';
 import { Card, Pill, Meter } from '../../components/viz';
+import { MerchantSummary } from './GoogleFeeds';
 import { FindingsList } from './shared';
 
 /** GEO: what the rest of the web says about the brand. */
@@ -33,13 +34,10 @@ export function AnswerQuality() {
   );
 }
 
+/** Merchant Center's real read: Google's counts and issues, and what the products carry. */
 export function FeedStatus() {
   const { state } = useStore(); const gmc = state.connections.find((c) => c.id === 'gmc');
-  return (
-    <Card source={SRC.gmc} title="Product feed" subtitle="Google Merchant Center: what Shopping and AI shopping surfaces receive" actions={<Pill tone={gmc?.status === 'connected' ? 'success' : 'neutral'}>{gmc?.status === 'connected' ? 'Connected' : 'Not connected'}</Pill>}>
-      <div className="rv-empty">{gmc?.status === 'connected' ? 'Merchant Center is connected, but Rankvora does not read product approvals from it yet, so no counts are shown.' : 'Merchant Center is not connected. Rankvora does not read product approvals from it yet, so no counts are shown.'}</div>
-    </Card>
-  );
+  return <MerchantSummary connected={gmc?.status === 'connected'} />;
 }
 
 export function BrandFacts() {

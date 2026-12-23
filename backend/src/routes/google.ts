@@ -1,6 +1,11 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import {
+  deleteBusinessLocation,
+  deleteMerchantAccount,
+  getBusinessLocations,
+  getBusinessProfileHandler,
+  getBusinessStatusHandler,
   getGa4Performance,
   getGa4Properties,
   getGa4Status,
@@ -9,10 +14,15 @@ import {
   getGooglePerformance,
   getGoogleSites,
   getGoogleStatus,
+  getMerchantAccounts,
+  getMerchantFeedHandler,
+  getMerchantStatusHandler,
+  postBusinessLocation,
   postGa4Property,
   postGoogleConnect,
   postGoogleDisconnect,
   postGoogleSite,
+  postMerchantAccount,
 } from '../controllers/google.controller.js';
 import { asyncHandler } from '../middleware/asyncHandler.js';
 import { authenticate } from '../middleware/authenticate.js';
@@ -47,6 +57,8 @@ const siteSchema = z.object({
  */
 const googleAuthUrlQuerySchema = storeIdQuerySchema.extend({
   returnTo: z.literal('onboarding').optional(),
+  // Which optional connector's scope to ask for as well. Absent: the base Search Console + Analytics grant.
+  feature: z.enum(['merchant-center', 'business-profile']).optional(),
 });
 
 /** How far back to report. Bounded to Google's own 16-month retention. */
@@ -125,4 +137,47 @@ googleRouter.get(
   authenticate,
   validateRequest({ query: performanceQuerySchema }),
   asyncHandler(getGa4Performance),
+);
+
+/**
+ * ─── Merchant Center and Business Profile ────────────────────────────
+ *
+ * Same connection again; the scope is granted by /auth-url?feature=… and these routes read through it.
+ * The ids are digits only and bounded: whether the account may actually read them is checked server-side
+ * against Google's own list, which is the real authorization.
+ */
+const merchantAccountSchema = z.object({
+  accountId: z.string().trim().regex(/^\d{1,20}$/, 'Use the numeric Merchant Center account id.'),
+}).strict();
+
+const businessLocationSchema = z.object({
+  accountId: z.string().trim().regex(/^\d{1,25}$/),
+  locationId: z.string().trim().regex(/^\d{1,25}$/),
+}).strict();
+
+googleRouter.get('/merchant/status', authenticate, validateRequest({ query: storeIdQuerySchema }), asyncHandler(getMerchantStatusHandler));
+googleRouter.get('/merchant/accounts', authenticate, validateRequest({ query: storeIdQuerySchema }), asyncHandler(getMerchantAccounts));
+googleRouter.post(
+  '/merchant/account',
+  authenticate,
+  validateRequest({ query: storeIdQuerySchema, body: merchantAccountSchema }),
+  asyncHandler(postMerchantAccount),
+);
+googleRouter.delete('/merchant/account', authenticate, validateRequest({ query: storeIdQuerySchema }), asyncHandler(deleteMerchantAccount));
+googleRouter.get('/merchant/feed', authenticate, validateRequest({ query: storeIdQuerySchema }), asyncHandler(getMerchantFeedHandler));
+
+googleRouter.get('/business/status', authenticate, validateRequest({ query: storeIdQuerySchema }), asyncHandler(getBusinessStatusHandler));
+googleRouter.get('/business/locations', authenticate, validateRequest({ query: storeIdQuerySchema }), asyncHandler(getBusinessLocations));
+googleRouter.post(
+  '/business/location',
+  authenticate,
+  validateRequest({ query: storeIdQuerySchema, body: businessLocationSchema }),
+  asyncHandler(postBusinessLocation),
+);
+googleRouter.delete('/business/location', authenticate, validateRequest({ query: storeIdQuerySchema }), asyncHandler(deleteBusinessLocation));
+googleRouter.get(
+  '/business/profile',
+  authenticate,
+  validateRequest({ query: performanceQuerySchema }),
+  asyncHandler(getBusinessProfileHandler),
 );

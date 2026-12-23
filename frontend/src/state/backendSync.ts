@@ -11,6 +11,8 @@ import { fetchOnboarding, fetchOnboardingSuggestions, saveOnboardingStep, comple
 import { buildStepPayloads, countryNameFor, pillarFor } from './onboardingMapping';
 import { fetchIntegrations, type IntegrationRecord } from '../data/integrations.repository';
 import { fetchGoogleStatus, disconnectGoogle, startGoogleConnect, selectGoogleSite, type SearchConsoleStatus } from '../data/google.repository';
+import { fetchMerchantStatus, selectMerchantAccount, type MerchantStatus } from '../data/merchant.repository';
+import { fetchBusinessStatus, selectBusinessLocation, type BusinessStatus } from '../data/businessProfile.repository';
 import { fetchAnalyticsStatus, fetchAnalyticsPerformance, selectAnalyticsProperty, type AnalyticsStatus } from '../data/analytics.repository';
 import { fetchDashboardSignals } from '../data/dashboard/signals.repository';
 import { fetchPageSpeedStatus, runPageSpeedMeasurement, type PageSpeedStatus } from '../data/pagespeed.repository';
@@ -506,6 +508,8 @@ export function applyConnections(
   google: SearchConsoleStatus | null,
   ga4: AnalyticsStatus | null,
   psi: PageSpeedStatus | null,
+  merchant: MerchantStatus | null = null,
+  business: BusinessStatus | null = null,
 ): void {
   const byId = new Map(state.connections.map((c) => [c.id, { ...c }]));
 
@@ -569,6 +573,45 @@ export function applyConnections(
       description: existing?.description ?? 'Traffic after the click, landing pages, and AI referral sessions.',
       dependentFeatures: ['AI referral traffic', 'Engagement and conversions'],
       availableProperties: ga4.propertyId ? [{ id: ga4.propertyId, label: ga4.propertyId }] : [],
+    });
+  }
+
+  // Merchant Center and Business Profile share the Google sign-in but each needs its own permission. A sign-in without
+  // it is NOT this connector's account: it has to go through Connect, so the signed-in address is shown only once
+  // the permission is held, and "choose an account" is offered only then.
+  if (merchant) {
+    const existing = byId.get('gmc');
+    const held = merchant.connected && merchant.scopeGranted;
+    byId.set('gmc', {
+      id: 'gmc',
+      provider: 'Google Merchant Center',
+      status: merchant.lastError ? 'failed' : held && merchant.accountId ? 'connected' : 'skipped',
+      account: held ? merchant.googleEmail ?? undefined : undefined,
+      property: held ? merchant.accountName ?? merchant.accountId ?? undefined : undefined,
+      lastSync: merchant.lastSyncedAt ?? undefined,
+      error: merchant.lastError ?? undefined,
+      connectBlockedReason: merchant.configured ? undefined : GOOGLE_NOT_CONFIGURED_NOTE,
+      description: existing?.description ?? 'Product feed status, availability and price, identifier coverage.',
+      dependentFeatures: existing?.dependentFeatures ?? ['Product feed status', 'Availability and price', 'Identifier coverage'],
+      availableProperties: held && merchant.accountId ? [{ id: merchant.accountId, label: merchant.accountName ?? merchant.accountId }] : [],
+    });
+  }
+
+  if (business) {
+    const existing = byId.get('gbp');
+    const held = business.connected && business.scopeGranted;
+    byId.set('gbp', {
+      id: 'gbp',
+      provider: 'Google Business Profile',
+      status: business.lastError ? 'failed' : held && business.locationId ? 'connected' : 'skipped',
+      account: held ? business.googleEmail ?? undefined : undefined,
+      property: held ? business.locationName ?? business.locationId ?? undefined : undefined,
+      lastSync: business.lastSyncedAt ?? undefined,
+      error: business.lastError ?? undefined,
+      connectBlockedReason: business.configured ? undefined : GOOGLE_NOT_CONFIGURED_NOTE,
+      description: existing?.description ?? 'Ratings and reviews, profile views, listing details.',
+      dependentFeatures: existing?.dependentFeatures ?? ['Ratings and reviews', 'Profile views', 'Listing details'],
+      availableProperties: held && business.locationId ? [{ id: business.locationId, label: business.locationName ?? business.locationId }] : [],
     });
   }
 
@@ -1166,6 +1209,8 @@ export async function hydrateLiveStateDetailed(user: UserRow): Promise<LiveHydra
     googleRes,
     ga4Res,
     psiRes,
+    merchantRes,
+    businessRes,
     aiDiscoveryRes,
     visibilityRes,
     indexNowRes,
@@ -1190,6 +1235,8 @@ export async function hydrateLiveStateDetailed(user: UserRow): Promise<LiveHydra
     fetchGoogleStatus(),
     fetchAnalyticsStatus(),
     fetchPageSpeedStatus(),
+    fetchMerchantStatus(),
+    fetchBusinessStatus(),
     fetchAiDiscoverySettings(),
     fetchVisibility(90),
     fetchIndexNow(),
@@ -1206,7 +1253,7 @@ export async function hydrateLiveStateDetailed(user: UserRow): Promise<LiveHydra
   applyStoreAndShopify(state, settled(storeRes), settled(shopifyRes));
   applyOnboarding(state, settled(onboardingRes));
   await applyOnboardingSuggestions(state, user);
-  applyConnections(state, settled(integrationsRes), settled(googleRes), settled(ga4Res), settled(psiRes));
+  applyConnections(state, settled(integrationsRes), settled(googleRes), settled(ga4Res), settled(psiRes), settled(merchantRes), settled(businessRes));
   applyAuditAndFindings(
     state,
     settled(dashRes),
@@ -1518,10 +1565,21 @@ export function backendActionFor(action: Action, nextState: () => StoreState): B
     case 'SYNC_SHOPIFY':
       return { pending: 'Syncing your store…', run: async () => { await syncShopifyStore(); return 'Store synced'; } };
 
-    // Only Google (Search Console and Analytics share one grant) has a real connector besides Shopify.
-    // An empty property sends the merchant to Google's consent screen; a chosen one is recorded on the server,
-    // which checks it against what the signed-in account may actually read.
+    // Only Google (Search Console, Analytics, Merchant Center and Business Profile share one grant) has a real
+    // connector besides Shopify. An empty property sends the merchant to Google's consent screen; a chosen one is
+    // recorded on the server, which checks it against what the signed-in account may actually read.
     case 'CONNECT': {
+      if (action.id === 'gmc') {
+        if (!action.propertyId) return { pending: 'Opening Google…', run: async () => { await startGoogleConnect(undefined, 'merchant-center'); } };
+        return { run: async () => { await selectMerchantAccount(action.propertyId); return 'Merchant Center account saved'; } };
+      }
+      if (action.id === 'gbp') {
+        if (!action.propertyId) return { pending: 'Opening Google…', run: async () => { await startGoogleConnect(undefined, 'business-profile'); } };
+        // The option id carries both halves: a location id alone does not say which account it sits under.
+        const [accountId, locationId] = action.propertyId.split(':');
+        if (!accountId || !locationId) return { run: async () => { throw new Error('Choose a location.'); } };
+        return { run: async () => { await selectBusinessLocation(accountId, locationId); return 'Business Profile location saved'; } };
+      }
       if (action.id === 'gsc') {
         if (!action.propertyId) return { pending: 'Opening Google…', run: async () => { await startGoogleConnect(); } };
         return { run: async () => { await selectGoogleSite(action.propertyId); return 'Search Console property saved'; } };
@@ -1535,7 +1593,7 @@ export function backendActionFor(action: Action, nextState: () => StoreState): B
 
     case 'DISCONNECT': {
       if (action.id === 'shopify') return { run: async () => { await disconnectShopify(); return 'Shopify disconnected'; } };
-      if (action.id === 'gsc' || action.id === 'ga4') return { run: async () => { await disconnectGoogle(); return 'Google disconnected'; } };
+      if (action.id === 'gsc' || action.id === 'ga4' || action.id === 'gmc' || action.id === 'gbp') return { run: async () => { await disconnectGoogle(); return 'Google disconnected'; } };
       return null;
     }
 

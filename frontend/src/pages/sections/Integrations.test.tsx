@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { authState, hydrated } = vi.hoisted(() => ({
   authState: { status: 'authenticated' as 'authenticated' | 'unauthenticated', user: { id: 1, fullName: 'Test Merchant', email: 'merchant@store.test' } as { id: number; fullName: string; email: string } | null },
-  hydrated: { google: null as unknown, ga4: null as unknown },
+  hydrated: { google: null as unknown, ga4: null as unknown, merchant: null as unknown, business: null as unknown },
 }));
 
 vi.mock('../../context/AuthContext', () => ({
@@ -24,7 +24,7 @@ vi.mock('../../state/backendSync', async (importActual) => {
       const recs = Object.values((await import('../../data/integrationCatalog')).integrationCatalog).map((c) => ({
         id: c.provider, group: c.group, name: c.name, status: 'Not Connected' as const, detail: 'No account connected', lastSynced: 'Never synced', data: c.data, available: c.available,
       }));
-      actual.applyConnections(s, recs, hydrated.google as never, hydrated.ga4 as never, null);
+      actual.applyConnections(s, recs, hydrated.google as never, hydrated.ga4 as never, null, hydrated.merchant as never, hydrated.business as never);
       return { state: s, problem: null };
     }),
   };
@@ -34,6 +34,8 @@ import { StoreProvider } from '../../state/store';
 import { ToastProvider } from '../../host/Toast';
 import { Integrations } from './Integrations';
 import * as googleRepo from '../../data/google.repository';
+import * as merchantRepo from '../../data/merchant.repository';
+import * as businessRepo from '../../data/businessProfile.repository';
 import { useGoogleReturn } from '../../data/googleReturn';
 
 const cfg = (over: Record<string, unknown> = {}) => ({ configured: true, connected: false, googleEmail: null, siteUrl: null, lastSyncedAt: null, lastError: null, ...over });
@@ -45,6 +47,7 @@ describe('Integrations for a connected store', () => {
   beforeEach(() => {
     authState.status = 'authenticated'; authState.user = { id: 1, fullName: 'Test Merchant', email: 'merchant@store.test' };
     hydrated.google = cfg(); hydrated.ga4 = { ...cfg(), scopeGranted: false, propertyId: null };
+    hydrated.merchant = null; hydrated.business = null;
     // jsdom has no modal <dialog>.
     HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) { this.setAttribute('open', ''); };
     HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) { this.removeAttribute('open'); };
@@ -65,7 +68,9 @@ describe('Integrations for a connected store', () => {
     await screen.findByText('Google Search Console', { selector: '.rv-strong' });
     expect(buttons(card('Google Search Console'))).toEqual(['Connect']);
     expect(buttons(card('Google Analytics 4'))).toEqual(['Connect']);
-    for (const name of ['Microsoft Clarity', 'Google Merchant Center', 'Bing Webmaster Tools', 'Google Business Profile', 'Keyword and backlink data']) {
+    expect(buttons(card('Google Merchant Center'))).toEqual(['Connect']);
+    expect(buttons(card('Google Business Profile'))).toEqual(['Connect']);
+    for (const name of ['Microsoft Clarity', 'Bing Webmaster Tools', 'Keyword and backlink data']) {
       expect(card(name).textContent, name).toContain('Not available yet');
       expect(buttons(card(name)), name).toEqual([]);
     }
@@ -121,6 +126,60 @@ describe('Integrations for a connected store', () => {
     expect(buttons(c)).toEqual(['Settings']);
   });
 
+  const connector = (over: Record<string, unknown> = {}) => ({ configured: true, connected: true, scopeGranted: true, googleEmail: 'owner@store.test', lastSyncedAt: null, lastError: null, ...over });
+
+  it('asks Google for the Merchant Center permission only when Merchant Center is connected', async () => {
+    // Signed in to Google, but only for Search Console: Merchant Center still has to be connected, not "chosen".
+    hydrated.google = cfg({ connected: true, googleEmail: 'owner@store.test', siteUrl: 'sc-domain:store.test' });
+    hydrated.merchant = connector({ scopeGranted: false, accountId: null, accountName: null });
+    const start = vi.spyOn(googleRepo, 'startGoogleConnect').mockResolvedValue();
+    mount();
+    await screen.findByText('Google Merchant Center', { selector: '.rv-strong' });
+    expect(buttons(card('Google Merchant Center'))).toEqual(['Connect']);
+    expect(card('Google Merchant Center').textContent).not.toContain('owner@store.test');
+    fireEvent.click(card('Google Merchant Center').querySelector('s-button')!);
+    expect(await screen.findByText(/only reads/)).toBeTruthy();
+    await act(async () => { fireEvent.click(screen.getByText('Continue to Google')); });
+    await waitFor(() => expect(start).toHaveBeenCalledWith(undefined, 'merchant-center'));
+  });
+
+  it('lists the Merchant Center accounts the sign-in can read and saves the chosen one', async () => {
+    hydrated.merchant = connector({ accountId: null, accountName: null });
+    vi.spyOn(merchantRepo, 'fetchMerchantAccounts').mockResolvedValue([{ accountId: '111', name: 'Main shop', testAccount: false, homepage: null }, { accountId: '222', name: 'Sandbox', testAccount: true, homepage: null }]);
+    const select = vi.spyOn(merchantRepo, 'selectMerchantAccount').mockResolvedValue(connector() as never);
+    mount();
+    await screen.findByText('Google Merchant Center', { selector: '.rv-strong' });
+    expect(card('Google Merchant Center').textContent).toContain('Choose an account');
+    fireEvent.click(card('Google Merchant Center').querySelector('s-button')!);
+    await waitFor(() => expect(document.querySelectorAll('s-option')).toHaveLength(2));
+    expect(document.body.textContent).toContain('test account');
+    await act(async () => { fireEvent.click(screen.getByText('Use this account')); });
+    await waitFor(() => expect(select).toHaveBeenCalledWith('111'));
+  });
+
+  it('lists the Business Profile locations and saves the account and location together', async () => {
+    hydrated.business = connector({ accountId: null, locationId: null, locationName: null });
+    vi.spyOn(businessRepo, 'fetchBusinessLocations').mockResolvedValue([{ accountId: '55', locationId: '777', title: 'Downtown', address: '1 Main St', website: null }]);
+    const select = vi.spyOn(businessRepo, 'selectBusinessLocation').mockResolvedValue(connector() as never);
+    mount();
+    await screen.findByText('Google Business Profile', { selector: '.rv-strong' });
+    expect(card('Google Business Profile').textContent).toContain('Choose a location');
+    fireEvent.click(card('Google Business Profile').querySelector('s-button')!);
+    await waitFor(() => expect(document.querySelectorAll('s-option')).toHaveLength(1));
+    await act(async () => { fireEvent.click(screen.getByText('Use this location')); });
+    await waitFor(() => expect(select).toHaveBeenCalledWith('55', '777'));
+  });
+
+  it('shows a connected Merchant Center account with its name, and Settings', async () => {
+    hydrated.merchant = connector({ accountId: '111', accountName: 'Main shop', lastSyncedAt: new Date().toISOString() });
+    vi.spyOn(merchantRepo, 'fetchMerchantAccounts').mockResolvedValue([{ accountId: '111', name: 'Main shop', testAccount: false, homepage: null }]);
+    mount();
+    await screen.findByText('Google Merchant Center', { selector: '.rv-strong' });
+    const c = card('Google Merchant Center');
+    expect(c.textContent).toContain('Connected'); expect(c.textContent).toContain('Main shop'); expect(c.textContent).toContain('View data');
+    expect(buttons(c)).toEqual(['Settings']);
+  });
+
   it('reads the outcome Google sends the merchant back with', async () => {
     mount('/integrations?google=failed&reason=GOOGLE_ACCESS_DENIED');
     expect(await screen.findByText('Google access was not granted.')).toBeTruthy();
@@ -136,7 +195,7 @@ describe('Integrations for a connected store', () => {
     render(<BrowserRouter><ToastProvider><StoreProvider><Shell><Integrations /></Shell></StoreProvider></ToastProvider></BrowserRouter>);
 
     await waitFor(() => expect(finish).toHaveBeenCalledWith('SECRET-SECRET-SECRET-1234'));
-    expect(await screen.findByText('Google connected. Choose a property.')).toBeTruthy();
+    expect(await screen.findByText('Google connected. Choose an account or property to read.')).toBeTruthy();
     expect(window.location.href).not.toContain('SECRET');
     expect(connected).toHaveBeenCalledTimes(1);
     window.history.pushState({}, '', '/');

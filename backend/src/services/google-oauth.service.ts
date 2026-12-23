@@ -77,6 +77,40 @@ export function grantsAnalytics(connection: GoogleConnection): boolean {
 }
 
 /**
+ * ─── Merchant Center and Business Profile: asked for only when wanted ─
+ *
+ * Neither is added to SCOPES above. Both are SENSITIVE scopes with no read-only form (Google offers
+ * `content` and `business.manage` only as read-write), and adding them to the shared list would put a
+ * wider consent screen in front of every merchant who only wants Search Console, and force every
+ * existing connection to re-authorise before it kept working. The connect link asks for one of them
+ * only when the merchant presses Connect on that card, and `include_granted_scopes` folds the new
+ * grant into the one already held, so there is still a single token pair per store.
+ *
+ * Rankvora AI only ever READS through these scopes. Nothing here creates, edits or deletes a product,
+ * an account or a listing.
+ */
+export const MERCHANT_SCOPE = 'https://www.googleapis.com/auth/content';
+export const BUSINESS_SCOPE = 'https://www.googleapis.com/auth/business.manage';
+
+export const GOOGLE_FEATURES = ['merchant-center', 'business-profile'] as const;
+export type GoogleFeature = (typeof GOOGLE_FEATURES)[number];
+
+const FEATURE_SCOPE: Record<GoogleFeature, string> = {
+  'merchant-center': MERCHANT_SCOPE,
+  'business-profile': BUSINESS_SCOPE,
+};
+
+/** Whether a stored grant actually carries the Merchant Center scope. */
+export function grantsMerchant(connection: Pick<GoogleConnection, 'scope'>): boolean {
+  return connection.scope.split(/\s+/).includes(MERCHANT_SCOPE);
+}
+
+/** Whether a stored grant actually carries the Business Profile scope. */
+export function grantsBusiness(connection: Pick<GoogleConnection, 'scope'>): boolean {
+  return connection.scope.split(/\s+/).includes(BUSINESS_SCOPE);
+}
+
+/**
  * Renew slightly BEFORE expiry rather than on it. A token that expires mid-audit fails a request
  * that has already done work, and a minute of margin costs nothing.
  */
@@ -107,14 +141,20 @@ function requireConfigured(): { clientId: string; clientSecret: string; redirect
  * this is the only thing that identifies whose connection is coming back — and the only defence
  * against someone handing Rankvora AI an authorization code to be filed against another store.
  */
-export function buildGoogleAuthUrl(userId: number, storeId: number, returnTo?: GoogleReturnTo): string {
+export function buildGoogleAuthUrl(
+  userId: number,
+  storeId: number,
+  returnTo?: GoogleReturnTo,
+  feature?: GoogleFeature,
+): string {
   const { clientId, redirectUri } = requireConfigured();
 
   const url = new URL(AUTH_ENDPOINT);
   url.searchParams.set('client_id', clientId);
   url.searchParams.set('redirect_uri', redirectUri);
   url.searchParams.set('response_type', 'code');
-  url.searchParams.set('scope', SCOPES);
+  // The base scopes always; a feature's own scope only when that feature is being connected.
+  url.searchParams.set('scope', feature ? `${SCOPES} ${FEATURE_SCOPE[feature]}` : SCOPES);
   // Both are required for a refresh token — see the header. Dropping either produces a connection
   // that works for an hour and then goes quiet.
   url.searchParams.set('access_type', 'offline');
@@ -214,6 +254,9 @@ const STATE_CLAIM_MS = 15 * 60 * 1000;
  * never sees the secret. The one person who has both is the merchant who started and approved their own flow.
  */
 const GRANT_KEY = 'google-grant';
+/** Store documents holding the account / location the merchant chose. Kept in documents so no migration is needed. */
+export const MERCHANT_SELECTION_KEY = 'merchant-center-account';
+export const BUSINESS_SELECTION_KEY = 'business-profile-location';
 /** How long a parked grant can be confirmed. The merchant is sent straight back to the app, so this is generous. */
 const GRANT_TTL_MS = 10 * 60 * 1000;
 
@@ -396,6 +439,27 @@ async function saveConnection(storeId: number, grant: ParkedGrant): Promise<void
     grant.scope.includes(ANALYTICS_SCOPE) ? 'connected' : 'not_connected',
     grant.scope.includes(ANALYTICS_SCOPE) ? grant.googleEmail : null,
   );
+
+  // The two optional connectors, written from what Google actually granted — and, unlike the rows above,
+  // never reset when they are already connected: the merchant's chosen account or location is recorded
+  // against them, and reconnecting Google for Search Console must not wipe it.
+  await syncFeatureRow(storeId, 'merchant-center', grantsMerchant(grant), grant.googleEmail);
+  await syncFeatureRow(storeId, 'business-profile', grantsBusiness(grant), grant.googleEmail);
+}
+
+async function syncFeatureRow(storeId: number, provider: GoogleFeature, granted: boolean, email: string | null): Promise<void> {
+  const [row] = await db
+    .select({ status: integrations.status })
+    .from(integrations)
+    .where(and(eq(integrations.storeId, storeId), eq(integrations.provider, provider)))
+    .limit(1);
+  if (granted) {
+    if (row?.status === 'connected') return;
+    await upsertIntegrationRow(storeId, provider, 'connected', email);
+    return;
+  }
+  // Not granted: nothing to show, and a row that said connected belongs to a scope that has gone.
+  if (row && row.status !== 'not_connected') await upsertIntegrationRow(storeId, provider, 'not_connected', null);
 }
 
 /**
@@ -405,7 +469,7 @@ async function saveConnection(storeId: number, grant: ParkedGrant): Promise<void
  * connectors and they genuinely can differ: a grant made before Analytics support existed is a
  * working Search Console connection and no Analytics connection at all.
  */
-export const GOOGLE_PROVIDERS = ['search-console', 'analytics'] as const;
+export const GOOGLE_PROVIDERS = ['search-console', 'analytics', 'merchant-center', 'business-profile'] as const;
 export type GoogleProvider = (typeof GOOGLE_PROVIDERS)[number];
 
 /**
@@ -590,6 +654,14 @@ export async function getValidGoogleAccessToken(connection: GoogleConnection): P
 async function markNeedsAttention(storeId: number, reason: string): Promise<void> {
   await db.update(googleConnections).set({ lastError: reason }).where(eq(googleConnections.storeId, storeId));
   for (const provider of GOOGLE_PROVIDERS) {
+    if (provider === 'merchant-center' || provider === 'business-profile') {
+      // Only a connector that was actually connected has anything to lose.
+      await db
+        .update(integrations)
+        .set({ status: 'needs_attention' })
+        .where(and(eq(integrations.storeId, storeId), eq(integrations.provider, provider), eq(integrations.status, 'connected')));
+      continue;
+    }
     await markIntegrationStatus(storeId, provider, 'needs_attention');
   }
 }
@@ -634,5 +706,9 @@ export async function disconnectGoogle(storeId: number): Promise<void> {
   }
   // An approval still waiting to be confirmed would bring the account straight back; it goes with the rest.
   await deleteDocument(storeId, GRANT_KEY);
+  // The chosen Merchant Center account and Business Profile location belong to the Google account that
+  // was just disconnected; left behind they would be re-selected silently on the next connect.
+  await deleteDocument(storeId, MERCHANT_SELECTION_KEY);
+  await deleteDocument(storeId, BUSINESS_SELECTION_KEY);
   console.log(`[scorelo-google] Search Console disconnected for store ${storeId}`);
 }
