@@ -11,8 +11,8 @@
 # change it here AND there, deploy the Worker, then run `shopify app deploy`. The host must not
 # contain "shopify" or "example": the App Store review rejects it.
 
-client_id = "b2acb4d003ea76bd429b9fa7d77f2761"
-name = "Rankvora AI"
+client_id = "7604d89bc6d042a47a0c88974e17b06c"
+name = "Rankvora AI:"
 application_url = "https://rankvora-ai.cp-chahmad.workers.dev"
 
 # Runs inside the Shopify admin's iframe. The site then proves who is calling with the ID token App
