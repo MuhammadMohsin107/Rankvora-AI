@@ -16,6 +16,7 @@ import {
   type FixableResourceType,
   type SeoResourceType,
 } from '../lib/ai/fix-policy.js';
+import { assertWithinAllowance } from './billing.service.js';
 import { getFixContext } from './fixability.service.js';
 import { FIX_ALREADY_SAVED, fieldRuleForFinding, resolveManualTarget } from './ai-fix.service.js';
 import { automationConsentFor, writeIsPermitted } from './onboarding.service.js';
@@ -437,6 +438,9 @@ export async function applyApprovedProposals(
   if (!permission.allowed) {
     throw new ApiError(403, permission.reason, 'AUTOMATION_NOT_PERMITTED');
   }
+
+  // The plan's monthly allowance of saved fixes. Undo never comes through here, so taking a fix back is never refused.
+  await assertWithinAllowance(storeId, 'fixes', fixes.length);
 
   // One save at a time for the store, undo included (see withFixLock). Taken before any row is touched.
   return withFixLock(storeId, () => applyWhileHoldingLock(storeId, fixes, userId));

@@ -79,6 +79,7 @@ const BODIES: Record<string, unknown> = {
   'POST /api/google/ga4/property': { propertyId: '123456' },
   'POST /api/google/merchant/account': { accountId: '123456' },
   'POST /api/google/business/location': { accountId: '123456', locationId: '654321' },
+  'POST /api/billing/plan': { planId: 'free', interval: 'monthly' },
   'POST /api/pagespeed/run-page': { page: 'product', address: 'https://example.com/products/x' },
   'PUT /api/ai-discovery/visibility/engines': { engines: ['chatgpt'] },
   'POST /api/ai-discovery/prompt-queries': { query: 'What is the best running shoe?' },

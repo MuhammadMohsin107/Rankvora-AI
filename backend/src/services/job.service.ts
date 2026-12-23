@@ -1,3 +1,4 @@
+import { assertWithinAllowance } from './billing.service.js';
 import { and, desc, eq, gt, inArray, lt, or } from 'drizzle-orm';
 import { env } from '../config/env.js';
 import { db } from '../db/client.js';
@@ -90,7 +91,7 @@ async function assertRunsNotTooFrequent(storeId: number): Promise<void> {
   }
 }
 
-export async function createAuditJob(userId: number, storeId?: number) {
+export async function createAuditJob(userId: number, storeId?: number, options: { enforcePlan?: boolean } = {}) {
   // getCurrentStoreId scopes to stores this user owns, so a customer can never trigger
   // an audit against another customer's store by passing an arbitrary storeId.
   const resolvedStoreId = await getCurrentStoreId(userId, storeId);
@@ -112,6 +113,11 @@ export async function createAuditJob(userId: number, storeId?: number) {
   if (existing) throw new ApiError(409, 'An audit run is already in progress for this store', 'AUDIT_RUN_IN_PROGRESS');
 
   await assertRunsNotTooFrequent(resolvedStoreId);
+
+  // The plan's monthly allowance, for an analysis the merchant starts. Scheduled analyses and the re-check after a
+  // saved fix pass no option and are never refused: they count towards the month, but they are not the merchant
+  // choosing to spend it, and a refused re-check would leave a fix they just saved unverified.
+  if (options.enforcePlan) await assertWithinAllowance(resolvedStoreId, 'audits');
 
   let job;
   try {

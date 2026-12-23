@@ -88,6 +88,11 @@ export const env = {
   // mismatch is rejected at the consent screen before Rankvora AI is ever called.
   googleClientId: process.env.GOOGLE_CLIENT_ID,
   googleClientSecret: process.env.GOOGLE_CLIENT_SECRET,
+  // ─── Shopify billing ────────────────────────────────────────────────
+  // Whether a subscription a merchant approves is a REAL charge. Off unless exactly "true": until it is set,
+  // every subscription is created as a Shopify TEST charge (the merchant sees the approval screen, nothing is
+  // billed), so a deploy that forgot this variable cannot charge anyone. Set BILLING_LIVE=true at launch.
+  billingLive: process.env.BILLING_LIVE === 'true',
   // ─── PageSpeed Insights ─────────────────────────────────────────────
   // NOT an OAuth connector, and deliberately not modelled as one: the PageSpeed Insights API
   // measures a PUBLIC url and asks for no merchant account, so there is nothing for a merchant to

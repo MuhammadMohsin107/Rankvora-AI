@@ -55,6 +55,8 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
       )),
     });
   }
+  // The plan's allowance is read before a save (billing.service.ts). A store with no paid subscription is on Free.
+  if (query.includes('ActiveSubscriptions')) return answer({ currentAppInstallation: { activeSubscriptions: [] } });
   if (query.includes('ScoreloResourcePath')) return answer({ node: { __typename: 'Product', handle: shop.product.handle } });
   if (query.includes('productUpdate(')) {
     shop.mutations.push('productUpdate');

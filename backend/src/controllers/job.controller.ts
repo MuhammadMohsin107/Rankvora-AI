@@ -3,7 +3,7 @@ import { createAuditJob, getJob } from '../services/job.service.js';
 import { optionalStoreId, requireUserId } from '../lib/requestContext.js';
 
 export async function postRunAudit(req: Request, res: Response) {
-  const job = await createAuditJob(requireUserId(req), optionalStoreId(req));
+  const job = await createAuditJob(requireUserId(req), optionalStoreId(req), { enforcePlan: true });
   res.status(202).json({ data: job });
 }
 

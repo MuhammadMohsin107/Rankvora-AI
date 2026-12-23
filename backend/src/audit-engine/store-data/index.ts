@@ -29,7 +29,7 @@ export async function hasStoreDataSource(storeId: number): Promise<boolean> {
  * handful of products rather than a whole snapshot) cannot end up with its own subtly different
  * token-refresh path. The token is decrypted here, used for this request, and never returned.
  */
-export async function resolveShopifyClient(storeId: number): Promise<ShopifyClient> {
+export async function resolveShopifyClient(storeId: number, options: { passive?: boolean } = {}): Promise<ShopifyClient> {
   const [connection] = await db
     .select()
     .from(shopifyConnections)
@@ -49,8 +49,10 @@ export async function resolveShopifyClient(storeId: number): Promise<ShopifyClie
     // A run can outlive the hour this token is good for (a long audit, a big catalogue). When Shopify
     // refuses the token mid-run the client asks for a renewed one and carries on; only a connection
     // Shopify really will not serve any more ends the run, and it is marked for the merchant then.
-    renewToken: (rejected) => renewRejectedAccessToken(connection.id, rejected),
-    onRevoked: () => markShopifyTokenRejected(storeId),
+    // A passive client only asks. It neither renews a refused token nor marks the connection revoked, so a
+    // side question (the plan's billing state) cannot change what the merchant's own action then reports.
+    renewToken: options.passive ? undefined : (rejected) => renewRejectedAccessToken(connection.id, rejected),
+    onRevoked: options.passive ? undefined : () => markShopifyTokenRejected(storeId),
   });
 }
 

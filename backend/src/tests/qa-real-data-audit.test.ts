@@ -119,8 +119,8 @@ describe('production source holds no fabricated data', () => {
 
 // ─── 2. An empty store reads as empty ────────────────────────────────
 
-/** Answers that mean "Shopify cannot be reached" or "this server has no Google credentials" — both are true of the test setup, and both are honest refusals, not faults. */
-const EXPECTED_REFUSALS = new Set(['SHOPIFY_UNAVAILABLE', 'SITEMAP_UNREADABLE', 'GOOGLE_NOT_CONFIGURED']);
+/** Answers that mean "Shopify cannot be reached" (billing included) or "this server has no Google credentials" — both are true of the test setup, and both are honest refusals, not faults. */
+const EXPECTED_REFUSALS = new Set(['SHOPIFY_UNAVAILABLE', 'BILLING_UNAVAILABLE', 'SITEMAP_UNREADABLE', 'GOOGLE_NOT_CONFIGURED']);
 
 let routes: RouteInfo[] = [];
 let empty: Tenant;

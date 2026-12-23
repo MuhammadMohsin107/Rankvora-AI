@@ -50,6 +50,6 @@ export async function getLatestSubPillarAnalysis(req: Request, res: Response) {
 }
 
 export async function postRunAudit(req: Request, res: Response) {
-  const job = await createAuditJob(requireUserId(req), optionalStoreId(req));
+  const job = await createAuditJob(requireUserId(req), optionalStoreId(req), { enforcePlan: true });
   res.status(202).json({ data: job });
 }

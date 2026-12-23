@@ -176,6 +176,7 @@ const MOUNTS: Array<[string, string, string]> = [
   ['/api/shopify', 'shopify', 'shopifyRouter'],
   ['/api/link-scans', 'link-scans', 'linkScansRouter'],
   ['/api/google', 'google', 'googleRouter'],
+  ['/api/billing', 'billing', 'billingRouter'],
   ['/api/pagespeed', 'pagespeed', 'pagespeedRouter'],
   ['/api/users', 'users', 'usersRouter'],
   ['/api/stores', 'stores', 'storesRouter'],

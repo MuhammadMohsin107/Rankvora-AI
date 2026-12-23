@@ -123,6 +123,8 @@ const EXPECTED_ROUTES = [
   'POST /api/google/business/location',
   'DELETE /api/google/business/location',
   'GET /api/google/business/profile',
+  'GET /api/billing/',
+  'POST /api/billing/plan',
   'GET /api/pagespeed/status',
   'POST /api/pagespeed/run',
   'POST /api/pagespeed/run-page',
@@ -244,7 +246,7 @@ async function discoverRoutes(): Promise<Found[]> {
     }
   };
   routers.forEach((router, index) => walk(router.handle.stack, prefixes[index]!, false));
-  return found.filter((route) => /^\/api\/(google|pagespeed|ai-fixes|product-images|page-settings|schema|ai-discovery|publishing|content-studio|research|speed-help)\//.test(route.path));
+  return found.filter((route) => /^\/api\/(google|billing|pagespeed|ai-fixes|product-images|page-settings|schema|ai-discovery|publishing|content-studio|research|speed-help)\//.test(route.path));
 }
 
 /** A route's path with every parameter given a harmless value. */
@@ -255,10 +257,10 @@ const concrete = (route: string) => route
 const PUBLIC_ROUTES = new Set(['GET /api/google/callback']);
 
 describe('inventory', () => {
-  it('lists exactly the routes of these routers (113), so a new route cannot appear unreviewed', async () => {
+  it('lists exactly the routes of these routers (115), so a new route cannot appear unreviewed', async () => {
     const found = await discoverRoutes();
     assert.deepEqual(found.map((route) => route.key), EXPECTED_ROUTES);
-    assert.equal(found.length, 113);
+    assert.equal(found.length, 115);
   });
 
   it('puts every route behind authenticate except the Google OAuth callback', async () => {
@@ -338,6 +340,8 @@ const STORE_ROUTES: Array<[string, string, unknown?, Record<string, string>?]> =
   ['POST', '/api/google/business/location', { accountId: '123456', locationId: '654321' }],
   ['DELETE', '/api/google/business/location'],
   ['GET', '/api/google/business/profile'],
+  ['GET', '/api/billing/'],
+  ['POST', '/api/billing/plan', { planId: 'free', interval: 'monthly' }],
   ['GET', '/api/pagespeed/status'],
   ['POST', '/api/pagespeed/run'],
   ['POST', '/api/pagespeed/run-page', { page: 'product', address: '/products/x' }],

@@ -20,6 +20,7 @@ import { call, insertReturning, makeTenant, seedAuditWithFinding, startApp, stop
 
 const { aiFixProposals, findings } = await import('../db/schema.js');
 const { db } = await import('../db/client.js');
+const { writeDocument } = await import('../services/store-document.service.js');
 
 let tenant: Tenant;
 let mode: '401' | '503' = '401';
@@ -36,6 +37,9 @@ before(async () => {
     return mode === '401' ? new Response('{"errors":"Invalid API key or access token"}', { status: 401 }) : new Response('upstream down', { status: 503 });
   }) as typeof fetch;
   tenant = await makeTenant('re010');
+  // The store's plan, as billing keeps it after the first look (fresh for an hour). Saving fixes checks the plan's
+  // allowance first; with the plan already known that check asks Shopify nothing, so the count below is the saves' own.
+  await writeDocument(tenant.storeId, 'billing-plan', { planId: 'free', interval: 'monthly', test: false, status: 'ACTIVE', renewsOn: null, subscriptionId: null, checkedAt: new Date().toISOString() });
   const { findingId } = await seedAuditWithFinding(tenant.storeId);
   await db.update(findings).set({ pillar: 'seo', subPillar: 'title-tags' }).where(eq(findings.id, findingId));
   for (let i = 1; i <= 4; i += 1) {
